@@ -1084,3 +1084,47 @@ Supporting (distinct sessions / events): paywall_trigger 16 / 19, paywall_plan_s
 
 ### Verdict
 Silent run. sessions→camera 80.3% vs last reported 61.6% (Nov 1–7) is +18.7pp — under the 20pp threshold; vs the operational baseline 40.1% it is +40.2pp, but that comparison remains not like-for-like after the 2026-10-20 app-filter correction (the speaking rule requires ≥20pp vs BOTH the baseline and the last reported figures). camera→optimize-start (40.4%) reflects the known, already-reported instrumentation break and its continuing recovery — starts and successes are now at parity (23 vs 23), so the stage is effectively recovered, but it is not a new genuine stage movement and no like-for-like baseline exists for it. Revenue: paywall_view→purchase_success +3.4pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 1 < 5). Figures recorded only; last reported figures unchanged.
+## Weekly run 2026-11-30 — window 2026-11-23 → 2026-11-29 PT (trailing 7 complete days)
+
+Method: all counts filtered app='photo-recipes' (SELECT only, SSH wrapper route). Validation: this run's queries reproduced the prior window exactly — Nov 22–28 PT distinct sessions 71 with stages 57 camera / 23 starts / 23 successes, and that window's success latency n=68, median 619.5 ms / p95 12,091 ms, exactly as reported on 2026-11-29. Window boundaries used true PT midnights (Nov 23 00:00 PST → Nov 30 00:00 PST).
+
+### Primary funnel
+49 sessions → 38 camera opens → 15 optimize starts → 15 successes.
+Conversions: sessions→camera 77.6% (38/49), camera→optimize-start 39.5% (15/38), start→success n/a (15 successes vs 15 starts — independent stage counts, not a same-session chain; starts by version = v1.8 13 sessions / 35 events, v1.6 2 sessions / 2 events; starts and successes are now at parity). ao_tap: 15 sessions / 31 events.
+Daily distinct sessions (PT): Nov 23: 12, 24: 12, 25: 5, 26: 7, 27: 5, 28: 5, 29: 3.
+Success latency (auto_optimize_success latency_ms, trailing 7 days): n=37 latency-bearing events (of 37 success events), median 630 ms, p95 12,091 ms (nearest-rank).
+
+### Revenue — same window, independent stage counts
+- auto_optimize_success: 15 sessions (37 events)
+- paywall_view: 5 sessions (6 events) — success→paywall 33.3%
+- trial_start: 0 sessions, 0 events in this window — no new trial sessions; all-time trial_start unchanged at 5 events / 2 sessions (the two Nov 7 PT yearly/stripe/web sessions already reported 2026-11-08). One-time exception (a) already fired and was reported 2026-11-08 — do NOT re-announce.
+- purchase_success: 0 sessions (0 events) — paywall_view→purchase_success 0.0% (0/5) vs revenue baseline 2.9% (2/69), -2.9pp. Not exception (b) (0 < 5). All-time ProTune purchase_success = 14 events / 11 sessions.
+Supporting (distinct sessions / events): paywall_trigger 5 / 6, paywall_plan_select 1 / 1, purchase_start 1 / 1, checkout_redirect 0 / 0, paywall_dismiss 5 / 6, purchase_restore 0 / 0, purchase_cancelled 1 / 1, purchase_pending 0, purchase_failed 0, purchase_fail 0.
+
+### Today PT so far — 2026-11-30 (through ~09:22 PST)
+3 sessions → 2 camera opens → 0 optimize starts → 0 successes. Conversions: sessions→camera 66.7% (2/3, partial day, small n). Revenue today: paywall_view 1 session, paywall_trigger 1, paywall_plan_select 1, purchase_start 1, paywall_dismiss 1, checkout_redirect 0, trial_start 0, purchase_success 0. ao_tap 0 sessions.
+
+### Verdict
+Silent run. sessions→camera 77.6% vs last reported 61.6% (Nov 1–7) is +16.0pp — under the 20pp threshold; vs the operational baseline 40.1% it is +37.5pp, but that comparison remains not like-for-like after the 2026-10-20 app-filter correction (the speaking rule requires ≥20pp vs BOTH the baseline and the last reported figures). camera→optimize-start (39.5%) reflects the known, already-reported instrumentation break and its continuing recovery — starts and successes are now at parity (15 vs 15), so the stage is effectively recovered, but it is not a new genuine stage movement and no like-for-like baseline exists for it. Revenue: paywall_view→purchase_success -2.9pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 0 < 5). Figures recorded only; last reported figures unchanged.
+## Daily run 2026-11-30
+
+Method: all counts filtered app='photo-recipes' (SELECT only, SSH CONNECT-proxy route). Validation: this run's queries reproduced the prior window exactly — Nov 22–28 PT distinct sessions 71 with stages 57 camera / 23 starts / 23 successes, and that window's success latency n=68, median 619.5 ms / p95 12,091 ms, exactly as reported on 2026-11-29; the trailing window below also matches this morning's weekly run 2026-11-30 figures exactly. Note: DST ended 2026-11-01 (PDT→PST); window boundaries used true PT midnights (Nov 23 00:00 PST → Nov 30 00:00 PST), with DST-aware PT dates for daily grouping.
+
+### Trailing 7 complete days — window 2026-11-23 → 2026-11-29 PT
+Primary definition: 49 sessions → 38 camera opens → 15 optimize starts → 15 successes.
+Conversions: sessions→camera 77.6% (38/49), camera→optimize-start 39.5% (15/38), start→success n/a (15 successes vs 15 starts — independent stage counts, not a same-session chain; starts by version = v1.8 13 sessions / 35 events, v1.6 2 sessions / 2 events; starts and successes are now at parity). ao_tap: 15 sessions / 31 events.
+Daily distinct sessions (PT): Nov 23: 12, 24: 12, 25: 5, 26: 7, 27: 5, 28: 5, 29: 3.
+Success latency (auto_optimize_success latency_ms, trailing 7 days): n=37 latency-bearing events (of 37 success events), median 630 ms, p95 12,091 ms (nearest-rank).
+
+### Revenue — same window, independent stage counts
+- auto_optimize_success: 15 sessions (37 events)
+- paywall_view: 5 sessions (6 events) — success→paywall 33.3%
+- trial_start: 0 sessions, 0 events in this window — no new trial sessions; all-time trial_start unchanged at 5 events / 2 sessions (the two Nov 7 PT yearly/stripe/web sessions already reported 2026-11-08). One-time exception (a) already fired and was reported 2026-11-08 — do NOT re-announce.
+- purchase_success: 0 sessions (0 events) — paywall_view→purchase_success 0.0% (0/5) vs revenue baseline 2.9% (2/69), -2.9pp. Not exception (b) (0 < 5). All-time ProTune purchase_success = 14 events / 11 sessions.
+Supporting (distinct sessions / events): paywall_trigger 5 / 6, paywall_plan_select 1 / 1, purchase_start 1 / 1, checkout_redirect 0 / 0, paywall_dismiss 5 / 6, purchase_restore 0 / 0, purchase_cancelled 1 / 1, purchase_pending 0, purchase_failed 0, purchase_fail 0.
+
+### Today PT so far — 2026-11-30 (through ~17:22 PST)
+5 sessions → 3 camera opens → 1 optimize start → 1 success. Conversions: sessions→camera 60.0% (3/5, partial day, small n). Revenue today: paywall_view 2 sessions, paywall_trigger 2, paywall_plan_select 1, purchase_start 1, paywall_dismiss 2, checkout_redirect 0, trial_start 0, purchase_success 0. ao_tap 1 session / 4 events.
+
+### Verdict
+Silent run. sessions→camera 77.6% vs last reported 61.6% (Nov 1–7) is +16.0pp — under the 20pp threshold; vs the operational baseline 40.1% it is +37.5pp, but that comparison remains not like-for-like after the 2026-10-20 app-filter correction (the speaking rule requires ≥20pp vs BOTH the baseline and the last reported figures). camera→optimize-start (39.5%) reflects the known, already-reported instrumentation break and its continuing recovery — starts and successes are now at parity (15 vs 15), so the stage is effectively recovered, but it is not a new genuine stage movement and no like-for-like baseline exists for it. Revenue: paywall_view→purchase_success -2.9pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 0 < 5). Figures recorded only; last reported figures unchanged.
