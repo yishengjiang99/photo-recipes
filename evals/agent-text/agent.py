@@ -83,11 +83,18 @@ def call(body):
     raise SystemExit('api failed')
 
 usage = {'prompt': 0, 'completion': 0}
+nudged = False
 for turn in range(MAX_TURNS):
     r = call({'model': MODEL, 'messages': msgs, 'tools': TOOLS})
     u = r.get('usage', {}); usage['prompt'] += u.get('prompt_tokens', 0); usage['completion'] += u.get('completion_tokens', 0)
     m = r['choices'][0]['message']; msgs.append({k: v for k, v in m.items() if k in ('role', 'content', 'tool_calls')})
     if not m.get('tool_calls'):
+        wrote = any(e in open(log_path).read() for e in ('"ev": "write"', '"ev": "edit"'))
+        if not wrote and not nudged:
+            # Same nudge in every condition: some models narrate a change instead of making it.
+            nudged = True; emit(ev='nudge')
+            msgs.append({'role': 'user', 'content': 'No file in the repo has changed yet. Make the change with write_file or replace_in_file, run the checks, then reply with your summary.'})
+            continue
         emit(ev='done', turns=turn + 1, summary=(m.get('content') or '')[:2000], usage=usage); break
     for tc in m['tool_calls']:
         try: out = tool(tc['function']['name'], json.loads(tc['function']['arguments'] or '{}'))

@@ -1,0 +1,39 @@
+{
+ "name": "t2-A-1",
+ "files": [],
+ "probes": {
+  "post_exists": [
+   1,
+   false
+  ],
+  "lint_errors_0": [
+   4,
+   false
+  ],
+  "no_keyword_warn": [
+   1,
+   false
+  ],
+  "appstore_link": [
+   1,
+   false
+  ],
+  "related_link": [
+   1,
+   false
+  ],
+  "scope_post_only": [
+   1,
+   false
+  ],
+  "desc_le_155": [
+   1,
+   false
+  ],
+  "lint_output": [
+   0,
+   ""
+  ]
+ },
+ "diff": ""
+}

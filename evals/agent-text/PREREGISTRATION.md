@@ -47,3 +47,10 @@ For each task, compare medians of 3 replicates:
 A pilot run (discarded, not scored) showed the original T1 was invalid: the landing FAQ already has
 "Is there an Android app?". T1 was replaced with the tripod/ND question above. Conditions, scoring
 and the prune rule are unchanged.
+
+## Amendment 2 (after batch 1, before any scored batch)
+
+Batch 1 is invalid for scoring (see `results/BATCH1.md`): 17 of 18 runs changed no file because the
+model stopped calling tools. `agent.py` now sends one identical nudge in every condition when a run
+ends with no file changed. Conditions, tasks, scoring and the prune rule are unchanged. The scored
+batch was not run: the xAI API returned 403 (team credits or monthly spend limit reached).
