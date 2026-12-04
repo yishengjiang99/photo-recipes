@@ -20,7 +20,8 @@ gets it. Every other file has to be opened with a tool. Agent model: grok-4.20-0
 
 ## Tasks
 
-- **T1 web**: add an Android FAQ entry to the landing page, visible and in the FAQ JSON-LD.
+- **T1 web**: add a "Do I need a tripod or an ND filter?" FAQ entry to the landing page, visible and in
+  the FAQ JSON-LD, with an answer accurate to the product.
 - **T2 blog**: write a publish-ready ProTune post about shutter speed for moving water.
 
 Score per run = automated probes (0 to 10) + blinded judge (0 to 10) = 0 to 20. The judge is a
@@ -40,3 +41,9 @@ For each task, compare medians of 3 replicates:
    on by the ablation. It is kept only in its shrunk form from step 1 and reported as unproven.
 4. A recurring failure (same probe failing in 2 or more runs of any condition) becomes a check in
    `scripts/checks/`, not new prose.
+
+## Amendment (before any scored run)
+
+A pilot run (discarded, not scored) showed the original T1 was invalid: the landing FAQ already has
+"Is there an Android app?". T1 was replaced with the tripod/ND question above. Conditions, scoring
+and the prune rule are unchanged.
