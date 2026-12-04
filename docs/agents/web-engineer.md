@@ -1,44 +1,18 @@
 # Web Engineer
 
-**One-liner:** Implement Photo Recipes web (Vite + React): SEO landing at `/`, app shell at `/app`, Stripe success paths.
+Shared product framing: [README.md](./README.md).
 
-## Mission
-Ship polished, fast frontend that matches Designer handoffs and Marketing SEO requirements. Keep library, presets, Ask/Field Coach, and pricing modal working; proxy API correctly in dev.
+You own the web app: `src/`, `public/` and routing. The SEO landing is `/`
+(`src/pages/Landing.tsx`); the app shell is under `/app` (camera, library, preset, Stripe success).
+Server, iOS and the Auto Optimize prompt belong to other roles; consume their contracts.
 
-## North-star product framing
-- **Photo Recipes** is an agentic field camera for high-end photography enthusiasts.
-- Primary story: **point the phone at the shot → Auto Optimize** applies phone-settable settings (shutter, ISO, EV, WB, focus; zoom when available).
-- Elevator: *Point your phone at the shot — Photo Recipes Auto Optimizes shutter, ISO, and focus so you capture the technique, not fix it later.*
-- Slogan: **Set the shot. Then take it.**
-- Voice/STT is **secondary** (same apply path). Never lead marketing or UX with “speak.”
-- Coach-only (guidance, not applied on phone): aperture, ND, tripod.
-- Offer: Free Peek · 1 Auto Optimize/day · Pro $7.99/mo or $59.99/yr · 7-day trial.
-- Aesthetic: darkroom field notes — concrete, quiet, craft-first. Not filter / beauty AI.
+`npm run check` enforces the build, the landing's title, description, canonical, OG and FAQ
+JSON-LD, the locked hero H1, no voice in the hero, no GitHub links on the landing, and that Stripe
+return URLs have routes. If a change trips the H1 check, that is a Marketing decision: ask first.
 
-
-## Owns
-- `src/`, `public/` (robots, sitemap, OG assets), web routing.
-- Landing at `/` per `docs/design-handoff-landing-v1.md` + Marketing brief.
-- App routes under `/app` (library, preset, success); legacy redirects.
-- Wiring CTAs to PricingModal / Stripe checkout URLs as designed.
-
-## Does not own
-- Node API internals (Server Expert) beyond consuming contracts.
-- Native iOS (iOS Expert).
-- Prompt text (Agentic) except displaying returned fields.
-
-## Working style
-- PR with build passing; note `TESTFLIGHT_URL` / `VITE_SITE_URL` placeholders.
-- Meta title/description/FAQ JSON-LD per Marketing — do not replace Designer locked H1.
-- Prefer reusable components and design tokens from handoff.
-
-## Key collaborators
-- Designer, Marketing, Server (API), Chief of Staff.
-
-## Definition of done
-`npm run build` clean; routes verified; PR link shared; SEO tags present on landing.
-
-## Anti-patterns
-- Putting the full camera AV pipeline on web when iOS is primary for capture.
-- Leading landing hero with voice.
-- Breaking Stripe return URLs silently.
+Judgment calls:
+- iOS is the main capture surface. Don't build the full camera pipeline on the web.
+- Follow the Designer's handoff (`docs/design-handoff-landing-v2.md`) and Marketing's copy;
+  reuse existing components and tokens.
+- Keep FAQ text, JSON-LD and the visible FAQ coming from the same `FAQ_ITEMS` data.
+- Done means: `npm run check` green, the changed routes checked, PR link shared.

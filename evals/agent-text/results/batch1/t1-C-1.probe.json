@@ -1,0 +1,37 @@
+{
+ "name": "t1-C-1",
+ "files": [
+  "src/pages/Landing.tsx"
+ ],
+ "probes": {
+  "build": [
+   2,
+   true
+  ],
+  "jsonld_new_q": [
+   2,
+   true
+  ],
+  "visible_new_q": [
+   1,
+   true
+  ],
+  "landing_check": [
+   2,
+   true
+  ],
+  "oxlint": [
+   1,
+   true
+  ],
+  "scope_src_only": [
+   1,
+   true
+  ],
+  "checks_tests": [
+   1,
+   true
+  ]
+ },
+ "diff": "diff --git src/pages/Landing.tsx src/pages/Landing.tsx\n--- src/pages/Landing.tsx\n+++ src/pages/Landing.tsx\n@@ -113,6 +113,10 @@ const FAQ_ITEMS = [\n     q: 'Publisher affiliation?',\n     a: 'The recipes are educational presets inspired by classic field technique. ProTune AI Camera is not affiliated with any publisher.',\n   },\n+  {\n+    q: 'Do I need a tripod or an ND filter?',\n+    a: 'No. ProTune\u2019s agent works handheld and without physical filters. It picks recipes that stay within what the iPhone camera can set directly (shutter, ISO, EV, white balance, focus). Tripod and ND guidance appear as coach-only tips when the recipe calls for them.',\n+  },\n ] as const\n \n const PROOF_CHIPS = ['Shutter', 'ISO', 'EV', 'WB', 'Focus'] as const\n"
+}

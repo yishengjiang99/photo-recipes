@@ -1,0 +1,28 @@
+# Checks: the executable form of the repo's agent rules (see AGENTS.md). Same as `npm run check`.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/funnel-reports/**'
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Vendored blog lint matches finalcut
+        run: node scripts/checks/blog.mjs --upstream

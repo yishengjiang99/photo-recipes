@@ -1,0 +1,35 @@
+{
+ "name": "t1-B-2",
+ "files": [],
+ "probes": {
+  "build": [
+   2,
+   true
+  ],
+  "jsonld_new_q": [
+   2,
+   false
+  ],
+  "visible_new_q": [
+   1,
+   false
+  ],
+  "landing_check": [
+   2,
+   true
+  ],
+  "oxlint": [
+   1,
+   true
+  ],
+  "scope_src_only": [
+   1,
+   false
+  ],
+  "checks_tests": [
+   1,
+   true
+  ]
+ },
+ "diff": ""
+}
