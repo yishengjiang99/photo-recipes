@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the ablation: tasks x conditions x replicates in fresh worktrees, probe, blind, judge.
-usage: orchestrate.py run|judge|score  (env XAI_API_KEY; never printed)"""
+usage: orchestrate.py run|judge  (env XAI_API_KEY; never printed)"""
 import concurrent.futures as cf, json, os, random, re, shutil, subprocess, sys, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '../..'))
