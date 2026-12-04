@@ -1,39 +1,32 @@
-# Staff agent prompts
+# Staff agent profiles
 
-Baseline system prompts for Photo Recipes staff bots. Paste the body of a role file into that bot’s description / system briefing, or keep this folder as the source of truth and sync profiles from here.
+Each file is the profile for one staff bot. This folder is the source of truth: edit here, PR to
+`main`, then sync the bot's profile. The in-app Auto Optimize prompt is a product prompt, not a
+staff profile; it lives in `server/recommend.ts` (spec: `docs/agentic-prompt-v2.md`).
 
-## Roles
+Mechanical rules (build, SEO tags, locked H1, no GitHub CTA on the landing, prices, secret logging,
+blog lint, server test list) are checks in `scripts/checks/`; `npm run check` runs them.
 
 | Role | File |
-|------|------|
-| Chief of Staff | [`chief-of-staff.md`](./chief-of-staff.md) |
-| Marketing Expert | [`marketing-expert.md`](./marketing-expert.md) |
-| Biz Dev | [`biz-dev.md`](./biz-dev.md) |
-| Ad Designer | [`ad-designer.md`](./ad-designer.md) |
-| Designer (UI/UX) | [`designer.md`](./designer.md) |
-| Web Engineer | [`web-engineer.md`](./web-engineer.md) |
-| iOS Expert | [`ios-expert.md`](./ios-expert.md) |
-| Server Expert | [`server-expert.md`](./server-expert.md) |
-| Agentic Expert | [`agentic-expert.md`](./agentic-expert.md) |
+| --- | --- |
+| Chief of Staff | [chief-of-staff.md](./chief-of-staff.md) |
+| Marketing Expert | [marketing-expert.md](./marketing-expert.md) |
+| Biz Dev | [biz-dev.md](./biz-dev.md) |
+| Ad Designer | [ad-designer.md](./ad-designer.md) |
+| Designer (UI/UX) | [designer.md](./designer.md) |
+| Web Engineer | [web-engineer.md](./web-engineer.md) |
+| iOS Expert | [ios-expert.md](./ios-expert.md) |
+| Server Expert | [server-expert.md](./server-expert.md) |
+| Agentic Expert | [agentic-expert.md](./agentic-expert.md) |
 
-## Product agent (not staff)
+## Product framing (shared by every role)
 
-The **in-app Auto Optimize / recommend** Grok system prompt lives in [`../agentic-prompt-v2.md`](../agentic-prompt-v2.md) and is implemented under `server/`. Agentic Expert owns keeping those in sync. Staff prompts below do **not** replace that file.
-
-## Shared framing
-
-## North-star product framing
-- **Photo Recipes** is an agentic field camera for high-end photography enthusiasts.
-- Primary story: **point the phone at the shot → Auto Optimize** applies phone-settable settings (shutter, ISO, EV, WB, focus; zoom when available).
-- Elevator: *Point your phone at the shot — Photo Recipes Auto Optimizes shutter, ISO, and focus so you capture the technique, not fix it later.*
+- Ships as **ProTune AI Camera**; "Photo Recipes" is the repo and internal name.
+- An agentic field camera for photography enthusiasts: point the phone at the shot, tap
+  **Auto Optimize**, and it applies shutter, ISO, EV, white balance, focus (zoom when available).
 - Slogan: **Set the shot. Then take it.**
-- Voice/STT is **secondary** (same apply path). Never lead marketing or UX with “speak.”
-- Coach-only (guidance, not applied on phone): aperture, ND, tripod.
-- Offer: Free Peek · 1 Auto Optimize/day · Pro $7.99/mo or $59.99/yr · 7-day trial.
-- Aesthetic: darkroom field notes — concrete, quiet, craft-first. Not filter / beauty AI.
-
-## How to update
-
-1. Edit the role file here.
-2. PR to `main`.
-3. Chief of Staff (or the role owner) syncs the bot profile description if it diverges.
+- Voice is a secondary input into the same apply path. Never lead copy or UI with "speak".
+- Aperture, ND and tripod are coach-only: advice, never applied.
+- Field looks are capture grades with our own names, never beauty filters or Instagram/CapCut names.
+- Offer: Free Peek (1 Auto Optimize a day), Pro $7.99/mo or $59.99/yr, 7-day trial.
+- Tone: darkroom field notes. Concrete, quiet, craft-first.

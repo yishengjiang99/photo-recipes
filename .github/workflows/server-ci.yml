@@ -10,7 +10,6 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/server-ci.yml'
-      - 'server/SERVER_CHANGE_CHECKLIST.md'
   push:
     branches: [main]
     paths:
@@ -19,7 +18,6 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/server-ci.yml'
-      - 'server/SERVER_CHANGE_CHECKLIST.md'
 
 concurrency:
   group: server-ci-${{ github.workflow }}-${{ github.ref }}
@@ -43,4 +41,4 @@ jobs:
       - name: Reminder
         if: failure()
         run: |
-          echo '::error::Server CI failed. See server/SERVER_CHANGE_CHECKLIST.md — push register E2E must stay green.'
+          echo '::error::Server CI failed. npm run test:server (incl. push register E2E) must stay green.'
