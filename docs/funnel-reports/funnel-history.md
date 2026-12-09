@@ -1282,3 +1282,25 @@ Supporting (distinct sessions / events): paywall_trigger 10 / 14, paywall_plan_s
 
 ### Verdict
 Silent run. sessions→camera 35.2% vs last reported 61.6% (Nov 1–7) is -26.4pp, but vs the operational baseline 40.1% it is only -4.9pp — under the 20pp threshold, and that comparison remains not like-for-like after the 2026-10-20 app-filter correction (the speaking rule requires ≥20pp vs BOTH the baseline and the last reported figures). camera→optimize-start (45.2%) reflects the known, already-reported instrumentation break and its continuing recovery, not a new genuine stage movement. Revenue: paywall_view→purchase_success +7.1pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 1 < 5). Figures recorded only; last reported figures unchanged.
+## Daily run 2026-12-08
+
+Method: all counts filtered app='photo-recipes' (SELECT only, SSH CONNECT-proxy route). Validation: this run's queries reproduced the prior window exactly — Nov 30–Dec 6 PT distinct sessions 88 with stages 31 camera / 14 starts / 11 successes, and that window's success latency n=39, median 578 ms / p95 16,661 ms, exactly as reported on 2026-12-07. Note: DST ended 2026-11-01 (PDT→PST); window boundaries used true PT midnights (Dec 1 00:00 PST → Dec 8 00:00 PST), with DST-aware PT dates for daily grouping.
+
+### Trailing 7 complete days — window 2026-12-01 → 2026-12-07 PT
+Primary definition: 86 sessions → 30 camera opens → 14 optimize starts → 11 successes.
+Conversions: sessions→camera 34.9% (30/86), camera→optimize-start 46.7% (14/30), start→success n/a (11 successes vs 14 starts — independent stage counts, not a same-session chain; starts by version = v1.8 13 sessions / 37 events, NULL 1 session / 1 event). ao_tap: 14 sessions / 37 events.
+Daily distinct sessions (PT): Dec 1: 6, 2: 5, 3: 9, 4: 26, 5: 23, 6: 12, 7: 5.
+Success latency (auto_optimize_success latency_ms, trailing 7 days): n=34 latency-bearing events (of 35 success events), median 574.5 ms, p95 16,661 ms (nearest-rank).
+
+### Revenue — same window, independent stage counts
+- auto_optimize_success: 11 sessions (35 events)
+- paywall_view: 8 sessions (11 events) — success→paywall 72.7%
+- trial_start: 0 sessions, 0 events in this window — no new trial sessions; all-time trial_start unchanged at 5 events / 2 sessions (the two Nov 7 PT yearly/stripe/web sessions already reported 2026-11-08). One-time exception (a) already fired and was reported 2026-11-08 — do NOT re-announce.
+- purchase_success: 1 session (1 event; Dec 4 PT yearly/storekit v1.8 iOS) — paywall_view→purchase_success 12.5% (1/8) vs revenue baseline 2.9% (2/69), +9.6pp. Not exception (b) (1 < 5). All-time ProTune purchase_success = 15 events / 12 sessions.
+Supporting (distinct sessions / events): paywall_trigger 8 / 11, paywall_plan_select 1 / 1, purchase_start 1 / 1, checkout_redirect 0 / 0, paywall_dismiss 7 / 9, purchase_restore 0 / 0, purchase_cancelled 0 / 0, purchase_pending 0, purchase_failed 0, purchase_fail 0.
+
+### Today PT so far — 2026-12-08 (through ~17:22 PST)
+19 sessions → 4 camera opens → 2 optimize starts → 2 successes. Conversions: sessions→camera 21.1% (4/19, partial day, small n). Revenue today: paywall_view 2 sessions, paywall_trigger 2, paywall_plan_select 0, purchase_start 0, paywall_dismiss 1, checkout_redirect 0, trial_start 0, purchase_success 0. ao_tap 2 sessions / 3 events.
+
+### Verdict
+Silent run. sessions→camera 34.9% vs last reported 61.6% (Nov 1–7) is -26.7pp, but vs the operational baseline 40.1% it is only -5.2pp — under the 20pp threshold, and that comparison remains not like-for-like after the 2026-10-20 app-filter correction (the speaking rule requires ≥20pp vs BOTH the baseline and the last reported figures). camera→optimize-start (46.7%) reflects the known, already-reported instrumentation break and its continuing recovery, not a new genuine stage movement. Revenue: paywall_view→purchase_success +9.6pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 1 < 5). Figures recorded only; last reported figures unchanged.
