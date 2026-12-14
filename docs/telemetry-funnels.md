@@ -13,6 +13,25 @@ re-check, 2026-10-18) and implemented by the server as
 `telemetry.canonicalFunnel`, displayed on the admin page as the Canonical
 funnel).
 
+**Platform split (2026-12-13).** The canonical funnel is computed per
+platform — once for `platform = 'ios'` and once for `platform = 'web'` — and
+reported as two funnels side by side. The **iOS funnel is the headline
+funnel**: it is the funnel against which stage-conversion movements are
+judged, and the revenue stage counts reported with the funnel
+(`paywall_view` / `trial_start` / `purchase_success`) are split by platform
+the same way. The web funnel is reported separately alongside it. The
+all-platform (blended) figure is retained only as a continuity line with the
+pre-split history and is **not alarm-bearing**: no alert, verdict, or
+comparison may be drawn from the blended rate. Reason: web sessions are
+page-view-shaped by design (on the web surface, one page visit = one
+session), and in December 2026 crawler traffic — chiefly Meta's
+`meta-webindexer` rendering the recipe pages, confirmed in the server access
+logs — inflated web sessions roughly 9× from 2026-12-04. That drove the
+blended sessions→camera rate down to 18.8% for Dec 6–12 while the iOS rate
+stayed at 92.9% (see the 2026-12-13 addendum in
+`docs/funnel-reports/funnel-history.md`). A blended rate can therefore move
+purely because the platform mix moved, with no change in the product funnel.
+
 - **Unit:** distinct `session_id`. One session counts at most once per stage.
   Rows with a NULL/empty `session_id` cannot be counted under this unit and
   are excluded.
@@ -26,7 +45,10 @@ funnel).
   is the trailing 7 complete days. Bounds are computed as PT midnights in Node
   (production MySQL has no timezone tables) and applied as
   `created_at >= FROM_UNIXTIME(start)` AND `created_at < FROM_UNIXTIME(end)`.
-- **Platform / app scope:** all platforms; **app fixed to `photo-recipes`**.
+- **Platform / app scope:** computed per platform — `ios` is the headline
+  funnel, `web` is reported separately alongside it, and the blended
+  all-platform figure is a non-alarm-bearing continuity line only (see the
+  platform split note above); **app fixed to `photo-recipes`**.
   `telemetry_events` is shared with other apps (`omr-sheet-cam`,
   `grepawk-photos`, …), and their rows must never enter the ProTune funnel —
   every canonical query filters `app = 'photo-recipes'` (the server's
@@ -46,6 +68,11 @@ funnel).
   stated with the numbers. The same applies when an app version stops (or
   resumes) emitting a stage event: that is an instrumentation break, not a
   conversion change, and comparisons across the break are not like-for-like.
+  The 2026-12-13 platform split is such a scope change for the blended
+  series: blended figures remain comparable only as a continuity line, and
+  alarm/comparison baselines apply to the iOS (headline) funnel from the
+  split forward — the first split window is Dec 6–12 PT, restated per
+  platform in the 2026-12-13 addendum to the funnel history.
 
 Canonical query (bounds are epoch seconds of the PT midnights bounding the
 trailing complete days; this is the query `fetchCanonicalFunnel` runs):
@@ -63,9 +90,16 @@ WHERE session_id IS NOT NULL AND session_id <> ''
   AND created_at <  FROM_UNIXTIME(?);  -- PT midnight today (exclusive)
 ```
 
+Per the 2026-12-13 platform split, this query is run once per platform with
+an added `AND platform = 'ios'` (headline) or `AND platform = 'web'`
+predicate; the blended continuity line is the same query with no platform
+predicate.
+
 Conversions are stage-to-stage ratios of these counts
 (`camera_open / sessions`, `auto_optimize_start / camera_open`,
-`auto_optimize_success / auto_optimize_start`).
+`auto_optimize_success / auto_optimize_start`), computed within each
+platform's counts. Blended conversions are continuity only and are not
+alarm-bearing.
 
 ## Alternate cuts — NOT the canonical funnel
 

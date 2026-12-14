@@ -1414,3 +1414,17 @@ Supporting (distinct sessions / events): paywall_trigger 6 / 8, paywall_plan_sel
 
 ### Verdict
 ALERT — speaking rule fires. sessions→camera 18.8% (21/112) vs last reported 61.6% (Nov 1–7) is -42.8pp, and vs the operational baseline 40.1% it is -21.3pp — ≥20pp vs BOTH, with denominator 112 ≥10. This is the first window where the sessions→camera decline clears both legs of the threshold (on 2026-12-12 it was -18.3pp vs baseline, under the threshold). Note the baseline comparison remains not strictly like-for-like after the 2026-10-20 app-filter correction, but the decline is also visible within the recent like-for-like series itself (73.7% on Dec 2's window → 21.8% on Dec 12's window → 18.8% now), driven by a surge in sessions that never open the camera (daily sessions rose, e.g. Dec 12: 25, while camera opens stayed low). camera→optimize-start (47.6%) reflects the known, already-reported instrumentation break and its continuing recovery, not a new genuine stage movement. Revenue: paywall_view→purchase_success -2.9pp vs baseline — under threshold. Neither one-time exception fires anew (no new trial_start sessions since the two already reported 2026-11-08; trailing-7 purchase_success sessions 0 < 5). Last reported figures update to: sessions→camera 18.8% (21/112, Dec 6–12 PT).
+## Daily run 2026-12-13 — addendum: funnel definition change (platform split)
+
+Definition change (owner direction, 2026-12-13): effective with this entry, the canonical ProTune funnel is computed per platform, and docs/telemetry-funnels.md is amended accordingly. The iOS funnel is the headline funnel; the web funnel is reported separately alongside it; the blended (all-platform) rate is retained only as a continuity line and is NOT alarm-bearing. This is a reporting/definition change only — no iOS app change, and no change to the stage definitions, the distinct-session_id unit, the PT calendar windows, or the SELECT-only rule.
+
+Cause, in one line: the Dec 6–12 blended decline was a denominator mix change — crawler traffic, chiefly Meta's meta-webindexer rendering the recipe pages (confirmed by user-agent in the server access logs), inflated web sessions from 2026-12-04; the iOS funnel never dropped. (Full evaluation recorded 2026-12-13: funnel-evaluation-2026-12-13.md in the ProTune funnel goal records.)
+
+### Current window restated per platform — 2026-12-06 → 2026-12-12 PT
+Same canonical method as today's daily run above, with the platform predicate added:
+- iOS (headline): 14 sessions → 13 camera opens → 9 optimize starts → 9 successes. Conversions: sessions→camera 92.9% (13/14), camera→optimize-start 69.2% (9/13).
+- Web: 98 sessions → 8 camera opens. Conversions: sessions→camera 8.2% (8/98).
+- Blended (continuity only, NOT alarm-bearing): 112 sessions → 21 camera opens — sessions→camera 18.8% (21/112), as reported in today's daily run above.
+
+### Verdict
+The ALERT in today's daily run above is resolved as a traffic-mix artifact, not a product regression: under the amended definition the blended rate does not fire the speaking rule, and the headline (iOS) sessions→camera rate is in line with its baseline behaviour. Last reported figures update to: headline (iOS) sessions→camera 92.9% (13/14, Dec 6–12 PT); the blended 18.8% (21/112) is retained as a continuity line only.
