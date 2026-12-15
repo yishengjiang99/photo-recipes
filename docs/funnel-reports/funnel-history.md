@@ -1428,3 +1428,45 @@ Same canonical method as today's daily run above, with the platform predicate ad
 
 ### Verdict
 The ALERT in today's daily run above is resolved as a traffic-mix artifact, not a product regression: under the amended definition the blended rate does not fire the speaking rule, and the headline (iOS) sessions→camera rate is in line with its baseline behaviour. Last reported figures update to: headline (iOS) sessions→camera 92.9% (13/14, Dec 6–12 PT); the blended 18.8% (21/112) is retained as a continuity line only.
+## Daily run 2026-12-14
+
+Method: all counts filtered app='photo-recipes', computed PER PLATFORM (platform split per the 2026-12-13 definition change; iOS is the headline funnel, web reported separately, blended is a continuity line only and is NOT alarm-bearing) (SELECT only, SSH CONNECT-proxy route). Validation: this run's queries reproduced the prior window exactly — Dec 6–12 PT blended distinct sessions 112 with stages 21 camera / 10 starts / 10 successes, per platform iOS 14 / 13 / 9 / 9 and web 98 / 8 / 1 / 1, and that window's success latency n=23, median 578 ms / p95 13,215 ms, exactly as reported on 2026-12-13 (including the platform-split addendum). Note: DST ended 2026-11-01 (PDT→PST); window boundaries used true PT midnights (Dec 7 00:00 PST → Dec 14 00:00 PST), with DST-aware PT dates for daily grouping.
+
+### Trailing 7 complete days — window 2026-12-07 → 2026-12-13 PT
+
+#### iOS (headline)
+17 sessions → 15 camera opens → 9 optimize starts → 9 successes.
+Conversions: sessions→camera 88.2% (15/17), camera→optimize-start 60.0% (9/15), start→success n/a (9 successes vs 9 starts — independent stage counts, not a same-session chain; starts by version = v1.8 9 sessions / 15 events, the only iOS version emitting starts in this window). ao_tap: 8 sessions / 12 events.
+Daily distinct sessions (PT, iOS): Dec 7: 2, 8: 5, 9: 1, 10: 0, 11: 1, 12: 1, 13: 7.
+Success latency (auto_optimize_success latency_ms, trailing 7 days, iOS): n=14 latency-bearing events (of 14 iOS success events), median 984.5 ms, p95 21,015 ms (nearest-rank).
+
+#### Web
+98 sessions → 8 camera opens → 1 optimize start → 1 success.
+Conversions: sessions→camera 8.2% (8/98), camera→optimize-start 12.5% (1/8), start→success n/a (1 success vs 1 start — independent stage counts, not a same-session chain; the web start carries a NULL app_version, 1 session / 1 event). ao_tap: 0 sessions / 0 events.
+Daily distinct sessions (PT, web): Dec 7: 3, 8: 16, 9: 16, 10: 15, 11: 16, 12: 24, 13: 8.
+Success latency (web): 1 success event, 0 latency-bearing events — no median/p95 reported (n does not support it).
+
+#### Blended (continuity only, NOT alarm-bearing)
+115 sessions → 23 camera opens → 10 optimize starts → 10 successes. Conversions: sessions→camera 20.0% (23/115), camera→optimize-start 43.5% (10/23).
+Daily distinct sessions (PT, blended): Dec 7: 5, 8: 21, 9: 17, 10: 15, 11: 17, 12: 25, 13: 15.
+Success latency (blended): n=14 latency-bearing events (of 15 success events), median 984.5 ms, p95 21,015 ms (nearest-rank) — identical to iOS, as all latency-bearing successes were iOS.
+
+### Revenue — same window, independent stage counts, per platform
+iOS:
+- auto_optimize_success: 9 sessions (14 events)
+- paywall_view: 6 sessions (6 events) — success→paywall 66.7%
+- trial_start: 0 sessions, 0 events
+- purchase_success: 1 session (1 event; Dec 13 PT yearly/storekit v1.8 iOS) — paywall_view→purchase_success 16.7% (1/6). Not exception (b) (1 < 5).
+Supporting (iOS, distinct sessions / events): paywall_trigger 6 / 6, paywall_plan_select 1 / 1, purchase_start 1 / 1, checkout_redirect 0 / 0, paywall_dismiss 4 / 4, purchase_restore 0 / 0, purchase_cancelled 0 / 0, purchase_pending 0, purchase_failed 0, purchase_fail 0.
+Web:
+- auto_optimize_success: 1 session (1 event)
+- paywall_view: 0 sessions, trial_start: 0 sessions, purchase_success: 0 sessions. Supporting (web): all listed supporting stages 0 sessions / 0 events.
+Blended (continuity): paywall_view 6 sessions (6 events), trial_start 0, purchase_success 1 session (1 event) — paywall_view→purchase_success 16.7% (1/6) vs revenue baseline 2.9% (2/69), +13.8pp. All-time trial_start unchanged at 5 events / 2 sessions (the two Nov 7 PT yearly/stripe/web sessions already reported 2026-11-08; one-time exception (a) already fired — do NOT re-announce). All-time ProTune purchase_success = 16 events / 13 sessions.
+
+### Today PT so far — 2026-12-14 (through ~17:22 PST)
+iOS (headline): 2 sessions → 2 camera opens → 1 optimize start → 1 success. Conversions: sessions→camera 100.0% (2/2, partial day, small n). Revenue today (iOS): paywall_view 1 session, paywall_trigger 1, paywall_plan_select 0, purchase_start 0, paywall_dismiss 1, checkout_redirect 0, trial_start 0, purchase_success 0. ao_tap 1 session / 2 events.
+Web: 19 sessions → 1 camera open → 0 optimize starts → 0 successes. Conversions: sessions→camera 5.3% (1/19, partial day). Revenue today (web): all listed revenue/supporting stages 0. ao_tap 0 sessions / 0 events.
+Blended (continuity only): 21 sessions → 3 camera opens → 1 optimize start → 1 success; sessions→camera 14.3% (3/21, partial day).
+
+### Verdict
+Silent run. Headline (iOS) sessions→camera 88.2% (15/17) vs last reported headline figure 92.9% (13/14, Dec 6–12 PT, set 2026-12-13) is -4.7pp — under the 20pp threshold, with denominator 17 ≥10; no ≥20pp move vs both the operational baseline and the last reported figures on any headline stage. Web-funnel movements are not alarm-bearing (crawler traffic, chiefly Meta's meta-webindexer, inflates web sessions). Neither one-time exception fires anew (no new trial_start sessions; trailing-7 purchase_success sessions 1 < 5, counted per the blended revenue total and 1 on iOS / 0 on web). Figures recorded only; last reported figures unchanged (headline iOS sessions→camera 92.9%).
