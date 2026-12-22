@@ -30,6 +30,33 @@ enum SubjectKind: String, Codable {
     case salientObject
 }
 
+/// Live signal that feeds one slice of the 45-dim recipe-scorer vector.
+/// Rates are the SceneSensor cadences at thermal `.nominal` / `.fair`.
+enum FeatureSource: String, Codable, CaseIterable {
+    /// `VNClassifyImageRequest` → `SemanticHysteresis` (~1 Hz).
+    case classification
+    /// Face / human / animal / saliency (~1 Hz).
+    case subject
+    /// Optical-flow EMA (~5 Hz). Overlay onto the tap snapshot.
+    case motion
+    /// `GPUStatsEngine` histogram / clip / crush / warm bias (~1 Hz).
+    case gpuStats
+    /// Camera metering (`sceneEV100`). Overlay at tap from the last pushed sample.
+    case metering
+    /// Horizon / gyro. Overlay at tap from the last pushed sample.
+    case pose
+    /// Typed or dictated note, stamped at tap.
+    case intent
+}
+
+/// Provenance of one `vectorFeatureNames` entry. `nominalHz` is nil when the
+/// value is stamped at Auto Optimize tap rather than on a sensing cadence.
+struct FeatureProvenance: Equatable {
+    var name: String
+    var source: FeatureSource
+    var nominalHz: Double?
+}
+
 /// Normalized box in **UI space** (top-left origin), 0…1.
 struct NormalizedBox: Codable, Equatable {
     var x: Float
@@ -140,6 +167,81 @@ struct SceneFeatures: Codable, Equatable {
 
     static let vectorDimension = vectorFeatureNames.count // 45
 
+    /// Source + nominal rate for every Core ML input, in `vectorFeatureNames`
+    /// order. The perception audit and `SceneFeaturesTests` lock this table
+    /// to the 45-dim contract so a new feature cannot ship undocumented.
+    static let featureProvenance: [FeatureProvenance] = vectorFeatureNames.map { name in
+        provenance(forFeature: name)
+    }
+
+    static func provenance(forFeature name: String) -> FeatureProvenance {
+        let source: FeatureSource
+        let hz: Double?
+        if name.hasPrefix("sem.") {
+            source = .classification
+            hz = 1
+        } else if name.hasPrefix("subject.") {
+            source = .subject
+            hz = 1
+        } else if name.hasPrefix("motion.") {
+            source = .motion
+            hz = 5
+        } else if name == "light.ev100n" {
+            source = .metering
+            hz = nil
+        } else if name.hasPrefix("light.") {
+            source = .gpuStats
+            hz = 1
+        } else if name.hasPrefix("pose.") {
+            source = .pose
+            hz = nil
+        } else if name.hasPrefix("intent.") {
+            source = .intent
+            hz = nil
+        } else {
+            source = .intent
+            hz = nil
+        }
+        return FeatureProvenance(name: name, source: source, nominalHz: hz)
+    }
+
+    /// Overlay tap-time metering onto a snapshot and recompute `sceneEV100`.
+    /// The 1 Hz slow tick may have run before the controller pushed metering,
+    /// and Auto Optimize stamps exposure seconds/ISO without recomputing EV.
+    mutating func applyMetering(_ metering: MeteringSample) {
+        meteredExposureSeconds = metering.exposureSeconds
+        meteredISO = metering.iso
+        lensAperture = metering.aperture
+        exposureTargetOffset = metering.exposureTargetOffset
+        exposureWasCustom = metering.wasCustom
+        isFrontCamera = metering.isFrontCamera
+        sceneEV100 = EV100Helper.ev100(
+            aperture: metering.aperture,
+            exposureSeconds: metering.exposureSeconds,
+            iso: metering.iso,
+            exposureTargetOffset: metering.exposureTargetOffset,
+            wasCustom: metering.wasCustom
+        )
+    }
+
+    /// Overlay the latest pose sample. Auto Optimize also stamps pose after
+    /// `current()`, but scene-change watch and the viewfinder chip read the
+    /// snapshot directly.
+    mutating func applyPose(elevationDegrees: Double, handShakeRadPerSec: Double) {
+        cameraElevationDegrees = Float(elevationDegrees)
+        self.handShakeRadPerSec = Float(handShakeRadPerSec)
+    }
+
+    /// Overlay the 5 Hz motion EMA so tap-time scoring is not frozen at the
+    /// last 1 Hz semantic merge.
+    mutating func applyMotion(_ motion: MotionFeatures) {
+        subjectSpeedPxPerSec = motion.subjectSpeedPxPerSec
+        backgroundSpeedPxPerSec = motion.backgroundSpeedPxPerSec
+        subjectRelativeSpeedPxPerSec = motion.subjectRelativeSpeedPxPerSec
+        motionDirectionX = motion.directionX
+        motionDirectionY = motion.directionY
+    }
+
     var schemaVersion: Int = currentSchemaVersion
     var capturedAt: Date = Date()
 
@@ -238,6 +340,10 @@ struct SceneFeatures: Codable, Equatable {
 
     /// The scorer input. Order == `vectorFeatureNames`; this is the contract
     /// the Core ML model is trained/exported against.
+    ///
+    /// `sem.*` values are post-`SemanticHysteresis` when the vector is built
+    /// from a `SceneSensor` snapshot (1 Hz tick or tap-time `refreshNow`).
+    /// Training rows log this same vector on `auto_optimize_success`.
     func featureVector() -> [Double] {
         Self.vectorFeatureNames.map { value(forFeature: $0) }
     }
