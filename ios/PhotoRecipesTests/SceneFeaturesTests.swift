@@ -57,6 +57,66 @@ final class SceneFeaturesTests: XCTestCase {
         XCTAssertEqual(Set(SceneFeatures.vectorFeatureNames).count, SceneFeatures.vectorFeatureNames.count)
     }
 
+    func testFeatureProvenanceCoversEveryVectorName() {
+        XCTAssertEqual(SceneFeatures.featureProvenance.map(\.name), SceneFeatures.vectorFeatureNames)
+        XCTAssertEqual(SceneFeatures.featureProvenance.count, 45)
+        for row in SceneFeatures.featureProvenance {
+            switch row.source {
+            case .classification:
+                XCTAssertTrue(row.name.hasPrefix("sem."), row.name)
+                XCTAssertEqual(row.nominalHz, 1)
+            case .subject:
+                XCTAssertTrue(row.name.hasPrefix("subject."), row.name)
+                XCTAssertEqual(row.nominalHz, 1)
+            case .motion:
+                XCTAssertTrue(row.name.hasPrefix("motion."), row.name)
+                XCTAssertEqual(row.nominalHz, 5)
+            case .gpuStats:
+                XCTAssertTrue(row.name.hasPrefix("light."), row.name)
+                XCTAssertNotEqual(row.name, "light.ev100n")
+                XCTAssertEqual(row.nominalHz, 1)
+            case .metering:
+                XCTAssertEqual(row.name, "light.ev100n")
+                XCTAssertNil(row.nominalHz)
+            case .pose:
+                XCTAssertTrue(row.name.hasPrefix("pose."), row.name)
+                XCTAssertNil(row.nominalHz)
+            case .intent:
+                XCTAssertTrue(row.name.hasPrefix("intent."), row.name)
+                XCTAssertNil(row.nominalHz)
+            }
+        }
+        XCTAssertEqual(SceneFeatures.featureProvenance.filter { $0.source == .classification }.count, 13)
+        XCTAssertEqual(SceneFeatures.featureProvenance.filter { $0.source == .motion }.count, 6)
+        XCTAssertEqual(SceneFeatures.featureProvenance.filter { $0.source == .intent }.count, 10)
+    }
+
+    func testApplyMeteringRecomputesEV100() {
+        var f = SceneFeatures()
+        XCTAssertNil(f.sceneEV100)
+        f.applyMetering(MeteringSample(
+            exposureSeconds: 1 / 60, iso: 100, aperture: 1.8,
+            exposureTargetOffset: nil, wasCustom: false,
+            fieldOfViewDegrees: 70, fullFrameWidthPx: 1920
+        ))
+        XCTAssertEqual(f.sceneEV100 ?? -1, 7.603, accuracy: 0.01)
+        let ev = Double(f.sceneEV100 ?? 0)
+        XCTAssertEqual(f.featureVector()[SceneFeatures.vectorFeatureNames.firstIndex(of: "light.ev100n")!],
+                       min(max((ev + 6) / 24, 0), 1), accuracy: 0.001)
+    }
+
+    func testApplyMotionOverlaysFiveHzEMA() {
+        var f = SceneFeatures()
+        f.subjectSpeedPxPerSec = 10
+        f.applyMotion(MotionFeatures(
+            subjectSpeedPxPerSec: 800, backgroundSpeedPxPerSec: 40,
+            subjectRelativeSpeedPxPerSec: 760, directionX: 0, directionY: 1
+        ))
+        XCTAssertEqual(f.subjectSpeedPxPerSec, 800)
+        XCTAssertEqual(f.subjectRelativeSpeedPxPerSec, 760)
+        XCTAssertEqual(f.motionDirectionY, 1)
+    }
+
     func testCheatsheetExcludedFromAutoSelect() {
         XCTAssertEqual(SceneFeatures.recipeOrder.count, 10)
         XCTAssertFalse(SceneFeatures.autoSelectCandidates.contains("exposure-triangle-cheatsheet"))
