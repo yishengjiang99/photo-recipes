@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import PhotoRecipes
 
@@ -449,18 +450,28 @@ final class OfflineProEntitlementTests: XCTestCase {
         XCTAssertFalse(ServerFeatureCopy.offlineMessage.lowercased().contains("upgrade"))
     }
 
-    func testKeychainRoundTrip() {
+    func testKeychainRoundTrip() throws {
+        let entitlement = activeCache()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let encoded = try encoder.encode(entitlement)
+        let decoded = try decoder.decode(CachedProEntitlement.self, from: encoded)
+        XCTAssertEqual(decoded, entitlement)
+
         let cache = KeychainProEntitlementCache(
             service: "com.ragnus.mvp.pro-entitlement.tests.\(UUID().uuidString)",
             account: "verified-pro"
         )
         defer { cache.clear() }
         XCTAssertNil(cache.load())
-        let entitlement = activeCache()
-        cache.save(entitlement)
-        XCTAssertEqual(cache.load()?.productId, entitlement.productId)
-        XCTAssertEqual(cache.load()?.plan, entitlement.plan)
-        XCTAssertEqual(cache.load()?.storeKitVerified, true)
+        let status = cache.saveWithStatus(entitlement)
+        if status == errSecMissingEntitlement {
+            throw XCTSkip("Keychain unavailable in unsigned simulator test runner (errSecMissingEntitlement)")
+        }
+        XCTAssertEqual(status, errSecSuccess)
+        XCTAssertEqual(cache.load(), entitlement)
         cache.clear()
         XCTAssertNil(cache.load())
     }

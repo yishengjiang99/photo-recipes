@@ -97,15 +97,24 @@ final class KeychainProEntitlementCache: ProEntitlementCaching {
     }
 
     func save(_ entitlement: CachedProEntitlement) {
-        guard let data = try? encoder.encode(entitlement) else { return }
+        _ = saveWithStatus(entitlement)
+    }
+
+    /// Writes the entitlement and returns the Keychain `OSStatus`.
+    /// Unsigned simulator runners (CI `CODE_SIGNING_ALLOWED=NO`) typically
+    /// return `errSecMissingEntitlement` (`-34018`).
+    @discardableResult
+    func saveWithStatus(_ entitlement: CachedProEntitlement) -> OSStatus {
+        guard let data = try? encoder.encode(entitlement) else { return errSecParam }
         let query = baseQuery()
         let update: [String: Any] = [kSecValueData as String: data]
         let updated = SecItemUpdate(query as CFDictionary, update as CFDictionary)
-        if updated == errSecSuccess { return }
+        if updated == errSecSuccess { return errSecSuccess }
+        if updated != errSecItemNotFound { return updated }
         var add = query
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil)
     }
 
     func clear() {
