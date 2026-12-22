@@ -203,4 +203,220 @@ final class AutoOptimizeControllerTests: XCTestCase {
         XCTAssertEqual(optimizer.phase, .idle, "clear() bumps runGeneration and resets phase")
         XCTAssertNil(optimizer.chosenRecipeId)
     }
+
+    // MARK: - Shadow Core ML deployment
+
+    func testShadowGate_thermalCriticalWins() {
+        let gate = AutoOptimizeController.shouldRunCoreML(
+            shadowEnabled: true, serveCoreML: true,
+            modelAvailable: true, thermalCritical: true)
+        XCTAssertFalse(gate.run)
+        XCTAssertEqual(gate.fallback, AutoOptimizeController.ShadowFallback.thermalCritical)
+    }
+
+    func testShadowGate_noModel() {
+        let gate = AutoOptimizeController.shouldRunCoreML(
+            shadowEnabled: true, serveCoreML: false,
+            modelAvailable: false, thermalCritical: false)
+        XCTAssertFalse(gate.run)
+        XCTAssertEqual(gate.fallback, AutoOptimizeController.ShadowFallback.noModel)
+    }
+
+    func testShadowGate_runsWhenShadowEnabledAndModelPresent() {
+        let gate = AutoOptimizeController.shouldRunCoreML(
+            shadowEnabled: true, serveCoreML: false,
+            modelAvailable: true, thermalCritical: false)
+        XCTAssertTrue(gate.run)
+        XCTAssertEqual(gate.fallback, "")
+    }
+
+    func testShadowGate_disabledAndNotServing() {
+        let gate = AutoOptimizeController.shouldRunCoreML(
+            shadowEnabled: false, serveCoreML: false,
+            modelAvailable: true, thermalCritical: false)
+        XCTAssertFalse(gate.run)
+        XCTAssertEqual(gate.fallback, AutoOptimizeController.ShadowFallback.shadowDisabled)
+    }
+
+    func testShadowCompare_agreementAndDisagreement() {
+        let json = [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.62, topFeatures: []),
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.21, topFeatures: []),
+        ]
+        let agreeML = [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.55, topFeatures: []),
+        ]
+        let disagreeML = [
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.71, topFeatures: []),
+        ]
+        let agreed = AutoOptimizeController.compareShadow(
+            jsonScores: json, coreMLScores: agreeML, served: "json",
+            shadowEnabled: true, shadowRan: true, fallbackReason: "")
+        XCTAssertEqual(agreed.agreed, Optional(true))
+        XCTAssertEqual(agreed.jsonTopId, "hdr-brights-darks")
+        XCTAssertEqual(agreed.coreMLTopId, "hdr-brights-darks")
+        XCTAssertEqual(agreed.served, "json")
+
+        let disagreed = AutoOptimizeController.compareShadow(
+            jsonScores: json, coreMLScores: disagreeML, served: "json",
+            shadowEnabled: true, shadowRan: true, fallbackReason: "")
+        XCTAssertEqual(disagreed.agreed, Optional(false))
+        XCTAssertEqual(disagreed.coreMLTopId, "panning-sharp-subject")
+        XCTAssertEqual(disagreed.coreMLTopProb, 0.71, accuracy: 1e-9)
+    }
+
+    func testShadowTelemetryProps_shareRunId() {
+        let comparison = AutoOptimizeController.ShadowComparison(
+            served: "json", shadowEnabled: true, shadowRan: true,
+            jsonTopId: "hdr-brights-darks", jsonTopProb: 0.62,
+            coreMLTopId: "panning-sharp-subject", coreMLTopProb: 0.71,
+            agreed: false, fallbackReason: "")
+        let props = AutoOptimizeController.shadowTelemetryProps(
+            runId: "run-shadow", trigger: "manual", comparison: comparison)
+        XCTAssertEqual(props["run_id"], "run-shadow")
+        XCTAssertEqual(props["json_top_id"], "hdr-brights-darks")
+        XCTAssertEqual(props["json_top_p"], "0.62")
+        XCTAssertEqual(props["coreml_top_id"], "panning-sharp-subject")
+        XCTAssertEqual(props["coreml_top_p"], "0.71")
+        XCTAssertEqual(props["shadow_agree"], "0")
+        XCTAssertEqual(props["served_scorer"], "json")
+        XCTAssertEqual(props["shadow_ran"], "1")
+        XCTAssertEqual(props["shadow_fallback"], "")
+    }
+
+    func testShadowTelemetryProps_fallbackLeavesCoreMLProbEmpty() {
+        let comparison = AutoOptimizeController.compareShadow(
+            jsonScores: [RecipeScore(recipeId: "hdr-brights-darks", probability: 0.5, topFeatures: [])],
+            coreMLScores: nil, served: "json",
+            shadowEnabled: true, shadowRan: false,
+            fallbackReason: AutoOptimizeController.ShadowFallback.thermalCritical)
+        let props = AutoOptimizeController.shadowTelemetryProps(
+            runId: "run-hot", trigger: "manual", comparison: comparison)
+        XCTAssertEqual(props["shadow_ran"], "0")
+        XCTAssertEqual(props["shadow_agree"], "")
+        XCTAssertEqual(props["coreml_top_p"], "")
+        XCTAssertEqual(props["shadow_fallback"], "thermal_critical")
+        XCTAssertEqual(props["json_top_id"], "hdr-brights-darks")
+    }
+
+    @MainActor
+    func testScoreRecipes_shadowServesJSONAndLogsCoreMLDisagreement() {
+        let previousShadow = UserDefaults.standard.object(
+            forKey: AutoOptimizeController.shadowCoreMLDefaultsKey)
+        let previousServe = UserDefaults.standard.object(
+            forKey: RecipeScorerSelector.useCoreMLDefaultsKey)
+        AutoOptimizeController.shadowCoreMLEnabled = true
+        RecipeScorerSelector.useCoreML = false
+        defer {
+            restoreDefault(previousShadow, key: AutoOptimizeController.shadowCoreMLDefaultsKey)
+            restoreDefault(previousServe, key: RecipeScorerSelector.useCoreMLDefaultsKey)
+        }
+
+        let controller = AutoOptimizeController()
+        controller.jsonScorerForTests = StubScorer(scores: [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.60, topFeatures: []),
+            RecipeScore(recipeId: "portrait-pop", probability: 0.25, topFeatures: []),
+        ])
+        controller.coreMLScorerForTests = StubScorer(scores: [
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.80, topFeatures: []),
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.10, topFeatures: []),
+        ])
+        controller.thermalCriticalForTests = false
+
+        let pass = controller.scoreRecipes(features: SceneFeatures(), thermalCritical: false)
+        XCTAssertEqual(pass.servedScores.first?.recipeId, "hdr-brights-darks",
+                       "shadow mode must keep serving JSON")
+        XCTAssertEqual(pass.comparison.served, "json")
+        XCTAssertTrue(pass.comparison.shadowRan)
+        XCTAssertEqual(pass.comparison.agreed, Optional(false))
+        XCTAssertEqual(pass.comparison.coreMLTopId, "panning-sharp-subject")
+        XCTAssertEqual(pass.comparison.jsonTopId, "hdr-brights-darks")
+    }
+
+    @MainActor
+    func testScoreRecipes_thermalCriticalSkipsCoreML() {
+        let previousShadow = UserDefaults.standard.object(
+            forKey: AutoOptimizeController.shadowCoreMLDefaultsKey)
+        AutoOptimizeController.shadowCoreMLEnabled = true
+        defer { restoreDefault(previousShadow, key: AutoOptimizeController.shadowCoreMLDefaultsKey) }
+
+        let controller = AutoOptimizeController()
+        controller.jsonScorerForTests = StubScorer(scores: [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.60, topFeatures: []),
+        ])
+        controller.coreMLScorerForTests = StubScorer(scores: [
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.90, topFeatures: []),
+        ])
+
+        let pass = controller.scoreRecipes(features: SceneFeatures(), thermalCritical: true)
+        XCTAssertEqual(pass.servedScores.first?.recipeId, "hdr-brights-darks")
+        XCTAssertFalse(pass.comparison.shadowRan)
+        XCTAssertEqual(pass.comparison.fallbackReason,
+                       AutoOptimizeController.ShadowFallback.thermalCritical)
+        XCTAssertEqual(pass.comparison.coreMLTopId, "")
+        XCTAssertNil(pass.comparison.agreed)
+    }
+
+    // MARK: - Selection-bias propensity
+
+    func testPropensityProps_logsRunnerUpEvenWhenAlsoTryHidden() {
+        let scores = [
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.78, topFeatures: []),
+            RecipeScore(recipeId: "blur-moving-subjects", probability: 0.12, topFeatures: []),
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.10, topFeatures: []),
+        ]
+        let decision = RecipeDecision(
+            recipeId: "panning-sharp-subject",
+            recipeTitle: "Panning",
+            scores: scores,
+            probability: 0.78,
+            runnerUp: nil,
+            showAlsoTry: false,
+            reason: "", teachWhy: "", senseSummary: "",
+            wasStaged: false)
+        let props = AutoOptimizeController.propensityProps(scores: scores, decision: decision)
+        XCTAssertEqual(props["also_try_id"], "blur-moving-subjects")
+        XCTAssertEqual(props["also_try_p"], "0.12")
+        XCTAssertEqual(props["also_try_shown"], "0")
+        XCTAssertEqual(props["top_p"], "0.78")
+        XCTAssertEqual(props["score_margin"], "0.66")
+        XCTAssertEqual(props["top2"], "panning-sharp-subject:0.78,blur-moving-subjects:0.12")
+        XCTAssertEqual(props["was_staged"], "0")
+    }
+
+    func testPropensityProps_marksAlsoTryShownAndStaged() {
+        let scores = [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.40, topFeatures: []),
+            RecipeScore(recipeId: "portrait-pop", probability: 0.35, topFeatures: []),
+        ]
+        let decision = RecipeDecision(
+            recipeId: "blur-moving-subjects",
+            recipeTitle: "Blur",
+            scores: scores,
+            probability: 1.0,
+            runnerUp: nil,
+            showAlsoTry: true,
+            reason: "", teachWhy: "", senseSummary: "",
+            wasStaged: true)
+        let props = AutoOptimizeController.propensityProps(scores: scores, decision: decision)
+        XCTAssertEqual(props["also_try_id"], "portrait-pop")
+        XCTAssertEqual(props["also_try_shown"], "1")
+        XCTAssertEqual(props["was_staged"], "1")
+        XCTAssertEqual(props["score_margin"], "0.05")
+    }
+
+    private func restoreDefault(_ previous: Any?, key: String) {
+        if let previous {
+            UserDefaults.standard.set(previous, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+}
+
+/// Deterministic scorer for shadow-deployment tests.
+private struct StubScorer: RecipeScoring {
+    var scores: [RecipeScore]
+    var candidateIds: [String] { scores.map(\.recipeId) }
+    func score(_ features: SceneFeatures) -> [RecipeScore] { scores }
 }

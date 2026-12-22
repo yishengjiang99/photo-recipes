@@ -190,6 +190,26 @@ final class AutoOptimizeController: ObservableObject {
         set { cloudRefineEnabled = newValue }
     }
 
+    /// Shadow-deploy the Core ML recipe scorer: run it beside JSON on every
+    /// Auto Optimize tap, keep serving JSON, and log both picks under `run_id`.
+    /// Default ON so a bundled model starts collecting comparison telemetry
+    /// without changing the recipe the user sees. Independent of the
+    /// experimental "serve Core ML" toggle.
+    static let shadowCoreMLDefaultsKey = "recipeScorer.shadowCoreML"
+    static var shadowCoreMLEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: shadowCoreMLDefaultsKey) == nil { return true }
+            return UserDefaults.standard.bool(forKey: shadowCoreMLDefaultsKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: shadowCoreMLDefaultsKey) }
+    }
+
+    /// True when the compiled RecipeScorer model is in `bundle`. Does not
+    /// load the model — a missing file is the common case until training ships.
+    nonisolated static func coreMLModelBundled(in bundle: Bundle = .main) -> Bool {
+        bundle.url(forResource: "RecipeScorer", withExtension: "mlmodelc") != nil
+    }
+
     /// Pass 2 in flight — pill shows “Ready · refining…”; shutter stays enabled.
     @Published var isCloudRefining = false
 
@@ -197,8 +217,43 @@ final class AutoOptimizeController: ObservableObject {
     private var runGeneration = 0
     private var cloudRefineTask: Task<Void, Never>?
     private var sceneWatchTask: Task<Void, Never>?
-    /// The scorer behind Pass 1 (JSON v1 default; Core ML opt-in via Settings).
-    private let scorer: RecipeScoring = RecipeScorerSelector.scorer()
+    /// Test seam: JSON scorer used as the served baseline (and always scored
+    /// in shadow mode). Nil → production `JSONRecipeScorer()`.
+    var jsonScorerForTests: RecipeScoring?
+    /// Test seam: Core ML stand-in. When set, shadow / serve-Core-ML treat
+    /// the model as available without a bundled `.mlmodelc`.
+    var coreMLScorerForTests: RecipeScoring?
+    /// Test seam: override bundled-model detection.
+    var coreMLModelAvailableForTests: Bool?
+    /// Test seam: override `ProcessInfo.thermalState == .critical`.
+    var thermalCriticalForTests: Bool?
+    /// Last closed-loop verify outcome, copied onto `optimize_dial_override`
+    /// so a later override can be classified as exposure miss vs recipe miss.
+    private var lastVerifyTelemetry: [String: String] = [:]
+
+    /// The scorer whose pick is served to the user. JSON unless the
+    /// experimental Core ML toggle is on and the device is not thermal-critical.
+    /// Shadow mode never changes this.
+    private var servingScorer: RecipeScoring {
+        if isThermalCritical { return jsonScorer }
+        if RecipeScorerSelector.useCoreML {
+            return coreMLScorerForTests ?? RecipeScorerSelector.scorer()
+        }
+        return jsonScorer
+    }
+
+    private var jsonScorer: RecipeScoring {
+        jsonScorerForTests ?? JSONRecipeScorer()
+    }
+
+    private var isThermalCritical: Bool {
+        thermalCriticalForTests ?? (ProcessInfo.processInfo.thermalState == .critical)
+    }
+
+    private var coreMLModelAvailable: Bool {
+        if coreMLScorerForTests != nil { return true }
+        return coreMLModelAvailableForTests ?? Self.coreMLModelBundled()
+    }
 
     var teachOneLiner: String? {
         let tw = teachWhy?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -314,6 +369,9 @@ final class AutoOptimizeController: ObservableObject {
                 current: current,
                 inAutoExposure: session.isAutoExposure)) { _, new in new }
         }
+        // Join the closed-loop outcome so analysis can tell an exposure miss
+        // from a wrong recipe without a second lookup.
+        props.merge(lastVerifyTelemetry) { current, _ in current }
         if let sink = overrideLabelSink {
             sink(props)
         } else {
@@ -339,6 +397,12 @@ final class AutoOptimizeController: ObservableObject {
         appliedDialsAtReady = appliedDials
         overrideTrackedForRun = nil
         pendingOverrideRunId = nil
+        lastVerifyTelemetry = [:]
+    }
+
+    /// Test seam: seed verify-loop outcome copied onto the override label.
+    func seedVerifyTelemetryForTests(_ props: [String: String]) {
+        lastVerifyTelemetry = props
     }
 
     /// The single training target for ExposureOffsetNet: the total exposure
@@ -508,6 +572,7 @@ final class AutoOptimizeController: ObservableObject {
         alsoTryRecipeId = nil; alsoTryRecipeTitle = nil; alsoTryProbability = nil
         sceneChangedSuggestion = nil
         applyFeedbackToken = 0
+        lastVerifyTelemetry = [:]
     }
 
     // MARK: - Staged recipe pinning
@@ -665,7 +730,7 @@ final class AutoOptimizeController: ObservableObject {
         // anchors E_auto to the metered light level — not the tone-mapped
         // probe brightness the system AE already normalized.
         // Thermal .critical: rules scorer + system auto exposure (no custom).
-        let thermalCritical = ProcessInfo.processInfo.thermalState == .critical
+        let thermalCritical = isThermalCritical
         phase = .sensing("Reading light…")
         // Hoisted: the snapshot's frame timestamp must postdate convergence
         // (A5) — frames exposed under a previous run's custom exposure would
@@ -762,9 +827,17 @@ final class AutoOptimizeController: ObservableObject {
         // --- 2. Score ---------------------------------------------------------
         if wasCancelled(stage: "sense") { return }
         phase = .reasoning("Matching a recipe…")
-        // Thermal .critical falls back to the rules scorer (never Core ML).
-        let runScorer: RecipeScoring = thermalCritical ? JSONRecipeScorer() : scorer
-        let scores = runScorer.score(features)
+        // Always score JSON: it is the served baseline in shadow mode, and
+        // the thermal-critical fallback. Core ML runs beside it when a model
+        // is available, shadow (or the experimental serve toggle) is on, and
+        // the device is not thermal-critical. The user still sees JSON's
+        // pick unless they opted into serving Core ML.
+        let scored = scoreRecipes(features: features, thermalCritical: thermalCritical)
+        let scores = scored.servedScores
+        Analytics.shared.track(
+            "recipe_scorer_shadow",
+            props: Self.shadowTelemetryProps(
+                runId: runId, trigger: trigger, comparison: scored.comparison))
         guard let decision = RecipeDecider.decide(
             scores: scores,
             features: features,
@@ -877,6 +950,7 @@ final class AutoOptimizeController: ObservableObject {
                 "thermal_state": Self.thermalStateName,
                 "gpu_stats": Self.gpuStatsProvenance(features),
                 "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
+                "served_scorer": scored.comparison.served,
             ]
             successProps.merge(Self.telemetryV2Props(
                 features: features,
@@ -885,6 +959,14 @@ final class AutoOptimizeController: ObservableObject {
                 verifyIterations: 0,
                 lensDeviceType: session.readbackState().lensDeviceType
             )) { _, new in new }
+            successProps.merge(Self.propensityProps(scores: scores, decision: decision)) { _, new in new }
+            successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
+            let skippedVerify = ExposureVerifyLoop.telemetryProps(
+                residualEV: nil, iterations: 0, isoCorrections: 0,
+                shutterCorrections: 0, clamped: false, initialError: nil,
+                verified: false, ran: false)
+            successProps.merge(skippedVerify) { _, new in new }
+            lastVerifyTelemetry = skippedVerify
             Analytics.shared.track("auto_optimize_success", props: successProps)
             stageTimer.endStage(.apply)
             stageTimer.finish(outcome: "ready_coach_only")
@@ -910,6 +992,15 @@ final class AutoOptimizeController: ObservableObject {
         // The residual is hoisted into the AO Ready telemetry (Phase 3).
         var verifyResidualEV: Double? = nil
         var verifyIterations = 0
+        var verifyISOCorrections = 0
+        var verifyShutterCorrections = 0
+        var verifyClamped = false
+        var verifyInitialError: Double? = nil
+        var verifyVerified = false
+        var verifyRan = false
+        /// Residual kept for telemetry even if the darkening guard later
+        /// clears `verifyResidualEV` for the UI / bracket path.
+        var verifyResidualForTelemetry: Double? = nil
         var verifyDurationMs: Int? = nil
         var shutterYieldNote: String? = nil
         if let targetEV = solution.targetEV,
@@ -922,22 +1013,40 @@ final class AutoOptimizeController: ObservableObject {
                 shutterCapSeconds: solution.shutterCapSeconds)
             // Part 0.3: wall time of the verify loop (ms).
             verifyDurationMs = Int(Date().timeIntervalSince(verifyStart) * 1000)
+            verifyRan = true
             verifyIterations = v.iterations
+            verifyISOCorrections = v.isoCorrections
+            verifyShutterCorrections = v.shutterCorrections
+            verifyClamped = v.clamped
+            verifyInitialError = v.initialError
+            verifyVerified = v.verified
             if v.verified {
                 verifyResidualEV = v.residualEV
+                verifyResidualForTelemetry = v.residualEV
                 // Bright light shortened the recipe's creative shutter — say so
                 // plainly, first.
                 shutterYieldNote = solution.clampMessages.first(where: { $0.hasPrefix("Bright light:") })
                 verifyNotes = Self.verifyNotes(
                     residual: v.residualEV, iterations: v.iterations,
                     initialError: v.initialError, yieldNote: shutterYieldNote)
-                Analytics.shared.track("auto_optimize_verify", props: [
+                var verifyProps: [String: String] = [
                     "run_id": runId,
                     "recipe_id": recipe.id,
                     "residual_ev": String(format: "%.2f", v.residualEV),
                     "iterations": "\(v.iterations)",
                     "clamped": v.clamped ? "1" : "0",
-                ])
+                ]
+                verifyProps.merge(ExposureVerifyLoop.telemetryProps(
+                    residualEV: v.residualEV,
+                    iterations: v.iterations,
+                    isoCorrections: v.isoCorrections,
+                    shutterCorrections: v.shutterCorrections,
+                    clamped: v.clamped,
+                    initialError: v.initialError,
+                    verified: v.verified,
+                    ran: true
+                )) { _, new in new }
+                Analytics.shared.track("auto_optimize_verify", props: verifyProps)
             }
         } else {
             try? await Task.sleep(nanoseconds: 300_000_000) // let hardware settle
@@ -1031,6 +1140,7 @@ final class AutoOptimizeController: ObservableObject {
             "thermal_state": Self.thermalStateName,
             "gpu_stats": Self.gpuStatsProvenance(features),
             "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
+            "served_scorer": scored.comparison.served,
         ]
         successProps.merge(Self.telemetryV2Props(
             features: features,
@@ -1041,6 +1151,20 @@ final class AutoOptimizeController: ObservableObject {
             readbackShutterSec: readback.exposureDuration,
             readbackISO: readback.iso
         )) { _, new in new }
+        successProps.merge(Self.propensityProps(scores: scores, decision: decision)) { _, new in new }
+        successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
+        let verifyTelemetry = ExposureVerifyLoop.telemetryProps(
+            residualEV: verifyResidualForTelemetry,
+            iterations: verifyIterations,
+            isoCorrections: verifyISOCorrections,
+            shutterCorrections: verifyShutterCorrections,
+            clamped: verifyClamped,
+            initialError: verifyInitialError,
+            verified: verifyVerified,
+            ran: verifyRan,
+            reverted: exposureReverted)
+        successProps.merge(verifyTelemetry) { _, new in new }
+        lastVerifyTelemetry = verifyTelemetry
         // Part 0.3: verify-loop wall time ("" when no verify ran).
         successProps["t_verify_ms"] = verifyDurationMs.map { "\($0)" } ?? ""
         Analytics.shared.track("auto_optimize_success", props: successProps)
@@ -1256,6 +1380,185 @@ final class AutoOptimizeController: ObservableObject {
         features.gpuStatsFresh ? (features.gpuStatsSource ?? "unknown") : "none"
     }
 
+    // MARK: - Shadow Core ML scoring + selection-bias propensity
+
+    /// Outcome of scoring one Auto Optimize tap. `servedScores` is what
+    /// `RecipeDecider` sees; shadow comparison never changes the served pick
+    /// unless the experimental Core ML serve toggle is on.
+    struct RecipeScorePass {
+        var servedScores: [RecipeScore]
+        var comparison: ShadowComparison
+    }
+
+    /// JSON vs Core ML picks logged under the same `run_id`.
+    struct ShadowComparison: Equatable {
+        var served: String
+        var shadowEnabled: Bool
+        var shadowRan: Bool
+        var jsonTopId: String
+        var jsonTopProb: Double
+        var coreMLTopId: String
+        var coreMLTopProb: Double
+        var agreed: Bool?
+        var fallbackReason: String
+    }
+
+    /// Why Core ML did not run. Empty when it did.
+    enum ShadowFallback {
+        static let thermalCritical = "thermal_critical"
+        static let shadowDisabled = "shadow_disabled"
+        static let noModel = "no_model"
+        static let coreMLUnavailable = "coreml_unavailable"
+    }
+
+    /// Pure gate: Core ML may run for shadow logging or for serving.
+    /// Thermal `.critical` always wins.
+    nonisolated static func shouldRunCoreML(
+        shadowEnabled: Bool,
+        serveCoreML: Bool,
+        modelAvailable: Bool,
+        thermalCritical: Bool
+    ) -> (run: Bool, fallback: String) {
+        if thermalCritical { return (false, ShadowFallback.thermalCritical) }
+        if !modelAvailable { return (false, ShadowFallback.noModel) }
+        if shadowEnabled || serveCoreML { return (true, "") }
+        return (false, ShadowFallback.shadowDisabled)
+    }
+
+    /// Compare the two scorers' top picks. Agreement is nil when Core ML
+    /// did not produce a score list.
+    nonisolated static func compareShadow(
+        jsonScores: [RecipeScore],
+        coreMLScores: [RecipeScore]?,
+        served: String,
+        shadowEnabled: Bool,
+        shadowRan: Bool,
+        fallbackReason: String
+    ) -> ShadowComparison {
+        let jsonTop = jsonScores.first
+        let mlTop = coreMLScores?.first
+        let agreed: Bool? = {
+            guard shadowRan, let jsonTop, let mlTop else { return nil }
+            return jsonTop.recipeId == mlTop.recipeId
+        }()
+        return ShadowComparison(
+            served: served,
+            shadowEnabled: shadowEnabled,
+            shadowRan: shadowRan,
+            jsonTopId: jsonTop?.recipeId ?? "",
+            jsonTopProb: jsonTop?.probability ?? 0,
+            coreMLTopId: mlTop?.recipeId ?? "",
+            coreMLTopProb: mlTop?.probability ?? 0,
+            agreed: agreed,
+            fallbackReason: fallbackReason)
+    }
+
+    /// Dedicated `recipe_scorer_shadow` payload — same `run_id` as start/success.
+    nonisolated static func shadowTelemetryProps(
+        runId: String,
+        trigger: String,
+        comparison: ShadowComparison
+    ) -> [String: String] {
+        [
+            "run_id": runId,
+            "trigger": trigger,
+            "served_scorer": comparison.served,
+            "shadow_enabled": comparison.shadowEnabled ? "1" : "0",
+            "shadow_ran": comparison.shadowRan ? "1" : "0",
+            "json_top_id": comparison.jsonTopId,
+            "json_top_p": String(format: "%.2f", comparison.jsonTopProb),
+            "coreml_top_id": comparison.coreMLTopId,
+            "coreml_top_p": comparison.shadowRan
+                ? String(format: "%.2f", comparison.coreMLTopProb) : "",
+            "shadow_agree": comparison.agreed.map { $0 ? "1" : "0" } ?? "",
+            "shadow_fallback": comparison.fallbackReason,
+        ]
+    }
+
+    /// Compact shadow fields on `auto_optimize_success` (full picks live on
+    /// `recipe_scorer_shadow` so the success event stays under the 64-key cap).
+    nonisolated static func shadowSuccessProps(_ comparison: ShadowComparison) -> [String: String] {
+        [
+            "shadow_ran": comparison.shadowRan ? "1" : "0",
+            "shadow_agree": comparison.agreed.map { $0 ? "1" : "0" } ?? "",
+            "shadow_fallback": comparison.fallbackReason,
+        ]
+    }
+
+    /// Runner-up id, top-2 probabilities, and score margin for offline
+    /// selection-bias correction. Always logs the scorer's second place,
+    /// even when the Also-try chip is hidden (confident pick).
+    nonisolated static func propensityProps(
+        scores: [RecipeScore],
+        decision: RecipeDecision
+    ) -> [String: String] {
+        let top = scores.first
+        let second = scores.dropFirst().first
+        let topP = top?.probability ?? decision.probability
+        let secondP = second?.probability ?? 0
+        let margin = topP - secondP
+        let top2 = scores.prefix(2)
+            .map { "\($0.recipeId):\(String(format: "%.2f", $0.probability))" }
+            .joined(separator: ",")
+        return [
+            "also_try_id": second?.recipeId ?? "",
+            "also_try_p": second.map { String(format: "%.2f", $0.probability) } ?? "",
+            "also_try_shown": decision.showAlsoTry ? "1" : "0",
+            "top_p": String(format: "%.2f", topP),
+            "score_margin": String(format: "%.2f", margin),
+            "top2": top2,
+            "was_staged": decision.wasStaged ? "1" : "0",
+        ]
+    }
+
+    /// Score JSON always; run Core ML beside it when the shadow / serve
+    /// gates allow. Serving stays JSON unless the experimental Core ML
+    /// toggle is on and Core ML produced scores.
+    func scoreRecipes(features: SceneFeatures, thermalCritical: Bool) -> RecipeScorePass {
+        let jsonScores = jsonScorer.score(features)
+        let shadowEnabled = Self.shadowCoreMLEnabled
+        let serveCoreML = RecipeScorerSelector.useCoreML
+        let gate = Self.shouldRunCoreML(
+            shadowEnabled: shadowEnabled,
+            serveCoreML: serveCoreML,
+            modelAvailable: coreMLModelAvailable,
+            thermalCritical: thermalCritical)
+
+        var coreMLScores: [RecipeScore]?
+        var fallback = gate.fallback
+        var shadowRan = false
+        var coreMLUsable = false
+
+        if gate.run {
+            let ml: RecipeScoring = coreMLScorerForTests ?? CoreMLRecipeScorer()
+            if coreMLScorerForTests == nil,
+               let concrete = ml as? CoreMLRecipeScorer,
+               concrete.predictProbabilities(features.featureVector()) == nil {
+                fallback = Self.coreMLModelBundled()
+                    ? ShadowFallback.coreMLUnavailable
+                    : ShadowFallback.noModel
+            } else {
+                coreMLScores = ml.score(features)
+                coreMLUsable = !(coreMLScores?.isEmpty ?? true)
+                shadowRan = shadowEnabled && coreMLUsable
+                if !coreMLUsable {
+                    fallback = ShadowFallback.coreMLUnavailable
+                }
+            }
+        }
+
+        let serveML = !thermalCritical && serveCoreML && coreMLUsable
+        let servedScores = serveML ? (coreMLScores ?? jsonScores) : jsonScores
+        let comparison = Self.compareShadow(
+            jsonScores: jsonScores,
+            coreMLScores: coreMLScores,
+            served: serveML ? "coreml" : "json",
+            shadowEnabled: shadowEnabled,
+            shadowRan: shadowRan,
+            fallbackReason: fallback)
+        return RecipeScorePass(servedScores: servedScores, comparison: comparison)
+    }
+
     /// Props for `auto_optimize_start` — the funnel's optimize-start stage.
     /// Carries the same run identity as `auto_optimize_success` (`run_id`,
     /// `parent_run_id`, `trigger`, `path`) so start → success pairs per run;
@@ -1394,7 +1697,7 @@ final class AutoOptimizeController: ObservableObject {
     /// warrants a re-run.
     func shouldRerunOnSubjectChange() async -> SubjectChangeDecision {
         let snapshot = await SceneSensor.shared.current()
-        let top = scorer.score(snapshot.features).first
+        let top = servingScorer.score(snapshot.features).first
         return Self.subjectChangeDecision(
             now: Date(), lastRunDate: lastRunDate, isRunning: phase.isRunning,
             currentRecipeId: chosenRecipeId, sceneTop: top)
@@ -1416,7 +1719,7 @@ final class AutoOptimizeController: ObservableObject {
                 guard snapshot.age <= 2.0 else { continue }
                 var features = snapshot.features
                 features.recipeIntent = nil // scene change is about the scene, not the note
-                let scores = self.scorer.score(features)
+                let scores = self.servingScorer.score(features)
                 if let top = scores.first, top.recipeId != recipeId, top.probability >= 0.75 {
                     streak += 1
                 } else {
