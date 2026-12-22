@@ -8,6 +8,8 @@ enum APIError: LocalizedError {
     case missingKey(String)
     case decoding(Error)
     case transport(Error)
+    /// Local Pro is active, but a server-only feature could not reach / verify with the API.
+    case offlinePro
 
     var errorDescription: String? {
         switch self {
@@ -17,8 +19,17 @@ enum APIError: LocalizedError {
         case .missingKey(let msg): return msg
         case .decoding(let e): return "Bad response: \(e.localizedDescription)"
         case .transport(let e): return e.localizedDescription
+        case .offlinePro: return ServerFeatureCopy.offlineMessage
         }
     }
+}
+
+enum APITimeouts {
+    static let defaultRequest: TimeInterval = 60
+    static let defaultResource: TimeInterval = 120
+    /// Entitlement status and `/api/iap/verify` — fail fast on weak signal.
+    static let entitlementRequest: TimeInterval = 5
+    static let entitlementResource: TimeInterval = 10
 }
 
 /// Not MainActor-isolated: created off the main thread while reading URLSession bytes.
@@ -68,6 +79,8 @@ final class APIClient: ObservableObject {
     ]
 
     private let session: URLSession
+    /// Short-timeout session for subscription-status and IAP verify.
+    private let entitlementSession: URLSession
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
         return d
@@ -80,6 +93,8 @@ final class APIClient: ObservableObject {
         case notEntitled
         /// Server now recognises Pro — retry the request.
         case synced
+        /// Local StoreKit / Keychain Pro is active; the server could not confirm it.
+        case localPro
         /// StoreKit says Pro but the server could not verify it.
         case syncFailed(String)
     }
@@ -96,8 +111,8 @@ final class APIClient: ObservableObject {
             switch await recover() {
             case .synced:
                 return try await operation()
-            case .syncFailed(let reason):
-                throw APIError.http(402, "Your Pro subscription is active, but the server couldn't verify it (\(reason)). Try again in a moment, or use Restore Purchases in Settings.")
+            case .localPro, .syncFailed:
+                throw APIError.offlinePro
             case .notEntitled:
                 throw APIError.paywall(payload)
             }
@@ -115,14 +130,23 @@ final class APIClient: ObservableObject {
 
         if let session {
             self.session = session
+            self.entitlementSession = session
         } else {
             let config = URLSessionConfiguration.default
             config.httpCookieAcceptPolicy = .always
             config.httpShouldSetCookies = true
             config.httpCookieStorage = HTTPCookieStorage.shared
-            config.timeoutIntervalForRequest = 60
-            config.timeoutIntervalForResource = 120
+            config.timeoutIntervalForRequest = APITimeouts.defaultRequest
+            config.timeoutIntervalForResource = APITimeouts.defaultResource
             self.session = URLSession(configuration: config)
+
+            let entitlementConfig = URLSessionConfiguration.default
+            entitlementConfig.httpCookieAcceptPolicy = .always
+            entitlementConfig.httpShouldSetCookies = true
+            entitlementConfig.httpCookieStorage = HTTPCookieStorage.shared
+            entitlementConfig.timeoutIntervalForRequest = APITimeouts.entitlementRequest
+            entitlementConfig.timeoutIntervalForResource = APITimeouts.entitlementResource
+            self.entitlementSession = URLSession(configuration: entitlementConfig)
         }
     }
 
@@ -144,7 +168,8 @@ final class APIClient: ObservableObject {
     func subscriptionStatus() async throws -> SubscriptionStatus {
         var req = URLRequest(url: try url("/api/subscription-status"))
         req.httpMethod = "GET"
-        return try await get(req)
+        req.timeoutInterval = APITimeouts.entitlementRequest
+        return try await get(req, session: entitlementSession)
     }
 
     // MARK: - Recommend (text + optional vision)
@@ -364,7 +389,8 @@ final class APIClient: ObservableObject {
             plan: plan.rawValue
         )
         req.httpBody = try encoder.encode(body)
-        let (data, response) = try await perform(req)
+        req.timeoutInterval = APITimeouts.entitlementRequest
+        let (data, response) = try await perform(req, session: entitlementSession)
         guard let http = response as? HTTPURLResponse else {
             throw APIError.http(-1, "No HTTP response")
         }
@@ -645,8 +671,8 @@ final class APIClient: ObservableObject {
 
     // MARK: - Helpers
 
-    private func get<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, response) = try await perform(req)
+    private func get<T: Decodable>(_ req: URLRequest, session: URLSession? = nil) async throws -> T {
+        let (data, response) = try await perform(req, session: session)
         guard let http = response as? HTTPURLResponse else {
             throw APIError.http(-1, "No HTTP response")
         }
@@ -660,9 +686,9 @@ final class APIClient: ObservableObject {
         }
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private func perform(_ request: URLRequest, session: URLSession? = nil) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            return try await (session ?? self.session).data(for: request)
         } catch {
             throw APIError.transport(error)
         }

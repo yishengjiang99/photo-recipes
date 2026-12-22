@@ -1806,8 +1806,12 @@ struct CameraView: View {
         } catch is CancellationError {
             return
         } catch let APIError.paywall(payload) {
-            recommendError = payload.error ?? "Free Peek limit reached. Upgrade to Pro."
-            entitlements.presentHardPaywall(trigger: "recommend_quota", force: true)
+            if entitlements.isPro {
+                recommendError = ServerFeatureCopy.offlineMessage
+            } else {
+                recommendError = payload.error ?? "Free Peek limit reached. Upgrade to Pro."
+                entitlements.presentHardPaywall(trigger: "recommend_quota", force: true)
+            }
             showRecommendResult = true
             await entitlements.refresh()
         } catch let APIError.missingKey(msg) {
@@ -1815,7 +1819,7 @@ struct CameraView: View {
             showRecommendResult = true
         } catch {
             if streamStarted.value {
-                recommendError = error.localizedDescription
+                recommendError = ServerFeatureCopy.userFacing(error, isPro: entitlements.isPro)
                 showRecommendResult = true
                 return
             }
@@ -1848,15 +1852,19 @@ struct CameraView: View {
             } catch is CancellationError {
                 return
             } catch let APIError.paywall(payload) {
-                recommendError = payload.error ?? "Free Peek limit reached. Upgrade to Pro."
-                entitlements.presentHardPaywall(trigger: "recommend_quota", force: true)
+                if entitlements.isPro {
+                    recommendError = ServerFeatureCopy.offlineMessage
+                } else {
+                    recommendError = payload.error ?? "Free Peek limit reached. Upgrade to Pro."
+                    entitlements.presentHardPaywall(trigger: "recommend_quota", force: true)
+                }
                 showRecommendResult = true
                 await entitlements.refresh()
             } catch let APIError.missingKey(msg) {
                 recommendError = msg
                 showRecommendResult = true
             } catch {
-                recommendError = error.localizedDescription
+                recommendError = ServerFeatureCopy.userFacing(error, isPro: entitlements.isPro)
                 showRecommendResult = true
             }
         }

@@ -40,7 +40,7 @@ final class StoreKitManager: ObservableObject {
     private(set) var lastVerifiedEnvironment: String?
 
     /// Result of the most recent /api/iap/verify round (server-side Pro, not just local StoreKit).
-    private var serverConfirmedPro = false
+    private(set) var serverConfirmedPro = false
     private var lastSyncError: String?
     private var updatesTask: Task<Void, Never>?
     private let api: APIClient
@@ -61,10 +61,15 @@ final class StoreKitManager: ObservableObject {
     func recoverFromServerPaywall() async -> APIClient.PaywallRecovery {
         serverConfirmedPro = false
         lastSyncError = nil
-        await refreshEntitlementsFromCurrentEntitlements()
-        if purchasedProductIDs.isEmpty { return .notEntitled }
+        // 402 recovery needs the server cookie/session refreshed before retrying.
+        // Timeouts are already bounded by the short entitlement session.
+        await refreshEntitlementsFromCurrentEntitlements(awaitServerSync: true)
+        let localPro = !purchasedProductIDs.isEmpty || entitlements.hasLocalPro
+        if !localPro { return .notEntitled }
         if serverConfirmedPro { return .synced }
-        return .syncFailed(lastSyncError ?? "server did not confirm Pro")
+        // Live StoreKit / cached Keychain Pro is enough for on-device features.
+        // Server-only calls should surface an honest offline / unavailable message.
+        return .localPro
     }
 
     deinit {
@@ -231,54 +236,113 @@ final class StoreKitManager: ObservableObject {
         )
     }
 
-    func refreshEntitlementsFromCurrentEntitlements() async {
+    func refreshEntitlementsFromCurrentEntitlements(awaitServerSync: Bool = false) async {
         var ids = Set<String>()
+        var sawRevokedPro = false
         for await result in Transaction.currentEntitlements {
             do {
                 let transaction = try checkVerified(result)
                 guard IAPProductID.all.contains(transaction.productID) else { continue }
+                if transaction.revocationDate != nil {
+                    sawRevokedPro = true
+                    continue
+                }
+                let live = transaction.expirationDate.map { $0 > Date() } ?? true
+                guard live else { continue }
                 ids.insert(transaction.productID)
                 await syncEntitlement(
                     signedTransaction: result.jwsRepresentation,
                     productId: transaction.productID,
-                    transaction: transaction
+                    transaction: transaction,
+                    awaitServerSync: awaitServerSync
                 )
             } catch {
                 continue
             }
         }
         purchasedProductIDs = ids
-        if ids.isEmpty { entitlements.clearVerifiedPro() }
+        if ids.isEmpty {
+            entitlements.handleStoreKitNoActiveEntitlement(revoked: sawRevokedPro)
+        } else {
+            entitlements.noteStoreKitActiveEntitlement()
+        }
+    }
+
+    /// Grant Pro from a verified local StoreKit transaction immediately, then
+    /// sync `/api/iap/verify` in the background. Server failure never revokes local Pro.
+    func syncVerifiedLocalEntitlement(
+        signedTransaction: String,
+        productId: String,
+        expirationDate: Date?,
+        revocationDate: Date?,
+        awaitServerSync: Bool = false
+    ) async {
+        guard let plan = IAPProductID.plan(for: productId) else { return }
+        if revocationDate != nil {
+            entitlements.handleStoreKitNoActiveEntitlement(revoked: true)
+            return
+        }
+        let live = expirationDate.map { $0 > Date() } ?? true
+        guard live else { return }
+
+        entitlements.applyVerifiedPro(plan: plan, productId: productId, expiresAt: expirationDate)
+        purchasedProductIDs.insert(productId)
+
+        if awaitServerSync {
+            await syncServerInBackground(
+                signedTransaction: signedTransaction,
+                productId: productId,
+                plan: plan,
+                expirationDate: expirationDate
+            )
+        } else {
+            Task { [weak self] in
+                await self?.syncServerInBackground(
+                    signedTransaction: signedTransaction,
+                    productId: productId,
+                    plan: plan,
+                    expirationDate: expirationDate
+                )
+            }
+        }
     }
 
     private func syncEntitlement(
         signedTransaction: String,
         productId: String,
-        transaction: Transaction
+        transaction: Transaction,
+        awaitServerSync: Bool = false
     ) async {
-        guard let plan = IAPProductID.plan(for: productId) else { return }
+        await syncVerifiedLocalEntitlement(
+            signedTransaction: signedTransaction,
+            productId: productId,
+            expirationDate: transaction.expirationDate,
+            revocationDate: transaction.revocationDate,
+            awaitServerSync: awaitServerSync
+        )
+    }
+
+    private func syncServerInBackground(
+        signedTransaction: String,
+        productId: String,
+        plan: SubscriptionPlan,
+        expirationDate: Date?
+    ) async {
         do {
             let res = try await api.verifyIAP(
                 signedTransaction: signedTransaction,
                 productId: productId,
                 plan: plan
             )
-            // Fail closed: only trust explicit pro from verified server payload.
             if res.pro == true {
                 serverConfirmedPro = true
-                entitlements.applyVerifiedPro(plan: plan)
+                entitlements.applyVerifiedPro(plan: plan, productId: productId, expiresAt: expirationDate)
             }
             await entitlements.refresh()
         } catch {
             lastSyncError = error.localizedDescription
             print("[IAP] server verify failed: \(error.localizedDescription)")
-            // Refunded / lapsed transactions arrive via Transaction.updates too — never grant on those.
-            let live = transaction.revocationDate == nil
-                && (transaction.expirationDate.map { $0 > Date() } ?? true)
-            guard live else { return }
-            // Verified StoreKit transaction — grant Pro locally; retry server on next launch
-            entitlements.applyVerifiedPro(plan: plan)
-            purchaseError = "Purchased; server sync pending: \(error.localizedDescription)"
+            // Keep local Pro; retry server on next launch / restore.
         }
     }
 
