@@ -17,12 +17,21 @@ final class EntitlementsStore: ObservableObject {
     }
 
     private let api: APIClient
+    private let cache: ProEntitlementCaching
+    private let now: () -> Date
     private let favoritesKey = "favorites.recipeIds"
     private let checklistKeyPrefix = "checklist."
     private let softNudgeShownKey = "paywall.softNudgeShown"
-    /// Set by a StoreKit-verified current entitlement this launch; survives server refreshes.
-    private var storeKitVerified = false
+    /// Set by a StoreKit-verified current entitlement this launch, or hydrated
+    /// from the Keychain cache; survives server refreshes and offline failures.
+    private(set) var storeKitVerified = false
     private var storeKitPlan: SubscriptionPlan?
+    private var cachedProductId: String?
+    private var cachedExpiresAt: Date?
+    /// False until `Transaction.currentEntitlements` has finished iterating.
+    private var storeKitScanCompleted = false
+    /// Last explicit `/api/subscription-status` Pro flag, if a refresh succeeded.
+    private var lastServerPro: Bool?
 
     @Published var favoriteIds: Set<String> {
         didSet {
@@ -30,13 +39,24 @@ final class EntitlementsStore: ObservableObject {
         }
     }
 
-    init(api: APIClient = .shared) {
+    init(
+        api: APIClient = .shared,
+        cache: ProEntitlementCaching = KeychainProEntitlementCache.shared,
+        now: @escaping () -> Date = { Date() }
+    ) {
         self.api = api
+        self.cache = cache
+        self.now = now
         let stored = UserDefaults.standard.stringArray(forKey: favoritesKey) ?? []
         self.favoriteIds = Set(stored)
+        hydrateFromCache()
     }
 
     var isPro: Bool { status.pro }
+
+    /// Local StoreKit or cached Keychain Pro — on-device features must use this,
+    /// never a server-confirm flag.
+    var hasLocalPro: Bool { storeKitVerified || status.pro }
 
     /// Pro always; free users when server freePhoneTargetsEnabled is on (default true offline).
     var canApplyDials: Bool {
@@ -136,14 +156,32 @@ final class EntitlementsStore: ObservableObject {
         lastError = nil
         defer { loading = false }
         do {
-            status = try await api.subscriptionStatus()
-            // Server may lag or fail IAP verify — never downgrade a StoreKit-verified entitlement.
-            if !status.pro, storeKitVerified {
-                applyVerifiedPro(plan: storeKitPlan)
+            let server = try await api.subscriptionStatus()
+            lastServerPro = server.pro
+            if server.pro {
+                status = server
+                persistCache(storeKitVerified: storeKitVerified)
+                showPaywall = false
+                return
+            }
+            // Server may lag or fail IAP verify — never downgrade a StoreKit-verified
+            // or still-valid cached entitlement just because the server said not-pro.
+            if storeKitVerified || cachedEntitlementIsActive() {
+                applyVerifiedPro(plan: storeKitPlan ?? status.plan, productId: cachedProductId, expiresAt: cachedExpiresAt)
+                return
+            }
+            status = server
+            // Server confirmed not-pro. Clear cache only when StoreKit has also
+            // finished scanning and found no active verified entitlement.
+            if storeKitScanCompleted {
+                clearCachedPro()
             }
         } catch {
             lastError = error.localizedDescription
-            // Keep last known / free peek default so UI stays usable offline
+            // Keep last known / cached Pro so UI stays usable offline.
+            if cachedEntitlementIsActive() || storeKitVerified {
+                applyVerifiedPro(plan: storeKitPlan ?? status.plan, productId: cachedProductId, expiresAt: cachedExpiresAt)
+            }
         }
     }
 
@@ -175,21 +213,79 @@ final class EntitlementsStore: ObservableObject {
         objectWillChange.send()
     }
 
+    /// StoreKit finished iterating `currentEntitlements` and found a live Pro transaction.
+    func noteStoreKitActiveEntitlement() {
+        storeKitScanCompleted = true
+    }
+
+    /// StoreKit finished iterating `currentEntitlements` with no live Pro product.
+    /// Clears cached Pro only when the subscription is expired past grace or revoked.
+    /// An empty scan while `expiresAt` is still in the future is treated as revocation.
+    /// A scan that has not finished, or a network failure, never calls this.
+    func handleStoreKitNoActiveEntitlement(revoked: Bool = false) {
+        storeKitScanCompleted = true
+        if revoked {
+            clearVerifiedPro()
+            return
+        }
+        if let cached = cache.load() {
+            // Auto-renewal lag: expiresAt just passed, still inside the offline grace window.
+            if cached.isExpired(at: now()), !cached.isPastGrace(at: now()) {
+                return
+            }
+            // expiresAt still in the future (or unknown) and StoreKit says nothing is
+            // active → treat as revoked / refunded.
+            clearVerifiedPro()
+            return
+        }
+        if storeKitVerified {
+            clearVerifiedPro()
+        }
+    }
+
     /// StoreKit reports no current entitlement (expired / refunded) — server status is truth again.
     func clearVerifiedPro() {
         storeKitVerified = false
         storeKitPlan = nil
+        cachedProductId = nil
+        cachedExpiresAt = nil
+        cache.clear()
+        if lastServerPro == true {
+            return
+        }
+        status = SubscriptionStatus(
+            pro: false,
+            unlimited: status.unlimited,
+            status: "inactive",
+            plan: nil,
+            email: status.email,
+            asksUsedToday: status.asksUsedToday,
+            asksLimit: status.asksLimit ?? SubscriptionStatus.freePeekDefault.asksLimit,
+            asksRemaining: status.asksRemaining ?? SubscriptionStatus.freePeekDefault.asksRemaining,
+            freeDailyLimit: status.freeDailyLimit,
+            freePhoneTargetsEnabled: status.freePhoneTargetsEnabled,
+            stripeConfigured: status.stripeConfigured
+        )
     }
 
-    func applyVerifiedPro(plan: SubscriptionPlan?) {
-        storeKitVerified = true
-        storeKitPlan = plan
+    func applyVerifiedPro(
+        plan: SubscriptionPlan?,
+        productId: String? = nil,
+        expiresAt: Date? = nil,
+        storeKitVerified verified: Bool = true
+    ) {
+        if verified {
+            storeKitVerified = true
+        }
+        if let plan { storeKitPlan = plan }
+        if let productId { cachedProductId = productId }
+        if let expiresAt { cachedExpiresAt = expiresAt }
         showPaywall = false
         status = SubscriptionStatus(
             pro: true,
             unlimited: true,
             status: "active",
-            plan: plan,
+            plan: plan ?? storeKitPlan ?? status.plan,
             email: status.email,
             asksUsedToday: status.asksUsedToday,
             asksLimit: nil,
@@ -198,5 +294,56 @@ final class EntitlementsStore: ObservableObject {
             freePhoneTargetsEnabled: status.freePhoneTargetsEnabled,
             stripeConfigured: status.stripeConfigured
         )
+        persistCache(storeKitVerified: storeKitVerified)
+    }
+
+    /// Test / StoreKit hook: current Keychain (or injected) cache snapshot.
+    func cachedEntitlement() -> CachedProEntitlement? {
+        cache.load()
+    }
+
+    // MARK: - Cache
+
+    private func hydrateFromCache() {
+        guard let cached = cache.load() else { return }
+        cachedProductId = cached.productId
+        cachedExpiresAt = cached.expiresAt
+        storeKitPlan = cached.plan
+        guard cached.isActive(at: now()) else { return }
+        storeKitVerified = cached.storeKitVerified
+        status = SubscriptionStatus(
+            pro: true,
+            unlimited: true,
+            status: "active",
+            plan: cached.plan,
+            email: nil,
+            asksUsedToday: 0,
+            asksLimit: nil,
+            asksRemaining: nil,
+            freeDailyLimit: SubscriptionStatus.freePeekDefault.freeDailyLimit,
+            freePhoneTargetsEnabled: true,
+            stripeConfigured: false
+        )
+    }
+
+    private func cachedEntitlementIsActive() -> Bool {
+        cache.load()?.isActive(at: now()) == true
+    }
+
+    private func persistCache(storeKitVerified verified: Bool) {
+        let entitlement = CachedProEntitlement(
+            plan: storeKitPlan ?? status.plan,
+            productId: cachedProductId,
+            expiresAt: cachedExpiresAt,
+            lastVerifiedAt: now(),
+            storeKitVerified: verified
+        )
+        cache.save(entitlement)
+    }
+
+    private func clearCachedPro() {
+        cache.clear()
+        cachedProductId = nil
+        cachedExpiresAt = nil
     }
 }

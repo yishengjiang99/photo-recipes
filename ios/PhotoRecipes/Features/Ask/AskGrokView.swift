@@ -535,15 +535,19 @@ struct FieldCoachPanel: View {
             message = ""
             voiceDictationBase = ""
         } catch let APIError.paywall(payload) {
-            errorText = payload.error
-            showPaywallFromQuota = true
-            entitlements.presentHardPaywall(trigger: "ask_quota", force: true)
+            if entitlements.isPro {
+                errorText = ServerFeatureCopy.offlineMessage
+            } else {
+                errorText = payload.error
+                showPaywallFromQuota = true
+                entitlements.presentHardPaywall(trigger: "ask_quota", force: true)
+            }
             await entitlements.refresh()
         } catch let APIError.missingKey(msg) {
             errorText = msg
         } catch {
             if streamStarted.value {
-                errorText = error.localizedDescription
+                errorText = ServerFeatureCopy.userFacing(error, isPro: entitlements.isPro)
                 return
             }
             // Stream failed to start — fall back to non-stream recommend.
@@ -562,14 +566,18 @@ struct FieldCoachPanel: View {
                 message = ""
                 voiceDictationBase = ""
             } catch let APIError.paywall(payload) {
-                errorText = payload.error
-                showPaywallFromQuota = true
-                entitlements.presentHardPaywall(trigger: "ask_quota", force: true)
+                if entitlements.isPro {
+                    errorText = ServerFeatureCopy.offlineMessage
+                } else {
+                    errorText = payload.error
+                    showPaywallFromQuota = true
+                    entitlements.presentHardPaywall(trigger: "ask_quota", force: true)
+                }
                 await entitlements.refresh()
             } catch let APIError.missingKey(msg) {
                 errorText = msg
             } catch {
-                errorText = error.localizedDescription
+                errorText = ServerFeatureCopy.userFacing(error, isPro: entitlements.isPro)
             }
         }
     }
