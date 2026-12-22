@@ -60,6 +60,11 @@ final class JSONRecipeScorer: RecipeScoring {
         self.featureIndex = Self.buildIndex(order: model.featureOrder)
     }
 
+    /// Logit-space intent bonus from the bundled weights (currently 4.0).
+    /// `CoreMLRecipeScorer` applies the same value after converting
+    /// probabilities back to logits so a typed note wins on both paths.
+    var intentBonus: Double { model.intentBonus }
+
     private static func buildIndex(order: [String]) -> [String: Int] {
         if order != SceneFeatures.vectorFeatureNames {
             Logger(subsystem: "com.ragnus.mvp", category: "RecipeScorer")
@@ -180,7 +185,7 @@ enum SelfieRecipeBias {
 /// `LookSuggester` — no recipe boost needed there.
 ///
 /// The user's explicit note intent always wins: boosts are capped at 1.0,
-/// well below the intent bonus (3.0) in `JSONRecipeScorer`.
+/// well below the intent bonus (4.0) in `JSONRecipeScorer`.
 enum SceneLabelRecipeMapper {
     static let maxBoost = 1.0
     /// Minimum label confidence to count as evidence.
@@ -210,6 +215,47 @@ enum SceneLabelRecipeMapper {
             }
         }
         return (boosts, phrases)
+    }
+}
+
+// MARK: - Shared intent + label calibration
+
+/// Applies the JSON scorer's intent bonus and scene-label boosts in logit
+/// space, then softmax. `JSONRecipeScorer` already works in logits;
+/// `CoreMLRecipeScorer` converts class probabilities with `log` first so
+/// both paths share the same +4.0 / ≤1.0 semantics and the same order
+/// (intent, then labels, then softmax, then selfie bias).
+enum RecipeScoreAdjuster {
+    static let probabilityFloor = 1e-12
+
+    static func calibratedScores(
+        rawProbabilities: [String: Double],
+        features: SceneFeatures,
+        intentBonus: Double,
+        candidateIds: [String]
+    ) -> [RecipeScore] {
+        let labelEvidence = SceneLabelRecipeMapper.boosts(
+            labels: features.sceneLabels ?? [], features: features)
+        var rows: [(id: String, logit: Double, top: [String])] = []
+        rows.reserveCapacity(candidateIds.count)
+        for id in candidateIds {
+            let p = max(rawProbabilities[id] ?? 0, probabilityFloor)
+            var z = log(p)
+            if features.recipeIntent?.recipeId == id {
+                z += intentBonus
+            }
+            if let lb = labelEvidence.boosts[id] {
+                z += lb
+            }
+            rows.append((id, z, labelEvidence.phrases[id] ?? []))
+        }
+        let maxLogit = rows.map(\.logit).max() ?? 0
+        let exps = rows.map { exp($0.logit - maxLogit) }
+        let sum = max(exps.reduce(0, +), 1e-9)
+        let scored = zip(rows, exps)
+            .map { RecipeScore(recipeId: $0.0.id, probability: $0.1 / sum, topFeatures: $0.0.top) }
+            .sorted { $0.probability > $1.probability }
+        return SelfieRecipeBias.apply(scored, features: features)
     }
 }
 
