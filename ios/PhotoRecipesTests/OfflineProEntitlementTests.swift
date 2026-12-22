@@ -198,6 +198,66 @@ final class OfflineProEntitlementTests: XCTestCase {
 
         XCTAssertTrue(store.isPro, "cached StoreKit Pro must survive a lagging not-pro server response")
         XCTAssertNotNil(cache.load())
+        XCTAssertTrue(store.storeKitVerified)
+    }
+
+    func testServerNotProDowngradesNonStoreKitCache() async {
+        let cache = InMemoryProEntitlementCache(stored: CachedProEntitlement(
+            plan: .yearly,
+            productId: nil,
+            expiresAt: nil,
+            lastVerifiedAt: clock,
+            storeKitVerified: false
+        ))
+        let api = mockAPI { request in
+            XCTAssertEqual(request.url?.path, "/api/subscription-status")
+            return (200, Self.freeStatusJSON)
+        }
+        let store = EntitlementsStore(api: api, cache: cache, now: { self.clock })
+        XCTAssertTrue(store.isPro)
+        XCTAssertFalse(store.storeKitVerified)
+
+        await store.refresh()
+
+        XCTAssertFalse(store.isPro)
+        XCTAssertNil(cache.load())
+        XCTAssertFalse(store.storeKitVerified)
+    }
+
+    func testEmptyStoreKitScanDoesNotWipeServerOnlyCache() {
+        let cache = InMemoryProEntitlementCache(stored: CachedProEntitlement(
+            plan: .yearly,
+            productId: nil,
+            expiresAt: nil,
+            lastVerifiedAt: clock,
+            storeKitVerified: false
+        ))
+        let store = EntitlementsStore(api: failingAPI(), cache: cache, now: { self.clock })
+        XCTAssertTrue(store.isPro)
+
+        store.handleStoreKitNoActiveEntitlement(revoked: false)
+
+        XCTAssertTrue(store.isPro)
+        XCTAssertNotNil(cache.load())
+        XCTAssertFalse(store.storeKitVerified)
+    }
+
+    func testOfflineRefreshDoesNotPromoteServerCacheToStoreKitVerified() async {
+        let cache = InMemoryProEntitlementCache(stored: CachedProEntitlement(
+            plan: .monthly,
+            productId: nil,
+            expiresAt: nil,
+            lastVerifiedAt: clock,
+            storeKitVerified: false
+        ))
+        let store = EntitlementsStore(api: failingAPI(), cache: cache, now: { self.clock })
+        XCTAssertTrue(store.isPro)
+
+        await store.refresh()
+
+        XCTAssertTrue(store.isPro)
+        XCTAssertFalse(store.storeKitVerified)
+        XCTAssertEqual(cache.load()?.storeKitVerified, false)
     }
 
     // MARK: - StoreKit grant before server verify
@@ -303,6 +363,70 @@ final class OfflineProEntitlementTests: XCTestCase {
         XCTAssertTrue(storeKit.purchasedProductIDs.contains(IAPProductID.yearly))
     }
 
+    func testAwaitServerSyncWaitsForVerify() async {
+        let cache = InMemoryProEntitlementCache()
+        let api = mockAPI { request in
+            if request.url?.path == "/api/iap/verify" {
+                Thread.sleep(forTimeInterval: 0.25)
+                return (200, Self.verifyProJSON)
+            }
+            if request.url?.path == "/api/subscription-status" {
+                return (200, Self.proStatusJSON)
+            }
+            return (500, Data())
+        }
+        let store = EntitlementsStore(api: api, cache: cache, now: { self.clock })
+        let storeKit = StoreKitManager(api: api, entitlements: store)
+
+        await storeKit.syncVerifiedLocalEntitlement(
+            signedTransaction: "jws-test",
+            productId: IAPProductID.yearly,
+            expirationDate: clock.addingTimeInterval(30 * 24 * 3600),
+            revocationDate: nil,
+            awaitServerSync: true
+        )
+
+        XCTAssertTrue(store.isPro)
+        XCTAssertTrue(storeKit.serverConfirmedPro, "awaitServerSync must finish /api/iap/verify before returning")
+    }
+
+    func testRecoverFromServerPaywallResetsStaleServerConfirmedPro() async {
+        let cache = InMemoryProEntitlementCache()
+        EntitlementMockURLProtocol.verifyShouldSucceed = true
+        let api = mockAPI { request in
+            if request.url?.path == "/api/iap/verify" {
+                if EntitlementMockURLProtocol.verifyShouldSucceed {
+                    return (200, Self.verifyProJSON)
+                }
+                throw URLError(.timedOut)
+            }
+            if request.url?.path == "/api/subscription-status" {
+                return (200, Self.proStatusJSON)
+            }
+            return (500, Data())
+        }
+        let store = EntitlementsStore(api: api, cache: cache, now: { self.clock })
+        let storeKit = StoreKitManager(api: api, entitlements: store)
+
+        await storeKit.syncVerifiedLocalEntitlement(
+            signedTransaction: "jws-test",
+            productId: IAPProductID.yearly,
+            expirationDate: clock.addingTimeInterval(30 * 24 * 3600),
+            revocationDate: nil,
+            awaitServerSync: true
+        )
+        XCTAssertTrue(storeKit.serverConfirmedPro)
+
+        EntitlementMockURLProtocol.verifyShouldSucceed = false
+        EntitlementMockURLProtocol.verifyCallCount = 0
+        _ = await storeKit.recoverFromServerPaywall()
+
+        XCTAssertFalse(
+            storeKit.serverConfirmedPro,
+            "recoverFromServerPaywall must reset stale serverConfirmedPro before re-checking"
+        )
+    }
+
     // MARK: - Timeouts / copy
 
     func testEntitlementTimeoutsAreShort() {
@@ -371,6 +495,14 @@ final class OfflineProEntitlementTests: XCTestCase {
     private static let freeStatusJSON = Data("""
         {"pro":false,"unlimited":false,"status":"inactive","plan":null,"email":null,"asksUsedToday":0,"asksLimit":5,"asksRemaining":5,"freeDailyLimit":5,"freePhoneTargetsEnabled":true,"stripeConfigured":false}
         """.utf8)
+
+    private static let proStatusJSON = Data("""
+        {"pro":true,"unlimited":true,"status":"active","plan":"yearly","email":null,"asksUsedToday":0,"asksLimit":null,"asksRemaining":null,"freeDailyLimit":5,"freePhoneTargetsEnabled":true,"stripeConfigured":false}
+        """.utf8)
+
+    private static let verifyProJSON = Data("""
+        {"ok":true,"pro":true,"status":"active","plan":"yearly"}
+        """.utf8)
 }
 
 /// URLProtocol stub for entitlement / verify calls.
@@ -378,11 +510,15 @@ final class EntitlementMockURLProtocol: URLProtocol {
     static var handler: ((URLRequest) throws -> (Int, Data))?
     static var hangVerify = false
     static var onVerifyStarted: (() -> Void)?
+    static var verifyShouldSucceed = true
+    static var verifyCallCount = 0
 
     static func reset() {
         handler = nil
         hangVerify = false
         onVerifyStarted = nil
+        verifyShouldSucceed = true
+        verifyCallCount = 0
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -390,11 +526,14 @@ final class EntitlementMockURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        if hangVerify, request.url?.path.contains("/api/iap/verify") == true {
-            onVerifyStarted?()
+        if request.url?.path.contains("/api/iap/verify") == true {
+            Self.verifyCallCount += 1
+        }
+        if Self.hangVerify, request.url?.path.contains("/api/iap/verify") == true {
+            Self.onVerifyStarted?()
             return
         }
-        guard let handler else {
+        guard let handler = Self.handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }

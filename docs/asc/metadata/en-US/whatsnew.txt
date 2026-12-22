@@ -1,1 +1,1 @@
-Fixed the camera in landscape: the preview stays upright, all controls stay on screen, and landscape photos save the right way up.
+Fixed an issue where Pro subscribers could be treated as free users when opening the app offline or on a weak connection. Pro now stays unlocked offline, and cloud-only features show a clear offline notice instead of a paywall.

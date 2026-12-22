@@ -164,23 +164,31 @@ final class EntitlementsStore: ObservableObject {
                 showPaywall = false
                 return
             }
-            // Server may lag or fail IAP verify — never downgrade a StoreKit-verified
-            // or still-valid cached entitlement just because the server said not-pro.
-            if storeKitVerified || cachedEntitlementIsActive() {
-                applyVerifiedPro(plan: storeKitPlan ?? status.plan, productId: cachedProductId, expiresAt: cachedExpiresAt)
+            // Server may lag IAP verify — never downgrade a StoreKit-verified entitlement
+            // just because the server said not-pro. Server/web cache is not StoreKit-backed,
+            // so an explicit not-pro response is allowed to downgrade it.
+            if storeKitVerified {
+                applyVerifiedPro(
+                    plan: storeKitPlan ?? status.plan,
+                    productId: cachedProductId,
+                    expiresAt: cachedExpiresAt,
+                    storeKitVerified: true
+                )
                 return
             }
             status = server
-            // Server confirmed not-pro. Clear cache only when StoreKit has also
-            // finished scanning and found no active verified entitlement.
-            if storeKitScanCompleted {
-                clearCachedPro()
-            }
+            clearCachedPro()
         } catch {
             lastError = error.localizedDescription
             // Keep last known / cached Pro so UI stays usable offline.
+            // Do not promote a server/web cache to storeKitVerified.
             if cachedEntitlementIsActive() || storeKitVerified {
-                applyVerifiedPro(plan: storeKitPlan ?? status.plan, productId: cachedProductId, expiresAt: cachedExpiresAt)
+                applyVerifiedPro(
+                    plan: storeKitPlan ?? status.plan,
+                    productId: cachedProductId,
+                    expiresAt: cachedExpiresAt,
+                    storeKitVerified: storeKitVerified
+                )
             }
         }
     }
@@ -229,6 +237,11 @@ final class EntitlementsStore: ObservableObject {
             return
         }
         if let cached = cache.load() {
+            // Server/web Pro is not a StoreKit entitlement. An empty StoreKit scan
+            // must not wipe that cache; `/api/subscription-status` is the source of truth.
+            if !cached.storeKitVerified {
+                return
+            }
             // Auto-renewal lag: expiresAt just passed, still inside the offline grace window.
             if cached.isExpired(at: now()), !cached.isPastGrace(at: now()) {
                 return
@@ -274,9 +287,7 @@ final class EntitlementsStore: ObservableObject {
         expiresAt: Date? = nil,
         storeKitVerified verified: Bool = true
     ) {
-        if verified {
-            storeKitVerified = true
-        }
+        storeKitVerified = verified
         if let plan { storeKitPlan = plan }
         if let productId { cachedProductId = productId }
         if let expiresAt { cachedExpiresAt = expiresAt }

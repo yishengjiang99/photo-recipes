@@ -40,7 +40,7 @@ final class StoreKitManager: ObservableObject {
     private(set) var lastVerifiedEnvironment: String?
 
     /// Result of the most recent /api/iap/verify round (server-side Pro, not just local StoreKit).
-    private var serverConfirmedPro = false
+    private(set) var serverConfirmedPro = false
     private var lastSyncError: String?
     private var updatesTask: Task<Void, Never>?
     private let api: APIClient
@@ -59,8 +59,11 @@ final class StoreKitManager: ObservableObject {
 
     /// Server said 402 — re-verify current App Store entitlements so a subscriber isn't gated as Free Peek.
     func recoverFromServerPaywall() async -> APIClient.PaywallRecovery {
+        serverConfirmedPro = false
         lastSyncError = nil
-        await refreshEntitlementsFromCurrentEntitlements()
+        // 402 recovery needs the server cookie/session refreshed before retrying.
+        // Timeouts are already bounded by the short entitlement session.
+        await refreshEntitlementsFromCurrentEntitlements(awaitServerSync: true)
         let localPro = !purchasedProductIDs.isEmpty || entitlements.hasLocalPro
         if !localPro { return .notEntitled }
         if serverConfirmedPro { return .synced }
@@ -233,7 +236,7 @@ final class StoreKitManager: ObservableObject {
         )
     }
 
-    func refreshEntitlementsFromCurrentEntitlements() async {
+    func refreshEntitlementsFromCurrentEntitlements(awaitServerSync: Bool = false) async {
         var ids = Set<String>()
         var sawRevokedPro = false
         for await result in Transaction.currentEntitlements {
@@ -250,7 +253,8 @@ final class StoreKitManager: ObservableObject {
                 await syncEntitlement(
                     signedTransaction: result.jwsRepresentation,
                     productId: transaction.productID,
-                    transaction: transaction
+                    transaction: transaction,
+                    awaitServerSync: awaitServerSync
                 )
             } catch {
                 continue
@@ -270,7 +274,8 @@ final class StoreKitManager: ObservableObject {
         signedTransaction: String,
         productId: String,
         expirationDate: Date?,
-        revocationDate: Date?
+        revocationDate: Date?,
+        awaitServerSync: Bool = false
     ) async {
         guard let plan = IAPProductID.plan(for: productId) else { return }
         if revocationDate != nil {
@@ -283,26 +288,37 @@ final class StoreKitManager: ObservableObject {
         entitlements.applyVerifiedPro(plan: plan, productId: productId, expiresAt: expirationDate)
         purchasedProductIDs.insert(productId)
 
-        Task { [weak self] in
-            await self?.syncServerInBackground(
+        if awaitServerSync {
+            await syncServerInBackground(
                 signedTransaction: signedTransaction,
                 productId: productId,
                 plan: plan,
                 expirationDate: expirationDate
             )
+        } else {
+            Task { [weak self] in
+                await self?.syncServerInBackground(
+                    signedTransaction: signedTransaction,
+                    productId: productId,
+                    plan: plan,
+                    expirationDate: expirationDate
+                )
+            }
         }
     }
 
     private func syncEntitlement(
         signedTransaction: String,
         productId: String,
-        transaction: Transaction
+        transaction: Transaction,
+        awaitServerSync: Bool = false
     ) async {
         await syncVerifiedLocalEntitlement(
             signedTransaction: signedTransaction,
             productId: productId,
             expirationDate: transaction.expirationDate,
-            revocationDate: transaction.revocationDate
+            revocationDate: transaction.revocationDate,
+            awaitServerSync: awaitServerSync
         )
     }
 
