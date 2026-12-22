@@ -1,0 +1,75 @@
+{
+  "_comment": "Per-rule sample weights for weak supervision. Edit this file to retune labels without changing code. Weights are multiplied by optional IPW / class-balance factors at export time.",
+  "minFeaturesV": 4,
+  "captureWindowSec": 30,
+  "dropFeaturesVBelowMin": true,
+  "coachOnlyMultiplier": 0.9,
+  "ipw": {
+    "enabled": true,
+    "source": "logged_top3_then_frequency",
+    "clipMin": 0.05,
+    "clipMax": 8,
+    "normalizeMeanToOne": true
+  },
+  "classBalance": {
+    "enabled": false,
+    "power": 0.5
+  },
+  "dialOverride": {
+    "exposureMissAbsStops": 0.25,
+    "wbKelvinAbs": 150,
+    "treatUnchangedRecipeCaptureAsPositive": true
+  },
+  "rules": {
+    "capture_clean": {
+      "weight": 1.0,
+      "include": true,
+      "note": "optimize_photo_captured within 30s, no undo/switch/also-try, and no meaningful dial override. Strong positive for the applied recipe_id."
+    },
+    "capture_after_exposure_override": {
+      "weight": 0.55,
+      "include": true,
+      "note": "User captured after tweaking exposure/WB dials while recipe_unchanged=1. This is an ExposureOffsetNet / verify miss, not a recipe-selection miss. Keep as a down-weighted positive for the applied recipe."
+    },
+    "capture_after_incidental_override": {
+      "weight": 0.8,
+      "include": true,
+      "note": "optimize_dial_override fired but dial deltas stayed below the exposure-miss thresholds and the recipe did not change. Treat as a slightly noisy positive."
+    },
+    "recipe_switched": {
+      "weight": 0.9,
+      "include": true,
+      "note": "optimize_recipe_switched: label = to_recipe_id when that id is an auto-select candidate. Strong evidence the original top-1 was wrong."
+    },
+    "also_try_tap": {
+      "weight": 0.35,
+      "include": true,
+      "note": "also_try_tap is a weak positive for the runner-up (props.recipe_id) on the parent run's features. Lower weight than a direct capture because the tap is exploration, not a confirmed keep."
+    },
+    "undo": {
+      "weight": 0,
+      "include": false,
+      "note": "optimize_undone rejects the applied recipe but does not name a winner, so the row is excluded from multinomial CSV training and counted in the audit."
+    },
+    "dial_override_recipe_changed": {
+      "weight": 0,
+      "include": false,
+      "note": "Dial override with recipe_unchanged=0 and no capture/switch winner. Ambiguous for recipe selection; excluded."
+    },
+    "dial_override_only": {
+      "weight": 0,
+      "include": false,
+      "note": "Dial override without capture. Exposure corrections belong to ExposureOffsetNet; they are not recipe labels."
+    },
+    "abandoned": {
+      "weight": 0,
+      "include": false,
+      "note": "optimize_capture_abandoned is not a recipe preference. Counted in join-rate stats only."
+    },
+    "unlabeled": {
+      "weight": 0,
+      "include": false,
+      "note": "Success with no usable outcome join."
+    }
+  }
+}

@@ -1,0 +1,9 @@
+# Local pipeline outputs and trained weights — never commit these.
+/out/
+*.csv
+*.mlmodel
+model.json
+eval.json
+audit.json
+audit.txt
+train.meta.jsonl
