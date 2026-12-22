@@ -1896,6 +1896,11 @@ final class CameraSession: NSObject, ObservableObject {
         var initialError: Double
         /// False when the device wasn't in custom mode — nothing to verify.
         var verified: Bool
+        /// Correction writes that changed ISO. Default 0 keeps existing
+        /// test spies compiling; production maps the loop result.
+        var isoCorrections: Int = 0
+        /// Correction writes that changed shutter.
+        var shutterCorrections: Int = 0
     }
 
     /// Closed-loop verify + correct after a custom-exposure apply.
@@ -1927,7 +1932,9 @@ final class CameraSession: NSObject, ObservableObject {
         return ExposureVerifyResult(
             residualEV: r.residualEV, iterations: r.iterations,
             clamped: r.clamped, initialError: r.initialError,
-            verified: r.verified)
+            verified: r.verified,
+            isoCorrections: r.isoCorrections,
+            shutterCorrections: r.shutterCorrections)
     }
 
     // MARK: - ExposureWriteClock (A1 test seam)

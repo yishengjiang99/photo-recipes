@@ -44,6 +44,75 @@ enum ExposureVerifyLoop {
         var initialError: Double
         /// False when custom exposure wasn't held — nothing was verified.
         var verified: Bool
+        /// Correction writes that changed ISO (a write may also move shutter).
+        var isoCorrections: Int = 0
+        /// Correction writes that changed shutter.
+        var shutterCorrections: Int = 0
+
+        /// Closed-loop outcome for telemetry: `converged`, `clamped`,
+        /// `residual`, or `unverified`. Distinguishes an exposure miss from a
+        /// later recipe override.
+        var convergenceStatus: String {
+            ExposureVerifyLoop.convergenceStatus(
+                verified: verified, residualEV: residualEV, clamped: clamped, ran: true)
+        }
+    }
+
+    /// Deadband the loop treats as settled, in stops. Matches the `|error| > 0.3`
+    /// correction threshold in `run`.
+    static let convergenceToleranceEV = 0.3
+
+    /// Structured verify outcome. `ran` is false when Pass 1 never entered the
+    /// loop (coach-only, system auto, thermal fallback). `reverted` is true
+    /// when the darkening guard discarded the custom exposure after verify.
+    nonisolated static func convergenceStatus(
+        verified: Bool,
+        residualEV: Double,
+        clamped: Bool,
+        ran: Bool,
+        reverted: Bool = false
+    ) -> String {
+        if reverted { return "reverted" }
+        if !ran { return "skipped" }
+        if !verified { return "unverified" }
+        if abs(residualEV) <= convergenceToleranceEV { return "converged" }
+        if clamped { return "clamped" }
+        return "residual"
+    }
+
+    /// Additive verify props for the `run_id` success / override events.
+    /// Empty residual fields when the loop did not run.
+    nonisolated static func telemetryProps(
+        residualEV: Double?,
+        iterations: Int,
+        isoCorrections: Int,
+        shutterCorrections: Int,
+        clamped: Bool,
+        initialError: Double?,
+        verified: Bool,
+        ran: Bool,
+        reverted: Bool = false
+    ) -> [String: String] {
+        let status = convergenceStatus(
+            verified: verified,
+            residualEV: residualEV ?? 0,
+            clamped: clamped,
+            ran: ran,
+            reverted: reverted)
+        let converged = status == "converged"
+        return [
+            "verify_status": status,
+            "verify_converged": converged ? "1" : "0",
+            "verify_iso_n": ran ? "\(isoCorrections)" : "",
+            "verify_shutter_n": ran ? "\(shutterCorrections)" : "",
+            "verify_clamped": ran ? (clamped ? "1" : "0") : "",
+            "verify_initial_error": {
+                guard ran, let initialError else { return "" }
+                return String(format: "%.2f", initialError)
+            }(),
+            "verify_iterations": "\(iterations)",
+            "verify_residual_ev": residualEV.map { String(format: "%.2f", $0) } ?? "",
+        ]
     }
 
     /// The full exposure a correction step writes.
@@ -75,6 +144,8 @@ enum ExposureVerifyLoop {
         await clock.settleAfterWrite(exposureDurationSeconds: start.shutterSeconds)
 
         var iterations = 0
+        var isoCorrections = 0
+        var shutterCorrections = 0
         var clamped = false
         var error = readStableError(targetEV: targetEV, clock: clock)
         let initialError = error ?? 0
@@ -86,21 +157,26 @@ enum ExposureVerifyLoop {
                 isoRange: clock.isoRange, shutterRange: clock.shutterRange)
             // No progress possible (already at the limits/policy edge) —
             // don't burn another write on an identical one.
-            guard abs(target.shutterSeconds - current.shutterSeconds) > 1e-9
-                    || abs(Double(target.iso - current.iso)) > 1e-6 else {
+            let shutterMoved = abs(target.shutterSeconds - current.shutterSeconds) > 1e-9
+            let isoMoved = abs(Double(target.iso - current.iso)) > 1e-6
+            guard shutterMoved || isoMoved else {
                 clamped = true
                 break
             }
             _ = await clock.issueWrite(durationSeconds: target.shutterSeconds, iso: target.iso)
             clamped = target.clamped || clamped
             iterations += 1
+            if isoMoved { isoCorrections += 1 }
+            if shutterMoved { shutterCorrections += 1 }
             await clock.settleAfterWrite(exposureDurationSeconds: target.shutterSeconds)
             error = readStableError(targetEV: targetEV, clock: clock)
         }
         return Result(
             residualEV: error ?? 0, iterations: iterations,
             clamped: clamped, initialError: initialError,
-            verified: error != nil)
+            verified: error != nil,
+            isoCorrections: isoCorrections,
+            shutterCorrections: shutterCorrections)
     }
 
     /// Underexposed (`error < 0`) → the shutter may only lengthen; overexposed

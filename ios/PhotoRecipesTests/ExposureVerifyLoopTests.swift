@@ -114,6 +114,9 @@ final class ExposureVerifyLoopTests: XCTestCase {
         XCTAssertTrue(result.verified)
         XCTAssertEqual(result.initialError, 2.0, accuracy: 1e-6)
         XCTAssertEqual(result.iterations, 1, "exact log-space correction converges in one write")
+        XCTAssertEqual(result.isoCorrections, 1, "the dim-scene correction is ISO-only")
+        XCTAssertEqual(result.shutterCorrections, 0)
+        XCTAssertEqual(result.convergenceStatus, "converged")
         XCTAssertFalse(result.clamped)
         XCTAssertLessThanOrEqual(abs(result.residualEV), 0.3)
         XCTAssertEqual(device.programmedISO, 800, accuracy: 0.5)
@@ -135,7 +138,9 @@ final class ExposureVerifyLoopTests: XCTestCase {
             shutterCapSeconds: 1 / 8, maxIterations: 3, clock: device)
 
         XCTAssertEqual(result.iterations, 2)
+        XCTAssertGreaterThanOrEqual(result.isoCorrections, 1)
         XCTAssertTrue(result.clamped, "first correction hit the ISO cap")
+        XCTAssertEqual(result.convergenceStatus, "clamped")
         // The shutter cap (1/8 s) blocks the full correction: the −1.0 EV
         // residual is reported, not hidden.
         XCTAssertEqual(result.residualEV, -1.0, accuracy: 1e-6)
@@ -163,6 +168,9 @@ final class ExposureVerifyLoopTests: XCTestCase {
 
         XCTAssertTrue(result.verified)
         XCTAssertEqual(result.iterations, 0)
+        XCTAssertEqual(result.isoCorrections, 0)
+        XCTAssertEqual(result.shutterCorrections, 0)
+        XCTAssertEqual(result.convergenceStatus, "converged")
         XCTAssertEqual(device.writeCount, 0, "no write when already within tolerance")
         XCTAssertLessThanOrEqual(abs(result.residualEV), 0.3)
     }
@@ -177,6 +185,7 @@ final class ExposureVerifyLoopTests: XCTestCase {
 
         XCTAssertFalse(result.verified)
         XCTAssertEqual(result.iterations, 0)
+        XCTAssertEqual(result.convergenceStatus, "unverified")
         XCTAssertEqual(device.writeCount, 0)
     }
 
@@ -275,6 +284,10 @@ final class ExposureVerifyLoopTests: XCTestCase {
         XCTAssertLessThan(abs(result.residualEV), 0.3, "must converge, got \(result.residualEV)")
         XCTAssertEqual(device.programmedISO, 50)
         XCTAssertEqual(device.programmedShutter, 1.0 / 500, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(result.isoCorrections, 1)
+        XCTAssertGreaterThanOrEqual(result.shutterCorrections, 1,
+                                    "overexposed at min ISO must shorten the shutter")
+        XCTAssertEqual(result.convergenceStatus, "converged")
     }
 
     func testRun_shutterPriorityEndToEnd_underexposedNeverLengthensShutter() async {
@@ -296,6 +309,9 @@ final class ExposureVerifyLoopTests: XCTestCase {
             "underexposed: the creative shutter must not lengthen: \(device.shutterHistory)")
         XCTAssertEqual(device.programmedISO, 3200)
         XCTAssertLessThan(result.residualEV, -0.3, "residual reported, not hidden")
+        XCTAssertEqual(result.shutterCorrections, 0, "creative shutter never moved")
+        XCTAssertGreaterThanOrEqual(result.isoCorrections, 1)
+        XCTAssertEqual(result.convergenceStatus, "clamped")
     }
 
     func testAutoPriority_shutterNeverExceedsShutterCap() {
@@ -361,5 +377,87 @@ final class ExposureVerifyLoopTests: XCTestCase {
         let solution = SettingsSolver.Solution(phoneTargets: PhoneTargets())
         XCTAssertNil(solution.priority, "populated by the solver-side worker, not here")
         XCTAssertNil(solution.shutterCapSeconds, "populated by the solver-side worker, not here")
+    }
+
+    // MARK: - Closed-loop outcome telemetry
+
+    func testConvergenceStatus_classifiesLoopOutcomes() {
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: true, residualEV: 0.12, clamped: false, ran: true),
+            "converged")
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: true, residualEV: -1.0, clamped: true, ran: true),
+            "clamped")
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: true, residualEV: 0.8, clamped: false, ran: true),
+            "residual")
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: false, residualEV: 0, clamped: false, ran: true),
+            "unverified")
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: false, residualEV: 0, clamped: false, ran: false),
+            "skipped")
+        XCTAssertEqual(
+            ExposureVerifyLoop.convergenceStatus(
+                verified: true, residualEV: -2.0, clamped: false, ran: true, reverted: true),
+            "reverted")
+    }
+
+    func testTelemetryProps_ranLoopIncludesISOCorrectionsAndResidual() {
+        let props = ExposureVerifyLoop.telemetryProps(
+            residualEV: -0.12,
+            iterations: 1,
+            isoCorrections: 1,
+            shutterCorrections: 0,
+            clamped: false,
+            initialError: -1.4,
+            verified: true,
+            ran: true)
+        XCTAssertEqual(props["verify_status"], "converged")
+        XCTAssertEqual(props["verify_converged"], "1")
+        XCTAssertEqual(props["verify_iso_n"], "1")
+        XCTAssertEqual(props["verify_shutter_n"], "0")
+        XCTAssertEqual(props["verify_clamped"], "0")
+        XCTAssertEqual(props["verify_initial_error"], "-1.40")
+        XCTAssertEqual(props["verify_residual_ev"], "-0.12")
+        XCTAssertEqual(props["verify_iterations"], "1")
+    }
+
+    func testTelemetryProps_skippedLoopLeavesCorrectionCountsEmpty() {
+        let props = ExposureVerifyLoop.telemetryProps(
+            residualEV: nil,
+            iterations: 0,
+            isoCorrections: 0,
+            shutterCorrections: 0,
+            clamped: false,
+            initialError: nil,
+            verified: false,
+            ran: false)
+        XCTAssertEqual(props["verify_status"], "skipped")
+        XCTAssertEqual(props["verify_converged"], "0")
+        XCTAssertEqual(props["verify_iso_n"], "")
+        XCTAssertEqual(props["verify_residual_ev"], "")
+    }
+
+    func testTelemetryProps_revertedKeepsResidualForJoin() {
+        let props = ExposureVerifyLoop.telemetryProps(
+            residualEV: -1.8,
+            iterations: 2,
+            isoCorrections: 2,
+            shutterCorrections: 0,
+            clamped: false,
+            initialError: -2.1,
+            verified: true,
+            ran: true,
+            reverted: true)
+        XCTAssertEqual(props["verify_status"], "reverted")
+        XCTAssertEqual(props["verify_converged"], "0")
+        XCTAssertEqual(props["verify_residual_ev"], "-1.80")
+        XCTAssertEqual(props["verify_iso_n"], "2")
     }
 }

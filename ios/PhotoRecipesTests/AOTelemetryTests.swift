@@ -327,4 +327,74 @@ final class AOTelemetryTests: XCTestCase {
         XCTAssertEqual(props["run_id"], "run-10")
         XCTAssertEqual(props["parent_run_id"], "run-9")
     }
+
+    // MARK: - Shadow + propensity + verify outcome keys stay telemetry-safe
+
+    func testShadowAndPropensityPropsAreTelemetrySafe() {
+        let comparison = AutoOptimizeController.ShadowComparison(
+            served: "json", shadowEnabled: true, shadowRan: true,
+            jsonTopId: "hdr-brights-darks", jsonTopProb: 0.62,
+            coreMLTopId: "panning-sharp-subject", coreMLTopProb: 0.41,
+            agreed: false, fallbackReason: "")
+        var props = AutoOptimizeController.shadowTelemetryProps(
+            runId: "run-safe", trigger: "manual", comparison: comparison)
+        let scores = [
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.62, topFeatures: []),
+            RecipeScore(recipeId: "panning-sharp-subject", probability: 0.21, topFeatures: []),
+        ]
+        let decision = RecipeDecision(
+            recipeId: "hdr-brights-darks", recipeTitle: "HDR", scores: scores,
+            probability: 0.62, runnerUp: scores[1], showAlsoTry: true,
+            reason: "", teachWhy: "", senseSummary: "", wasStaged: false)
+        props.merge(AutoOptimizeController.propensityProps(scores: scores, decision: decision)) { _, new in new }
+        props.merge(AutoOptimizeController.shadowSuccessProps(comparison)) { _, new in new }
+        props.merge(ExposureVerifyLoop.telemetryProps(
+            residualEV: 0.41, iterations: 2, isoCorrections: 1,
+            shutterCorrections: 1, clamped: true, initialError: 1.2,
+            verified: true, ran: true)) { _, new in new }
+
+        XCTAssertEqual(props["run_id"], "run-safe")
+        XCTAssertEqual(props["also_try_id"], "panning-sharp-subject")
+        XCTAssertEqual(props["verify_status"], "clamped")
+        XCTAssertEqual(props["verify_iso_n"], "1")
+        XCTAssertEqual(props["shadow_agree"], "0")
+
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,+-_ ")
+        for (k, v) in props {
+            XCTAssertFalse(k.isEmpty)
+            XCTAssertTrue(v.unicodeScalars.allSatisfy { allowed.contains($0) },
+                          "non-numeric chars in \(k)=\(v)")
+            XCTAssertLessThanOrEqual(v.count, 200, "value too long: \(k)")
+            XCTAssertNil(k.range(of: "email|phone|image|photo|base64|gps|token|password",
+                                 options: .regularExpression),
+                         "blocked prop key \(k)")
+        }
+    }
+
+    @MainActor
+    func testOverrideLabelIncludesVerifyOutcome() {
+        let controller = AutoOptimizeController()
+        let session = CameraSession()
+        controller.seedCurrentRunForTests(
+            runId: "run-verify",
+            appliedDials: AutoOptimizeController.AppliedDials(
+                shutterSec: 1.0 / 60, iso: 100, ev: 0, wbKelvin: nil, recipeId: "a"))
+        controller.seedVerifyTelemetryForTests(
+            ExposureVerifyLoop.telemetryProps(
+                residualEV: -1.10, iterations: 2, isoCorrections: 2,
+                shutterCorrections: 0, clamped: true, initialError: -1.40,
+                verified: true, ran: true))
+        session.exposureSeconds = 1.0 / 30
+        session.iso = 200
+        var captured: [[String: String]] = []
+        controller.overrideLabelSink = { captured.append($0) }
+        controller.markDirty(session: session)
+        controller.recordPendingOverrideLabel()
+        XCTAssertEqual(captured.count, 1)
+        XCTAssertEqual(captured[0]["run_id"], "run-verify")
+        XCTAssertEqual(captured[0]["verify_status"], "clamped")
+        XCTAssertEqual(captured[0]["verify_residual_ev"], "-1.10")
+        XCTAssertEqual(captured[0]["verify_iso_n"], "2")
+        XCTAssertEqual(captured[0]["recipe_id"], "")
+    }
 }

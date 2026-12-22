@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var isChecking = false
     @State private var deepCoachEnabled = AutoOptimizeController.deepCoachEnabled
     @State private var useCoreMLScorer = RecipeScorerSelector.useCoreML
+    @State private var shadowCoreMLScorer = AutoOptimizeController.shadowCoreMLEnabled
     @State private var improveOptIn = AOBracketCapture.optedIn
     @State private var bracketSetCount = 0
     @State private var bracketTotalBytes: Int64 = 0
@@ -132,6 +133,13 @@ struct SettingsView: View {
                                 RecipeScorerSelector.useCoreML = on
                             }
                         Text("Experimental. Scores Auto Optimize recipes with a Core ML model instead of the hand-tuned JSON weights. No trained model ships yet — until one is bundled the JSON scorer is used either way.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Toggle("Shadow Core ML recipe scorer", isOn: $shadowCoreMLScorer)
+                            .onChange(of: shadowCoreMLScorer) { _, on in
+                                AutoOptimizeController.shadowCoreMLEnabled = on
+                            }
+                        Text("On by default. When a Core ML model is bundled, Auto Optimize still serves the JSON scorer's recipe and logs both picks under the same run, so the model can be evaluated before it becomes the default. Skipped in a critical thermal state. The experimental Core ML toggle above still serves Core ML when you turn it on.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Toggle("Help improve Auto Optimize", isOn: $improveOptIn)
