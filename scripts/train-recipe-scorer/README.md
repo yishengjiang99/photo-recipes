@@ -227,14 +227,13 @@ them as if they were trained.
 
 ### Why production telemetry cannot train this yet
 
-`Analytics.track` drops any string prop longer than 200 characters.
-A 45-dim `%.2f` `feature_vector` is at least 224 characters
-(`0.00` × 45 plus commas), so the client never POSTs it. Server
-`sanitizeProps` would also cap stored strings at 200. Outcome labels
-and `recipe_id` still arrive; the scene vector the model needs does
-not. `telemetry_v2` props omit subject center, motion, EV, pose, and
-intent one-hots, so the 45-dim row cannot be reconstructed. Train only
-after complete vectors are stored.
+Until #183, `Analytics.track` dropped any string prop longer than 200
+characters, so every historical `feature_vector` was missing. Current
+ingest allowlists `feature_vector` up to 512 characters, but that only
+helps after the API and a new iOS build are live. Historical rows still
+have no complete 45-dim vectors, and `telemetry_v2` props cannot
+reconstruct them. Train only after enough post-#183 labeled rows exist.
+Do not fill the gap with synthetic fixtures or the dummy test model.
 
 ## Suggested Create ML path (optional)
 

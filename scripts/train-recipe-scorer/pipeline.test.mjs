@@ -316,10 +316,11 @@ test('selective prediction reports accuracy vs coverage around 0.5 fallback', ()
   }
 })
 
-test('a complete 45-dim %.2f feature_vector cannot fit in the 200-char telemetry cap', () => {
+test('a complete 45-dim %.2f feature_vector exceeds the ordinary 200-char cap and fits the 512 allowlist', () => {
   const shortest = Array.from({ length: FEATURE_DIM }, () => '0.00').join(',')
   assert.equal(shortest.length, 224)
   assert.ok(shortest.length > TELEMETRY_MAX_PROP_STRING)
+  assert.ok(shortest.length <= TELEMETRY_FEATURE_VECTOR_MAX)
   const parsed = parseFeatureVector(shortest)
   assert.equal(parsed.ok, true)
 })
