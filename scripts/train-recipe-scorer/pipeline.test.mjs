@@ -9,6 +9,7 @@ import {
   FEATURE_DIM,
   MIN_FEATURES_V,
   RECIPE_ORDER,
+  TELEMETRY_FEATURE_VECTOR_MAX,
   TELEMETRY_MAX_PROP_STRING,
   VECTOR_FEATURE_NAMES,
 } from './contract.mjs'
@@ -17,7 +18,7 @@ import { parseCsv, formatCsv } from './csv.mjs'
 import { applyDebiasWeights, top1ExposureFrequency } from './debias.mjs'
 import { exportTrainingRows } from './export.mjs'
 import { loadEventsFromText } from './io.mjs'
-import { joinSuccesses, parseFeatureVector, parseTop3 } from './join.mjs'
+import { isStagedSuccess, joinSuccesses, parseFeatureVector, parseTop3 } from './join.mjs'
 import { classifyDialOverride, labelJoinedRows, loadWeights } from './labels.mjs'
 import {
   expectedCalibrationError,
@@ -52,6 +53,7 @@ test('telemetry event and prop names exist in the iOS emitters', () => {
   const serializer = read('ios/PhotoRecipes/Services/AOTelemetrySerializer.swift')
   const camera = read('ios/PhotoRecipes/Features/Camera/CameraView.swift')
   const telemetry = read('server/telemetry.ts')
+  const analytics = read('ios/PhotoRecipes/Services/Analytics.swift')
   for (const name of [
     'auto_optimize_success',
     'optimize_undone',
@@ -63,6 +65,11 @@ test('telemetry event and prop names exist in the iOS emitters', () => {
     'recipe_id',
     'exposure_delta_stops',
     'recipe_unchanged',
+    'scored_recipe_id',
+    'applied_recipe_id',
+    'was_staged',
+    'telemetryRunId',
+    'joinableRunId',
   ]) {
     assert.match(controller, new RegExp(name))
   }
@@ -70,14 +77,20 @@ test('telemetry event and prop names exist in the iOS emitters', () => {
   for (const name of ['optimize_photo_captured', 'also_try_tap', 'optimize_recipe_switched', 'from_recipe_id', 'to_recipe_id', 'seconds_after_ready']) {
     assert.match(camera, new RegExp(name))
   }
+  assert.match(camera, /joinableRunId/)
+  assert.match(analytics, /featureVectorMaxPropChars = 512/)
+  assert.match(analytics, /longPropKeys: Set<String> = \["feature_vector"\]/)
   assert.match(telemetry, /MAX_PROP_STRING = 200/)
+  assert.match(telemetry, /MAX_FEATURE_VECTOR_STRING = 512/)
   assert.equal(TELEMETRY_MAX_PROP_STRING, 200)
+  assert.equal(TELEMETRY_FEATURE_VECTOR_MAX, 512)
 })
 
 test('parseFeatureVector accepts 45 floats and flags 200-char truncation', () => {
   const full = formatVector(vectorForRecipe('portrait-pop'))
   assert.equal(full.split(',').length, 45)
   assert.ok(full.length > TELEMETRY_MAX_PROP_STRING)
+  assert.ok(full.length <= TELEMETRY_FEATURE_VECTOR_MAX)
   const ok = parseFeatureVector(full)
   assert.equal(ok.ok, true)
   const truncated = parseFeatureVector(full.slice(0, TELEMETRY_MAX_PROP_STRING))
@@ -91,14 +104,58 @@ test('parseTop3 reads AutoOptimizeController.top3Scores format', () => {
   assert.equal(top3.length, 3)
 })
 
-test('join drops features_v < 4, truncated vectors, and library-only recipes', () => {
+test('join drops features_v < 4, truncated vectors, library-only recipes, and staged pins', () => {
   const events = loadEventsFromText(syntheticJsonl({ perRecipe: 2 }))
   const joined = joinSuccesses(events)
   assert.ok(joined.drops.features_v_below_min >= 1)
   assert.ok(joined.drops.truncated_feature_vector >= 1)
   assert.ok(joined.drops.non_candidate_recipe >= 1)
+  assert.ok(joined.drops.staged_pinned >= 1)
   assert.ok(joined.joined.every((r) => r.featuresV >= 4))
   assert.ok(joined.joined.every((r) => r.features.length === 45))
+  assert.ok(joined.joined.every((r) => r.wasStaged === false))
+  assert.equal(joined.joined.some((r) => r.runId === 'run-staged-hdr'), false)
+})
+
+test('staged successes keep applied vs scored recipe recoverable and stay out of training', () => {
+  assert.equal(isStagedSuccess({ was_staged: '1', recipe_id: 'hdr-brights-darks' }), true)
+  assert.equal(
+    isStagedSuccess({
+      recipe_id: 'hdr-brights-darks',
+      applied_recipe_id: 'hdr-brights-darks',
+      scored_recipe_id: 'portrait-pop',
+    }),
+    true,
+  )
+  assert.equal(
+    isStagedSuccess({
+      was_staged: '0',
+      recipe_id: 'portrait-pop',
+      applied_recipe_id: 'portrait-pop',
+      scored_recipe_id: 'portrait-pop',
+    }),
+    false,
+  )
+  const events = loadEventsFromText(syntheticJsonl({ perRecipe: 2 }))
+  const staged = events.find((e) => e.props?.run_id === 'run-staged-hdr' && e.event === 'auto_optimize_success')
+  assert.equal(staged.props.recipe_id, 'hdr-brights-darks')
+  assert.equal(staged.props.applied_recipe_id, 'hdr-brights-darks')
+  assert.equal(staged.props.scored_recipe_id, 'portrait-pop')
+  assert.equal(staged.props.was_staged, '1')
+})
+
+test('also_try_tap with an empty run_id cannot join to its parent success', () => {
+  const events = loadEventsFromText(syntheticJsonl({ perRecipe: 2 }))
+  const joined = joinSuccesses(events)
+  const emptyTap = events.find((e) => e.event === 'also_try_tap' && e.props.run_id === '')
+  assert.ok(emptyTap)
+  assert.equal(
+    joined.joined.some((r) => r.outcomes.alsoTry.some((tap) => tap.props.run_id === '')),
+    false,
+  )
+  const parent = joined.joined.find((r) => r.runId === 'run-also-try-empty')
+  assert.ok(parent)
+  assert.equal(parent.outcomes.alsoTry.length, 0)
 })
 
 test('dial override distinguishes exposure miss from recipe change', () => {
@@ -174,7 +231,9 @@ test('export CSV has f0..f44,label,weight and audit reports imbalance + exposure
   assert.ok(report.featuresV['3'] >= 1)
   assert.ok(report.featuresV['4'] >= 1)
   assert.ok(report.drops.truncated_feature_vector >= 1)
+  assert.ok(report.drops.staged_pinned >= 1)
   assert.ok(report.warnings.some((w) => w.includes('truncated feature_vector')))
+  assert.ok(report.warnings.some((w) => w.includes('staged/pinned')))
   for (const id of AUTO_SELECT_CANDIDATES) {
     assert.equal(typeof report.labeledPerRecipe[id], 'number')
     assert.equal(typeof report.top1Exposure.frequency[id].share, 'number')

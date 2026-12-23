@@ -108,9 +108,16 @@ final class AutoOptimizeController: ObservableObject {
     /// "Scene changed — re-optimize?". Never triggers a silent re-run.
     @Published var sceneChangedSuggestion: String?
     /// Monotonic id of the last run (ties outcome telemetry to the run).
+    /// Consumed by capture and cleared when the 30 s capture window closes.
     private(set) var lastRunId: String?
+    /// Run id that survives capture / capture-window close so Also-try taps
+    /// can still join to the success that offered the chip.
+    private(set) var telemetryRunId: String?
     /// When the last run finished — photo-captured outcomes count within 30 s.
     private(set) var lastRunDate: Date?
+
+    /// Run id for outcome joins that must outlive the capture window.
+    var joinableRunId: String? { telemetryRunId ?? lastRunId }
     /// Trigger of the last run: manual / auto_first_capture / subject_change / voice / deep_link / teach.
     private(set) var lastTrigger: String = "manual"
     /// Run id for which a manual dial override was already tracked (one per run).
@@ -393,6 +400,7 @@ final class AutoOptimizeController: ObservableObject {
     /// without running the pipeline.
     func seedCurrentRunForTests(runId: String, appliedDials: AppliedDials) {
         lastRunId = runId
+        telemetryRunId = runId
         lastRunDate = Date()
         appliedDialsAtReady = appliedDials
         overrideTrackedForRun = nil
@@ -577,17 +585,68 @@ final class AutoOptimizeController: ObservableObject {
 
     // MARK: - Staged recipe pinning
 
+    /// Why a run skipped scoring. Also-try is a one-shot for the tap that
+    /// requested it; Library staging and a user-applied recipe keep pinning
+    /// until the user clears them.
+    enum RecipePinReason: String {
+        case alsoTry = "also_try"
+        case staged = "staged"
+        case userApplied = "user_applied"
+    }
+
+    struct RecipePin: Equatable {
+        var recipeId: String
+        var reason: RecipePinReason
+    }
+
     /// Which recipe, if any, pins the run and skips scoring. Only a recipe
     /// the *user* picked may pin: AO's own previous pick is also written to
     /// `session.appliedRecipeId`, and feeding that back as "staged" skipped
     /// scoring forever — one Panning pick then stuck across every scene,
     /// re-run and camera flip.
+    ///
+    /// Also-try wins for the run that consumed the tap, then drops out so
+    /// the next Auto Optimize scores again. A Library-staged recipe still
+    /// pins later runs. A recipe the user applied (picker / Apply) pins
+    /// while it differs from AO's last pick.
     /// Selfie-pack recipes never pin: they are iOS-only library presets (not in the server
     /// recommender catalog or the scorer), so AO scores normally and the selfie look stays active.
-    nonisolated static func pinnedRecipeId(staged: String?, applied: String?, aoChosen: String?) -> String? {
-        if let staged { return isSelfieRecipe(staged) ? nil : staged }
+    nonisolated static func recipePin(
+        alsoTry: String?,
+        staged: String?,
+        applied: String?,
+        aoChosen: String?
+    ) -> RecipePin? {
+        if let alsoTry, !isSelfieRecipe(alsoTry) {
+            return RecipePin(recipeId: alsoTry, reason: .alsoTry)
+        }
+        if let staged, !isSelfieRecipe(staged) {
+            return RecipePin(recipeId: staged, reason: .staged)
+        }
         guard let applied, !isSelfieRecipe(applied) else { return nil }
-        return applied == aoChosen ? nil : applied
+        guard applied != aoChosen else { return nil }
+        return RecipePin(recipeId: applied, reason: .userApplied)
+    }
+
+    nonisolated static func pinnedRecipeId(staged: String?, applied: String?, aoChosen: String?) -> String? {
+        recipePin(alsoTry: nil, staged: staged, applied: applied, aoChosen: aoChosen)?.recipeId
+    }
+
+    /// Additive success-event fields so a pinned run can be told apart from
+    /// a scored choice. Empty strings when the scorer picked the recipe.
+    nonisolated static func pinTelemetryProps(pin: RecipePin?) -> [String: String] {
+        [
+            "pin_recipe_id": pin?.recipeId ?? "",
+            "pin_reason": pin?.reason.rawValue ?? "",
+        ]
+    }
+
+    /// Rebuild the pin recorded on the success event. `wasStaged` is the
+    /// decide() outcome, so a skipped pin (unknown id) stays unpinned.
+    nonisolated static func resolvedPin(recipeId: String?, reason: String?, wasStaged: Bool) -> RecipePin? {
+        guard wasStaged, let recipeId else { return nil }
+        let parsed = reason.flatMap(RecipePinReason.init(rawValue:)) ?? .staged
+        return RecipePin(recipeId: recipeId, reason: parsed)
     }
 
     nonisolated static func isSelfieRecipe(_ id: String) -> Bool {
@@ -653,6 +712,7 @@ final class AutoOptimizeController: ObservableObject {
         session: CameraSession,
         entitlements: EntitlementsStore,
         preferStagedRecipeId: String?,
+        pinReason: String? = nil,
         sceneNote: String = "",
         elevationDegrees: Double? = nil,
         handShake: Double? = nil,
@@ -687,6 +747,7 @@ final class AutoOptimizeController: ObservableObject {
         let startedAt = Date()
         let runId = UUID().uuidString
         lastRunId = runId
+        telemetryRunId = runId
         lastRunDate = Date()
         // A new run drops any armed override label from the previous run.
         pendingOverrideRunId = nil
@@ -952,6 +1013,9 @@ final class AutoOptimizeController: ObservableObject {
                 "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
                 "served_scorer": scored.comparison.served,
             ]
+            successProps.merge(Self.recipeIdentityProps(
+                appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
+            )) { _, new in new }
             successProps.merge(Self.telemetryV2Props(
                 features: features,
                 solution: solution,
@@ -960,6 +1024,9 @@ final class AutoOptimizeController: ObservableObject {
                 lensDeviceType: session.readbackState().lensDeviceType
             )) { _, new in new }
             successProps.merge(Self.propensityProps(scores: scores, decision: decision)) { _, new in new }
+            successProps.merge(Self.pinTelemetryProps(
+                pin: Self.resolvedPin(recipeId: preferStagedRecipeId, reason: pinReason, wasStaged: decision.wasStaged)
+            )) { _, new in new }
             successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
             let skippedVerify = ExposureVerifyLoop.telemetryProps(
                 residualEV: nil, iterations: 0, isoCorrections: 0,
@@ -1142,6 +1209,9 @@ final class AutoOptimizeController: ObservableObject {
             "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
             "served_scorer": scored.comparison.served,
         ]
+        successProps.merge(Self.recipeIdentityProps(
+            appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
+        )) { _, new in new }
         successProps.merge(Self.telemetryV2Props(
             features: features,
             solution: solution,
@@ -1152,6 +1222,9 @@ final class AutoOptimizeController: ObservableObject {
             readbackISO: readback.iso
         )) { _, new in new }
         successProps.merge(Self.propensityProps(scores: scores, decision: decision)) { _, new in new }
+        successProps.merge(Self.pinTelemetryProps(
+            pin: Self.resolvedPin(recipeId: preferStagedRecipeId, reason: pinReason, wasStaged: decision.wasStaged)
+        )) { _, new in new }
         successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
         let verifyTelemetry = ExposureVerifyLoop.telemetryProps(
             residualEV: verifyResidualForTelemetry,
@@ -1508,6 +1581,35 @@ final class AutoOptimizeController: ObservableObject {
             "score_margin": String(format: "%.2f", margin),
             "top2": top2,
             "was_staged": decision.wasStaged ? "1" : "0",
+        ]
+    }
+
+    /// Applied recipe vs the scorer's own top pick. `recipe_id` stays the
+    /// applied recipe for funnel compatibility; pinned/staged runs set
+    /// `was_staged=1` and `scored_recipe_id` to the JSON/Core ML top-1 so
+    /// training can exclude them instead of treating the pin as the score.
+    nonisolated static func recipeIdentityProps(
+        appliedRecipeId: String,
+        scores: [RecipeScore],
+        wasStaged: Bool
+    ) -> [String: String] {
+        [
+            "applied_recipe_id": appliedRecipeId,
+            "scored_recipe_id": scores.first?.recipeId ?? "",
+            "was_staged": wasStaged ? "1" : "0",
+        ]
+    }
+
+    /// Also-try chip tap. `run_id` is the parent success that offered the chip.
+    nonisolated static func alsoTryTapProps(
+        recipeId: String,
+        fromRecipeId: String,
+        runId: String?
+    ) -> [String: String] {
+        [
+            "recipe_id": recipeId,
+            "from_recipe_id": fromRecipeId,
+            "run_id": runId ?? "",
         ]
     }
 

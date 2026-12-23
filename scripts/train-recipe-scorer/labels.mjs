@@ -54,7 +54,10 @@ function ruleWeight(weights, rule) {
 }
 
 export function labelJoinedRow(row, weights) {
-  const applied = row.recipeId
+  if (row.wasStaged) {
+    return decision(row, weights, 'staged_pinned', null, 'staged_pinned')
+  }
+  const applied = row.appliedRecipeId || row.recipeId
   const o = row.outcomes
 
   if (o.undone.length) {

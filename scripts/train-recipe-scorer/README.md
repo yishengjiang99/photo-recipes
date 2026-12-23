@@ -44,7 +44,10 @@ The training set is the telemetry the app already emits on
 | `features_v` | `SceneFeatures` schema version. Rows with `features_v < 4` are dropped. |
 | `feature_vector` | 45 comma-separated floats, 2-decimal quantized, in `vectorFeatureNames` order |
 | `top3` | the JSON scorer's top-3 (`id:probability`) at the time — used as a prior and as the IPW propensity |
-| `recipe_id` | the recipe that was applied (top-1 of the logging policy) |
+| `recipe_id` | the recipe that was applied (top-1 of the logging policy, or the staged pin) |
+| `applied_recipe_id` | same as `recipe_id`; explicit applied recipe |
+| `scored_recipe_id` | the scorer's top-1 at decision time (JSON or served Core ML) |
+| `was_staged` | `"1"` when a staged/pinned recipe was applied instead of the scorer's pick |
 | `run_id` | join key for outcome events |
 | `coach_only` | `"1"` on the free-tier path (dials locked) |
 | `verify_residual_ev` | closed-loop verify residual, when verify ran |
@@ -56,12 +59,15 @@ The training set is the telemetry the app already emits on
 > `features_v < 4` rows. It does not currently recompute motion features from
 > raw speed props, because those raw speeds are not on `auto_optimize_success`.
 
-> **Ingest drop.** `Analytics.track` drops any string prop longer than 200
-> characters, so a complete 45-dim `%.2f` `feature_vector` (at least 224
-> characters) never leaves the phone. `server/telemetry.ts` `sanitizeProps`
-> would also cap stored strings at 200. The exporter drops incomplete
-> vectors; the audit report counts them. Train only after complete vectors
-> are stored.
+> **Ingest truncation.** Ordinary string props stay capped at 200 characters.
+> `feature_vector` is allowlisted up to 512 characters on iOS `Analytics` and
+> `sanitizeProps`, so a 45-dim `%.2f` vector (typically 224–269 chars) is stored
+> intact. Historical rows may still be missing or 200-char truncated; the
+> exporter drops those and the audit report counts them.
+>
+> **Staged / pinned runs.** When `was_staged=1`, `recipe_id` is the pin, not
+> the scorer's choice. Training drops those rows (`staged_pinned`) and keeps
+> `scored_recipe_id` on the event so the scorer's pick is still recoverable.
 
 Outcome events on the same `run_id` (verified against the iOS emitters):
 

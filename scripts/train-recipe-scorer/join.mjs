@@ -7,6 +7,7 @@ import {
   FEATURE_DIM,
   MIN_FEATURES_V,
   SUCCESS_EVENT,
+  TELEMETRY_FEATURE_VECTOR_MAX,
   TELEMETRY_MAX_PROP_STRING,
   isCandidate,
 } from './contract.mjs'
@@ -14,7 +15,11 @@ import { propNumber, propString } from './io.mjs'
 
 export function parseFeatureVector(raw) {
   const text = raw == null ? '' : String(raw)
-  const truncatedHint = text.length >= TELEMETRY_MAX_PROP_STRING
+  // Historical ingest sliced ordinary strings at 200 chars. A complete 45-dim
+  // vector is longer than that and shorter than TELEMETRY_FEATURE_VECTOR_MAX.
+  const truncatedHint =
+    text.length === TELEMETRY_MAX_PROP_STRING ||
+    (text.length > TELEMETRY_MAX_PROP_STRING && text.length < TELEMETRY_FEATURE_VECTOR_MAX && text.split(',').length < FEATURE_DIM)
   if (!text) {
     return { ok: false, reason: 'missing_feature_vector', values: null, truncated: false }
   }
@@ -32,6 +37,13 @@ export function parseFeatureVector(raw) {
     }
   }
   return { ok: true, reason: null, values, truncated: false, length: FEATURE_DIM, rawLength: text.length }
+}
+
+export function isStagedSuccess(props) {
+  if (propString(props, 'was_staged') === '1') return true
+  const applied = propString(props, 'applied_recipe_id') || propString(props, 'recipe_id')
+  const scored = propString(props, 'scored_recipe_id')
+  return Boolean(scored && applied && scored !== applied)
 }
 
 export function parseTop3(raw) {
@@ -99,6 +111,7 @@ export function joinSuccesses(events, { minFeaturesV = MIN_FEATURES_V, captureWi
     truncated_feature_vector: 0,
     malformed_feature_vector: 0,
     missing_feature_vector: 0,
+    staged_pinned: 0,
   }
   const featuresV = {}
 
@@ -116,6 +129,10 @@ export function joinSuccesses(events, { minFeaturesV = MIN_FEATURES_V, captureWi
     }
     if (!recipeId) {
       drops.missing_recipe_id++
+      continue
+    }
+    if (isStagedSuccess(props)) {
+      drops.staged_pinned++
       continue
     }
     if (!isCandidate(recipeId)) {
@@ -142,13 +159,21 @@ export function joinSuccesses(events, { minFeaturesV = MIN_FEATURES_V, captureWi
       return sec == null || (sec >= 0 && sec <= captureWindowSec)
     })
 
+    const top3 = parseTop3(propString(props, 'top3'))
+    const appliedRecipeId = propString(props, 'applied_recipe_id') || recipeId
+    const scoredRecipeId =
+      propString(props, 'scored_recipe_id') || top3[0]?.recipeId || recipeId
+
     joined.push({
       runId,
       t: ev.t,
-      recipeId,
+      recipeId: appliedRecipeId,
+      appliedRecipeId,
+      scoredRecipeId,
+      wasStaged: false,
       featuresV: featuresVNum,
       features: parsed.values,
-      top3: parseTop3(propString(props, 'top3')),
+      top3,
       coachOnly: propString(props, 'coach_only') === '1',
       trigger: propString(props, 'trigger'),
       parentRunId: propString(props, 'parent_run_id'),

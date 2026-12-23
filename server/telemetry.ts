@@ -11,8 +11,15 @@ import { appAnd, appLabel, iosOnlyScope, parseAppParam, type AppScope } from './
 const BLOCKED_PROP_KEYS = /^(email|e_?mail|phone|password|token|authorization|cookie|image|photo|frame|base64|gps|lat|lng|longitude|latitude|ssn|name|full.?name)$/i
 const MAX_PROP_KEYS = 64
 const MAX_PROP_STRING = 200
+/** 45-dim `%.2f` vectors are typically 224–269 chars; 512 leaves headroom. */
+export const MAX_FEATURE_VECTOR_STRING = 512
+const LONG_PROP_KEYS = new Set(['feature_vector'])
 const MAX_ANON = 64
 const MAX_SESSION = 64
+
+export function maxPropStringChars(key: string): number {
+  return LONG_PROP_KEYS.has(key) ? MAX_FEATURE_VECTOR_STRING : MAX_PROP_STRING
+}
 
 export function sanitizeProps(raw: unknown): Record<string, string | number | boolean> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -24,7 +31,7 @@ export function sanitizeProps(raw: unknown): Record<string, string | number | bo
     if (typeof v === 'string') {
       if (v.length > 4000) continue // likely payload
       if (/^data:image\//i.test(v) || /^[A-Za-z0-9+/=]{200,}$/.test(v)) continue
-      out[k] = v.slice(0, MAX_PROP_STRING)
+      out[k] = v.slice(0, maxPropStringChars(k))
       n++
     } else if (typeof v === 'number' && Number.isFinite(v)) {
       out[k] = v
