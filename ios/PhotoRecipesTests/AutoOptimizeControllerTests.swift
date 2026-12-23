@@ -34,6 +34,89 @@ final class AutoOptimizeControllerTests: XCTestCase {
                 staged: nil, applied: nil, aoChosen: nil))
     }
 
+    // MARK: - Also-try lifetime
+
+    func testAlsoTry_pinsOnlyTheRequestedRun() {
+        let tap = AutoOptimizeController.recipePin(
+            alsoTry: "hdr-brights-darks",
+            staged: nil,
+            applied: nil,
+            aoChosen: "panning-sharp-subject")
+        XCTAssertEqual(tap, AutoOptimizeController.RecipePin(
+            recipeId: "hdr-brights-darks", reason: .alsoTry))
+
+        // After that run, AO wrote applied == chosen. The next Auto Optimize
+        // must score again — Also-try is not a lasting pin.
+        XCTAssertNil(
+            AutoOptimizeController.recipePin(
+                alsoTry: nil,
+                staged: nil,
+                applied: "hdr-brights-darks",
+                aoChosen: "hdr-brights-darks"))
+    }
+
+    func testAlsoTry_doesNotRequireRouterStaging() {
+        // The Also-try tap must not depend on router.stagedRecipeId, which
+        // previously survived every later Auto Optimize run.
+        let pin = AutoOptimizeController.recipePin(
+            alsoTry: "hdr-brights-darks",
+            staged: nil,
+            applied: "panning-sharp-subject",
+            aoChosen: "panning-sharp-subject")
+        XCTAssertEqual(pin?.recipeId, "hdr-brights-darks")
+        XCTAssertEqual(pin?.reason, .alsoTry)
+    }
+
+    func testLibraryStagedRecipe_stillPinsLaterRuns() {
+        // Apply to Camera from Library stages the recipe. After AO applies
+        // that same id, applied == aoChosen, so only staging keeps the pin.
+        let pin = AutoOptimizeController.recipePin(
+            alsoTry: nil,
+            staged: "portrait-pop",
+            applied: "portrait-pop",
+            aoChosen: "portrait-pop")
+        XCTAssertEqual(pin, AutoOptimizeController.RecipePin(
+            recipeId: "portrait-pop", reason: .staged))
+    }
+
+    func testUserAppliedRecipe_stillPinsUntilAOOwnsIt() {
+        let pin = AutoOptimizeController.recipePin(
+            alsoTry: nil,
+            staged: nil,
+            applied: "hdr-brights-darks",
+            aoChosen: "panning-sharp-subject")
+        XCTAssertEqual(pin, AutoOptimizeController.RecipePin(
+            recipeId: "hdr-brights-darks", reason: .userApplied))
+    }
+
+    func testAlsoTry_selfieRecipeDoesNotPin() {
+        XCTAssertNil(
+            AutoOptimizeController.recipePin(
+                alsoTry: "selfie-soft-glow",
+                staged: nil,
+                applied: nil,
+                aoChosen: nil))
+    }
+
+    func testPinTelemetryProps_recordsReasonAndRecipe() {
+        let pinned = AutoOptimizeController.pinTelemetryProps(
+            pin: AutoOptimizeController.RecipePin(
+                recipeId: "hdr-brights-darks", reason: .alsoTry))
+        XCTAssertEqual(pinned["pin_recipe_id"], "hdr-brights-darks")
+        XCTAssertEqual(pinned["pin_reason"], "also_try")
+
+        let scored = AutoOptimizeController.pinTelemetryProps(pin: nil)
+        XCTAssertEqual(scored["pin_recipe_id"], "")
+        XCTAssertEqual(scored["pin_reason"], "")
+
+        let resolved = AutoOptimizeController.resolvedPin(
+            recipeId: "hdr-brights-darks", reason: "also_try", wasStaged: true)
+        XCTAssertEqual(resolved?.reason, .alsoTry)
+        XCTAssertNil(
+            AutoOptimizeController.resolvedPin(
+                recipeId: "hdr-brights-darks", reason: "also_try", wasStaged: false))
+    }
+
     // MARK: - verifyNotes copy
 
     func testVerifyNotes_minorResidual() {
@@ -403,6 +486,7 @@ final class AutoOptimizeControllerTests: XCTestCase {
         XCTAssertEqual(props["also_try_shown"], "1")
         XCTAssertEqual(props["was_staged"], "1")
         XCTAssertEqual(props["score_margin"], "0.05")
+        XCTAssertNil(props["pin_reason"], "propensity props stay compatible; pin reason is additive on success")
     }
 
     private func restoreDefault(_ previous: Any?, key: String) {

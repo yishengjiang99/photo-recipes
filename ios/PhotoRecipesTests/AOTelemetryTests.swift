@@ -358,6 +358,11 @@ final class AOTelemetryTests: XCTestCase {
         XCTAssertEqual(props["verify_status"], "clamped")
         XCTAssertEqual(props["verify_iso_n"], "1")
         XCTAssertEqual(props["shadow_agree"], "0")
+        props.merge(AutoOptimizeController.pinTelemetryProps(
+            pin: AutoOptimizeController.RecipePin(
+                recipeId: "hdr-brights-darks", reason: .staged))) { _, new in new }
+        XCTAssertEqual(props["pin_recipe_id"], "hdr-brights-darks")
+        XCTAssertEqual(props["pin_reason"], "staged")
 
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:.,+-_ ")
         for (k, v) in props {
