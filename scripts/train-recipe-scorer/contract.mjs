@@ -13,8 +13,10 @@
 export const FEATURE_DIM = 45
 export const MIN_FEATURES_V = 4
 export const CAPTURE_WINDOW_SEC = 30
-/** server/telemetry.ts sanitizeProps truncates string props to this length. */
+/** server/telemetry.ts sanitizeProps truncates ordinary string props to this length. */
 export const TELEMETRY_MAX_PROP_STRING = 200
+/** `feature_vector` is allowlisted above the default cap so 45-dim rows stay intact. */
+export const TELEMETRY_FEATURE_VECTOR_MAX = 512
 
 export const RECIPE_ORDER = [
   'sharp-front-to-back',

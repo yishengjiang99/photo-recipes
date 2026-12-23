@@ -14,7 +14,7 @@ import Foundation
 
 enum AOTelemetrySerializer {
     /// Quantized histogram bins (64 → 16). Must stay small: Analytics drops
-    /// values over 200 chars.
+    /// ordinary values over 200 chars (`feature_vector` is allowlisted to 512).
     static let quantizedHistogramBins = 16
 
     /// Device model identifier (e.g. "iPhone15,2"). Not identifying on its
