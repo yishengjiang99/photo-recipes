@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -314,6 +314,35 @@ test('selective prediction reports accuracy vs coverage around 0.5 fallback', ()
   for (let i = 1; i < table.length; i++) {
     assert.ok(table[i].coverage <= table[i - 1].coverage + 1e-9)
   }
+})
+
+test('a complete 45-dim %.2f feature_vector exceeds the ordinary 200-char cap and fits the 512 allowlist', () => {
+  const shortest = Array.from({ length: FEATURE_DIM }, () => '0.00').join(',')
+  assert.equal(shortest.length, 224)
+  assert.ok(shortest.length > TELEMETRY_MAX_PROP_STRING)
+  assert.ok(shortest.length <= TELEMETRY_FEATURE_VECTOR_MAX)
+  const parsed = parseFeatureVector(shortest)
+  assert.equal(parsed.ok, true)
+})
+
+test('dummy Core ML weights stay in the test bundle; the app loads RecipeScorer.mlmodelc', () => {
+  const appTree = path.join(root, 'ios/PhotoRecipes')
+  const walk = (dir, acc = []) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(p, acc)
+      else acc.push(p)
+    }
+    return acc
+  }
+  const appModels = walk(appTree).filter((p) => p.endsWith('.mlmodel') || p.endsWith('.mlmodelc'))
+  assert.deepEqual(appModels, [], 'do not ship DummyScorer or an untrained RecipeScorer in the app target')
+  assert.ok(readFileSync(path.join(root, 'ios/PhotoRecipesTests/Resources/DummyScorer.mlmodel')).length > 0)
+  const coreml = read('ios/PhotoRecipes/Services/CoreMLRecipeScorer.swift')
+  assert.match(coreml, /forResource: "RecipeScorer", withExtension: "mlmodelc"/)
+  const project = read('ios/project.yml')
+  assert.match(project, /path: PhotoRecipes/)
+  assert.match(coreml, /UserDefaults.standard.bool\(forKey: useCoreMLDefaultsKey\)/)
 })
 
 test('JSONL loader accepts MySQL-shaped props_json rows', () => {
