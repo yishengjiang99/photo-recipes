@@ -936,8 +936,9 @@ struct CameraView: View {
                         "run_id": parent ?? "",
                     ])
                     session.appliedRecipeId = nil
-                    router.stagedRecipeId = alsoId
-                    Task { await runOptimize(trigger: "also_try", parentRunId: parent) }
+                    // One-shot: this run applies the runner-up. Do not write
+                    // router.stagedRecipeId — that pin survives later AO taps.
+                    Task { await runOptimize(trigger: "also_try", parentRunId: parent, alsoTryRecipeId: alsoId) }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "shuffle")
@@ -1560,7 +1561,7 @@ struct CameraView: View {
         await task.value
     }
 
-    private func runOptimize(trigger: String = "manual", parentRunId: String? = nil) async {
+    private func runOptimize(trigger: String = "manual", parentRunId: String? = nil, alsoTryRecipeId: String? = nil) async {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         // Quota exhausted (not Pro/unlimited): paywall + visible error/toast — never silent.
         // Quota counts successful optimizes only; free_quota_hit is tracked by presentHardPaywall.
@@ -1579,13 +1580,16 @@ struct CameraView: View {
             return
         }
         print("[AO] tap → run sceneNoteChars=\(sceneNote.count)")
+        let pin = AutoOptimizeController.recipePin(
+            alsoTry: alsoTryRecipeId,
+            staged: router.stagedRecipeId,
+            applied: session.appliedRecipeId,
+            aoChosen: optimizer.chosenRecipeId)
         await optimizer.run(
             session: session,
             entitlements: entitlements,
-            preferStagedRecipeId: AutoOptimizeController.pinnedRecipeId(
-                staged: router.stagedRecipeId,
-                applied: session.appliedRecipeId,
-                aoChosen: optimizer.chosenRecipeId),
+            preferStagedRecipeId: pin?.recipeId,
+            pinReason: pin?.reason.rawValue,
             sceneNote: sceneNote,
             elevationDegrees: horizon.isAvailable ? horizon.cameraElevationDegrees : nil,
             handShake: horizon.isAvailable ? horizon.handShakeRadPerSec : nil,
