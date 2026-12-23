@@ -929,12 +929,12 @@ struct CameraView: View {
             // Transient suggestion chips live here, above the shutter.
             if let alsoId = optimizer.alsoTryRecipeId, !optimizer.phase.isRunning {
                 Button {
-                    let parent = optimizer.lastRunId
-                    Analytics.shared.track("also_try_tap", props: [
-                        "recipe_id": alsoId,
-                        "from_recipe_id": optimizer.chosenRecipeId ?? "",
-                        "run_id": parent ?? "",
-                    ])
+                    let parent = optimizer.joinableRunId
+                    Analytics.shared.track("also_try_tap", props: AutoOptimizeController.alsoTryTapProps(
+                        recipeId: alsoId,
+                        fromRecipeId: optimizer.chosenRecipeId ?? "",
+                        runId: parent
+                    ))
                     session.appliedRecipeId = nil
                     router.stagedRecipeId = alsoId
                     Task { await runOptimize(trigger: "also_try", parentRunId: parent) }

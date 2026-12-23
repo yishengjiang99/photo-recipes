@@ -108,9 +108,16 @@ final class AutoOptimizeController: ObservableObject {
     /// "Scene changed — re-optimize?". Never triggers a silent re-run.
     @Published var sceneChangedSuggestion: String?
     /// Monotonic id of the last run (ties outcome telemetry to the run).
+    /// Consumed by capture and cleared when the 30 s capture window closes.
     private(set) var lastRunId: String?
+    /// Run id that survives capture / capture-window close so Also-try taps
+    /// can still join to the success that offered the chip.
+    private(set) var telemetryRunId: String?
     /// When the last run finished — photo-captured outcomes count within 30 s.
     private(set) var lastRunDate: Date?
+
+    /// Run id for outcome joins that must outlive the capture window.
+    var joinableRunId: String? { telemetryRunId ?? lastRunId }
     /// Trigger of the last run: manual / auto_first_capture / subject_change / voice / deep_link / teach.
     private(set) var lastTrigger: String = "manual"
     /// Run id for which a manual dial override was already tracked (one per run).
@@ -393,6 +400,7 @@ final class AutoOptimizeController: ObservableObject {
     /// without running the pipeline.
     func seedCurrentRunForTests(runId: String, appliedDials: AppliedDials) {
         lastRunId = runId
+        telemetryRunId = runId
         lastRunDate = Date()
         appliedDialsAtReady = appliedDials
         overrideTrackedForRun = nil
@@ -687,6 +695,7 @@ final class AutoOptimizeController: ObservableObject {
         let startedAt = Date()
         let runId = UUID().uuidString
         lastRunId = runId
+        telemetryRunId = runId
         lastRunDate = Date()
         // A new run drops any armed override label from the previous run.
         pendingOverrideRunId = nil
@@ -952,6 +961,9 @@ final class AutoOptimizeController: ObservableObject {
                 "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
                 "served_scorer": scored.comparison.served,
             ]
+            successProps.merge(Self.recipeIdentityProps(
+                appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
+            )) { _, new in new }
             successProps.merge(Self.telemetryV2Props(
                 features: features,
                 solution: solution,
@@ -1142,6 +1154,9 @@ final class AutoOptimizeController: ObservableObject {
             "scene_label_top": features.sceneLabels?.first?.identifier ?? "",
             "served_scorer": scored.comparison.served,
         ]
+        successProps.merge(Self.recipeIdentityProps(
+            appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
+        )) { _, new in new }
         successProps.merge(Self.telemetryV2Props(
             features: features,
             solution: solution,
@@ -1508,6 +1523,35 @@ final class AutoOptimizeController: ObservableObject {
             "score_margin": String(format: "%.2f", margin),
             "top2": top2,
             "was_staged": decision.wasStaged ? "1" : "0",
+        ]
+    }
+
+    /// Applied recipe vs the scorer's own top pick. `recipe_id` stays the
+    /// applied recipe for funnel compatibility; pinned/staged runs set
+    /// `was_staged=1` and `scored_recipe_id` to the JSON/Core ML top-1 so
+    /// training can exclude them instead of treating the pin as the score.
+    nonisolated static func recipeIdentityProps(
+        appliedRecipeId: String,
+        scores: [RecipeScore],
+        wasStaged: Bool
+    ) -> [String: String] {
+        [
+            "applied_recipe_id": appliedRecipeId,
+            "scored_recipe_id": scores.first?.recipeId ?? "",
+            "was_staged": wasStaged ? "1" : "0",
+        ]
+    }
+
+    /// Also-try chip tap. `run_id` is the parent success that offered the chip.
+    nonisolated static func alsoTryTapProps(
+        recipeId: String,
+        fromRecipeId: String,
+        runId: String?
+    ) -> [String: String] {
+        [
+            "recipe_id": recipeId,
+            "from_recipe_id": fromRecipeId,
+            "run_id": runId ?? "",
         ]
     }
 

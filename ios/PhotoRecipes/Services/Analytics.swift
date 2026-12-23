@@ -58,8 +58,37 @@ final class Analytics {
         ])
     }
 
-    func track(_ event: String, props: [String: String] = [:]) {
+    /// Default string-prop cap. Matches `sanitizeProps` in `server/telemetry.ts`.
+    static let defaultMaxPropChars = 200
+    /// `feature_vector` is 45 comma-separated `%.2f` values (typically 224–269
+    /// chars). The old 200-char drop deleted the key on every success event.
+    static let featureVectorMaxPropChars = 512
+    static let longPropKeys: Set<String> = ["feature_vector"]
+
+    static func maxPropChars(for key: String) -> Int {
+        longPropKeys.contains(key) ? featureVectorMaxPropChars : defaultMaxPropChars
+    }
+
+    /// Privacy filter applied before POST /api/telemetry. Extracted so unit
+    /// tests can assert `feature_vector` survives intact.
+    static func sanitizeProps(_ props: [String: String]) -> [String: String] {
         var cleaned: [String: String] = [:]
+        for (k, v) in props {
+            // Coordinates are matched as whole keys only — the old substring "lat" also
+            // dropped latency_ms and platform.
+            if k.range(of: "email|phone|image|photo|base64|gps|token|password", options: .regularExpression) != nil
+                || k.range(of: "^(lat|lng|lon|latitude|longitude)$", options: .regularExpression) != nil {
+                continue
+            }
+            if v.hasPrefix("data:image") { continue }
+            let maxChars = maxPropChars(for: k)
+            if v.count > maxChars { continue }
+            cleaned[k] = String(v.prefix(maxChars))
+        }
+        return cleaned
+    }
+
+    func track(_ event: String, props: [String: String] = [:]) {
         // Event contract: every event carries app_version + build (+ install age) so
         // journeys reconstruct by version. Explicit props win.
         var merged = Self.baseProps
@@ -67,16 +96,7 @@ final class Analytics {
         merged["hours_since_install"] = "\(quota.hoursSinceInstall)"
         merged["is_new_user"] = quota.inWelcomeWindow ? "1" : "0"
         for (k, v) in props { merged[k] = v }
-        for (k, v) in merged {
-            // Coordinates are matched as whole keys only — the old substring "lat" also
-            // dropped latency_ms and platform.
-            if k.range(of: "email|phone|image|photo|base64|gps|token|password", options: .regularExpression) != nil
-                || k.range(of: "^(lat|lng|lon|latitude|longitude)$", options: .regularExpression) != nil {
-                continue
-            }
-            if v.hasPrefix("data:image") || v.count > 200 { continue }
-            cleaned[k] = String(v.prefix(200))
-        }
+        let cleaned = Self.sanitizeProps(merged)
         Task {
             do {
                 try await api.postTelemetry(

@@ -70,6 +70,11 @@
       "weight": 0,
       "include": false,
       "note": "Success with no usable outcome join."
+    },
+    "staged_pinned": {
+      "weight": 0,
+      "include": false,
+      "note": "was_staged=1 (or scored_recipe_id differs from the applied recipe). The pin is not the scorer's choice; exclude from recipe-scorer training."
     }
   }
 }

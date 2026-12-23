@@ -9,7 +9,7 @@
  */
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { AUTO_SELECT_CANDIDATES, MIN_FEATURES_V, TELEMETRY_MAX_PROP_STRING } from './contract.mjs'
+import { AUTO_SELECT_CANDIDATES, MIN_FEATURES_V, TELEMETRY_FEATURE_VECTOR_MAX, TELEMETRY_MAX_PROP_STRING } from './contract.mjs'
 import { applyDebiasWeights, top1ExposureFrequency } from './debias.mjs'
 import { loadEventsFromFile, loadEventsFromMysql, parseArgv } from './io.mjs'
 import { hasAnyOutcome, joinSuccesses } from './join.mjs'
@@ -47,8 +47,13 @@ export function auditEvents(events, weights) {
   if ((joined.drops.truncated_feature_vector || 0) > 0) {
     warnings.push(
       `${joined.drops.truncated_feature_vector} success rows have a truncated feature_vector. ` +
-        `POST /api/telemetry sanitizeProps caps strings at ${TELEMETRY_MAX_PROP_STRING} chars; ` +
-        `a 45-dim %.2f vector is typically longer than that, so stored vectors often lose the trailing intent one-hots.`,
+        `POST /api/telemetry historically capped every string at ${TELEMETRY_MAX_PROP_STRING} chars; ` +
+        `a 45-dim %.2f vector is typically longer than that. Current ingest keeps feature_vector up to ${TELEMETRY_FEATURE_VECTOR_MAX} chars.`,
+    )
+  }
+  if ((joined.drops.staged_pinned || 0) > 0) {
+    warnings.push(
+      `${joined.drops.staged_pinned} success rows applied a staged/pinned recipe and were excluded from scorer training.`,
     )
   }
   if ((joined.drops.features_v_below_min || 0) > 0) {

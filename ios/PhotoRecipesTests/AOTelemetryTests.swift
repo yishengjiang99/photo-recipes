@@ -397,4 +397,76 @@ final class AOTelemetryTests: XCTestCase {
         XCTAssertEqual(captured[0]["verify_iso_n"], "2")
         XCTAssertEqual(captured[0]["recipe_id"], "")
     }
+
+    // MARK: - Training telemetry: full feature vector, Also-try join, staged identity
+
+    func testQuantizedFeatureVectorExceedsLegacy200CharCap() {
+        let logged = AutoOptimizeController.quantizedVector(SceneFeatures())
+        XCTAssertEqual(logged.split(separator: ",").count, 45)
+        XCTAssertGreaterThan(logged.count, 200)
+        XCTAssertLessThanOrEqual(logged.count, Analytics.featureVectorMaxPropChars)
+    }
+
+    func testAnalyticsSanitizeKeepsFeatureVectorAndDropsOtherLongProps() {
+        let vector = AutoOptimizeController.quantizedVector(SceneFeatures())
+        let cleaned = Analytics.sanitizeProps([
+            "feature_vector": vector,
+            "scene_labels": String(repeating: "a", count: 201),
+            "recipe_id": "portrait-pop",
+            "email": "hidden@example.com",
+        ])
+        XCTAssertEqual(cleaned["feature_vector"], vector)
+        XCTAssertNil(cleaned["scene_labels"])
+        XCTAssertEqual(cleaned["recipe_id"], "portrait-pop")
+        XCTAssertNil(cleaned["email"])
+    }
+
+    func testRecipeIdentityPropsRecoverAppliedAndScoredRecipesOnStagedRuns() {
+        let scores = [
+            RecipeScore(recipeId: "portrait-pop", probability: 0.62, topFeatures: []),
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.21, topFeatures: []),
+        ]
+        let unstaged = AutoOptimizeController.recipeIdentityProps(
+            appliedRecipeId: "portrait-pop", scores: scores, wasStaged: false)
+        XCTAssertEqual(unstaged["applied_recipe_id"], "portrait-pop")
+        XCTAssertEqual(unstaged["scored_recipe_id"], "portrait-pop")
+        XCTAssertEqual(unstaged["was_staged"], "0")
+
+        let staged = AutoOptimizeController.recipeIdentityProps(
+            appliedRecipeId: "hdr-brights-darks", scores: scores, wasStaged: true)
+        XCTAssertEqual(staged["applied_recipe_id"], "hdr-brights-darks")
+        XCTAssertEqual(staged["scored_recipe_id"], "portrait-pop")
+        XCTAssertEqual(staged["was_staged"], "1")
+    }
+
+    func testAlsoTryTapPropsCarryParentRunId() {
+        let props = AutoOptimizeController.alsoTryTapProps(
+            recipeId: "portrait-pop", fromRecipeId: "hdr-brights-darks", runId: "run-parent")
+        XCTAssertEqual(props["recipe_id"], "portrait-pop")
+        XCTAssertEqual(props["from_recipe_id"], "hdr-brights-darks")
+        XCTAssertEqual(props["run_id"], "run-parent")
+        let missing = AutoOptimizeController.alsoTryTapProps(
+            recipeId: "portrait-pop", fromRecipeId: "hdr-brights-darks", runId: nil)
+        XCTAssertEqual(missing["run_id"], "")
+    }
+
+    @MainActor
+    func testTelemetryRunIdSurvivesCaptureConsume() {
+        let controller = AutoOptimizeController()
+        controller.seedCurrentRunForTests(
+            runId: "run-also",
+            appliedDials: AutoOptimizeController.AppliedDials(
+                shutterSec: 1.0 / 60, iso: 100, ev: 0, wbKelvin: nil, recipeId: "hdr-brights-darks"))
+        XCTAssertEqual(controller.lastRunId, "run-also")
+        XCTAssertEqual(controller.joinableRunId, "run-also")
+        XCTAssertEqual(controller.takeRecentRunIdForCapture(), "run-also")
+        XCTAssertNil(controller.lastRunId)
+        XCTAssertEqual(controller.telemetryRunId, "run-also")
+        XCTAssertEqual(controller.joinableRunId, "run-also")
+        let tap = AutoOptimizeController.alsoTryTapProps(
+            recipeId: "portrait-pop",
+            fromRecipeId: "hdr-brights-darks",
+            runId: controller.joinableRunId)
+        XCTAssertEqual(tap["run_id"], "run-also")
+    }
 }

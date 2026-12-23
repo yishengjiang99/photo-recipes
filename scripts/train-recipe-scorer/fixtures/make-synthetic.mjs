@@ -108,6 +108,9 @@ export function syntheticTelemetry({ perRecipe = 12, seedJitter = true } = {}) {
         coach_only: extra.coach_only || '0',
         verify_residual_ev: extra.verify_residual_ev ?? '0.05',
         telemetry_v2: '1',
+        was_staged: extra.was_staged || '0',
+        applied_recipe_id: extra.applied_recipe_id || recipeId,
+        scored_recipe_id: extra.scored_recipe_id || recipeId,
       }),
     )
   }
@@ -201,6 +204,20 @@ export function syntheticTelemetry({ perRecipe = 12, seedJitter = true } = {}) {
   t += 60_000
   pushSuccess('run-late-capture', 'leading-lines')
   events.push(ev('optimize_photo_captured', t + 40_000, { recipe_id: 'leading-lines', run_id: 'run-late-capture', seconds_after_ready: '40' }))
+
+  t += 60_000
+  pushSuccess('run-staged-hdr', 'hdr-brights-darks', {
+    was_staged: '1',
+    applied_recipe_id: 'hdr-brights-darks',
+    scored_recipe_id: 'portrait-pop',
+    top3: 'portrait-pop:0.62,sharp-and-in-focus:0.21,leading-lines:0.09',
+    sceneId: 'portrait-pop',
+  })
+  events.push(ev('optimize_photo_captured', t + 1000, { recipe_id: 'hdr-brights-darks', run_id: 'run-staged-hdr', seconds_after_ready: '1' }))
+
+  t += 60_000
+  pushSuccess('run-also-try-empty', 'portrait-pop')
+  events.push(ev('also_try_tap', t + 1800, { recipe_id: 'sharp-and-in-focus', from_recipe_id: 'portrait-pop', run_id: '' }))
 
   return events
 }

@@ -7,6 +7,7 @@ Privacy-first product / funnel analytics. **No third-party analytics SDKs** for 
 - Anonymous `anon_id` + short-lived `session_id` only (no accounts required).
 - **Never** send photos, camera frames, base64, email, GPS, names, or tokens in `props`.
 - Server strips blocked prop keys and oversized strings; optional `ip_hash` (salted SHA-256).
+- Ordinary string props are capped at 200 characters. `feature_vector` is allowlisted up to 512 characters so the 45-dim Auto Optimize vector is stored intact.
 - Push Experiment 1 events stay on `PushAnalytics` → `/api/push/events` (unchanged allowlist).
 
 ## Env

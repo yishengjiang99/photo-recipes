@@ -35,6 +35,34 @@ test('sanitizeProps still drops payload-like strings and truncates long ones', (
   assert.equal(out.ok, true)
 })
 
+test('sanitizeProps keeps a full 45-dim feature_vector intact', () => {
+  const vector = Array.from({ length: 45 }, (_, i) => (i % 2 === 0 ? '0.00' : '-1.00')).join(',')
+  assert.ok(vector.length > 200)
+  assert.ok(vector.length <= 512)
+  const out = sanitizeProps({
+    feature_vector: vector,
+    recipe_id: 'portrait-pop',
+    scored_recipe_id: 'portrait-pop',
+    applied_recipe_id: 'hdr-brights-darks',
+    was_staged: '1',
+    run_id: 'run-1',
+    parent_run_id: 'run-0',
+  })
+  assert.ok(out)
+  assert.equal(out.feature_vector, vector)
+  assert.equal(String(out.feature_vector).split(',').length, 45)
+  assert.equal(out.scored_recipe_id, 'portrait-pop')
+  assert.equal(out.applied_recipe_id, 'hdr-brights-darks')
+  assert.equal(out.was_staged, '1')
+})
+
+test('sanitizeProps still truncates non-vector strings at 200 chars', () => {
+  const out = sanitizeProps({ scene_labels: 'word '.repeat(60), feature_vector: '0.00,'.repeat(44) + '0.00' })
+  assert.ok(out)
+  assert.equal(String(out.scene_labels).length, 200)
+  assert.equal(String(out.feature_vector).split(',').length, 45)
+})
+
 test('sanitizeProps rejects non-objects and empty results', () => {
   assert.equal(sanitizeProps(null), null)
   assert.equal(sanitizeProps([1, 2]), null)
