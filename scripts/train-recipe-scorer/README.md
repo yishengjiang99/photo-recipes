@@ -2,10 +2,10 @@
 
 This directory is the home of the **trained** Core ML recipe scorer — the
 future replacement for the hand-tuned `ios/PhotoRecipes/Resources/recipe-scorer-v1.json`.
-Nothing here is wired into the app yet; the plumbing (`CoreMLRecipeScorer`,
-behind the `RecipeScoring` protocol, opt-in via the Settings toggle
-"Core ML recipe scorer") is already in place and falls back to the JSON
-scorer when no model is bundled.
+Shadow scoring is already in the app (`CoreMLRecipeScorer` beside
+`JSONRecipeScorer`) and falls back to JSON when no trained
+`RecipeScorer.mlmodelc` is bundled. Serving stays JSON unless the
+experimental Settings toggle is on.
 
 The scripts below turn logged Auto Optimize telemetry into a debiased,
 calibrated training set. They stay offline: no iOS changes, no committed
@@ -56,11 +56,12 @@ The training set is the telemetry the app already emits on
 > `features_v < 4` rows. It does not currently recompute motion features from
 > raw speed props, because those raw speeds are not on `auto_optimize_success`.
 
-> **Ingest truncation.** `server/telemetry.ts` `sanitizeProps` stores string
-> props at most 200 characters. A 45-dim `%.2f` `feature_vector` is typically
-> 224+ characters, so MySQL rows often lose the trailing intent one-hots.
-> The exporter drops incomplete vectors; the audit report counts them. Train
-> only after the ingest cap is raised or vectors are exported before sanitize.
+> **Ingest drop.** `Analytics.track` drops any string prop longer than 200
+> characters, so a complete 45-dim `%.2f` `feature_vector` (at least 224
+> characters) never leaves the phone. `server/telemetry.ts` `sanitizeProps`
+> would also cap stored strings at 200. The exporter drops incomplete
+> vectors; the audit report counts them. Train only after complete vectors
+> are stored.
 
 Outcome events on the same `run_id` (verified against the iOS emitters):
 
@@ -131,6 +132,12 @@ node --test scripts/train-recipe-scorer/pipeline.test.mjs
 `--mysql` reads `telemetry_events` for `app=photo-recipes` with the same
 `MYSQL_*` env as `scripts/funnel-report.mjs`.
 
+Converter unit tests (need numpy; coremltools for the spec check):
+
+```bash
+python3 scripts/train-recipe-scorer/export_coreml_test.py
+```
+
 ### 1. Export / join
 
 `export.mjs` joins `auto_optimize_success` to outcome events by `run_id`,
@@ -192,8 +199,36 @@ the selective-prediction table, and JSON top-1 accuracy from logged
 `top3` when meta is provided.
 
 `train.mjs` writes `model.json` (weights + temperature), not
-`RecipeScorer.mlmodel`. Convert later with coremltools if a device
-build needs a bundled classifier. Never commit the weights.
+`RecipeScorer.mlmodel`. Convert a **real** trained `model.json` with:
+
+```bash
+python3 scripts/train-recipe-scorer/export-coreml.py \
+    --model /tmp/scorer/model.json \
+    --out /tmp/scorer/RecipeScorer.mlmodel
+```
+
+The converter bakes the fitted temperature into the 45→8 softmax so
+on-device max probability matches the calibrated eval. Drop the file at
+`ios/PhotoRecipes/Resources/RecipeScorer.mlmodel` and regenerate the
+Xcode project (`cd ios && xcodegen generate`). `CoreMLRecipeScorer`
+loads `RecipeScorer.mlmodelc` from the app bundle; a missing file keeps
+the JSON fallback. Shadow scoring can then run beside JSON. Do not flip
+the live serve toggle until shadow agreement looks acceptable.
+
+Never commit the weights or the `.mlmodel`. Do not convert synthetic
+fixtures, golden JSON-scorer scenes, or the dummy test model and ship
+them as if they were trained.
+
+### Why production telemetry cannot train this yet
+
+`Analytics.track` drops any string prop longer than 200 characters.
+A 45-dim `%.2f` `feature_vector` is at least 224 characters
+(`0.00` × 45 plus commas), so the client never POSTs it. Server
+`sanitizeProps` would also cap stored strings at 200. Outcome labels
+and `recipe_id` still arrive; the scene vector the model needs does
+not. `telemetry_v2` props omit subject center, motion, EV, pose, and
+intent one-hots, so the 45-dim row cannot be reconstructed. Train only
+after complete vectors are stored.
 
 ## Suggested Create ML path (optional)
 

@@ -39,3 +39,7 @@ server/data/*
 ios/Config/Debug.xcconfig
 ios/**/xcuserdata/
 ios/**/*.xcuserstate
+
+# Trained recipe-scorer weights are a build input, not source.
+ios/PhotoRecipes/**/RecipeScorer.mlmodel
+ios/PhotoRecipes/**/RecipeScorer.mlmodelc

@@ -37,6 +37,10 @@ targets:
           # ignored) — data files ride the sources glob into Copy Bundle
           # Resources automatically: .json/.txt/.xcprivacy/.storekit all map to
           # the resources build phase, never the compiler.
+          # Optional trained scorer: drop RecipeScorer.mlmodel under
+          # PhotoRecipes/Resources after export-coreml.py. Xcode compiles it
+          # to RecipeScorer.mlmodelc. Absent file → JSON fallback. Do not add
+          # DummyScorer.mlmodel here; that model is test plumbing only.
     # (No `resources:` key — see note above.)
     dependencies:
       - package: FacebookSDK
