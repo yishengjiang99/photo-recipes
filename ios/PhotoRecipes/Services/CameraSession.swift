@@ -58,6 +58,9 @@ final class CameraSession: NSObject, ObservableObject {
     let movieOutput = AVCaptureMovieFileOutput()
     var audioInput: AVCaptureDeviceInput?
     var movieContinuation: CheckedContinuation<URL, Error>?
+    /// Shared in-flight stop so a second caller waits instead of replacing
+    /// `movieContinuation` and leaking the first continuation.
+    var inFlightStopRecording: Task<URL, Error>?
     /// True when the scene-probe video output had to leave the session so the
     /// movie output could join (some devices reject both at once).
     var videoDataOutputRemovedForMovie = false

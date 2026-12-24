@@ -39,6 +39,12 @@ enum VideoCapturePolicy {
         !isRecording && !isFinishing
     }
 
+    /// Stop is a single in-flight action. A second tap or a background stop
+    /// must wait on the first, not start another `stopRecording`.
+    static func canBeginStop(isRecording: Bool, movieIsRecording: Bool, isFinishing: Bool) -> Bool {
+        (isRecording || movieIsRecording) && !isFinishing
+    }
+
     /// Front/back flip mid-clip would tear down the movie connection.
     static func canFlipCamera(isRecording: Bool, isFinishing: Bool) -> Bool {
         !isRecording && !isFinishing

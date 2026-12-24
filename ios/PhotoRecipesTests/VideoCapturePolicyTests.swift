@@ -16,6 +16,27 @@ final class VideoCapturePolicyTests: XCTestCase {
         XCTAssertEqual(VideoCapturePolicy.shutterAction(mode: .video, isRecording: true), .stopRecording)
     }
 
+    func testCanBeginStopOnlyOnceWhileRecording() {
+        XCTAssertTrue(VideoCapturePolicy.canBeginStop(isRecording: true, movieIsRecording: true, isFinishing: false))
+        XCTAssertTrue(VideoCapturePolicy.canBeginStop(isRecording: true, movieIsRecording: false, isFinishing: false))
+        XCTAssertFalse(VideoCapturePolicy.canBeginStop(isRecording: true, movieIsRecording: true, isFinishing: true))
+        XCTAssertFalse(VideoCapturePolicy.canBeginStop(isRecording: false, movieIsRecording: false, isFinishing: false))
+        XCTAssertFalse(VideoCapturePolicy.canBeginStop(isRecording: false, movieIsRecording: false, isFinishing: true))
+    }
+
+    func testStopRecordingWhenIdleThrows() async {
+        let session = CameraSession()
+        do {
+            _ = try await session.stopRecording()
+            XCTFail("idle stop must not invent a clip")
+        } catch {
+            XCTAssertEqual((error as? CameraSession.CamError)?.errorDescription,
+                           CameraSession.CamError.recordingFailed.errorDescription)
+        }
+        XCTAssertNil(session.inFlightStopRecording)
+        XCTAssertFalse(session.isFinishingRecording)
+    }
+
     func testCannotSwitchOrFlipWhileRecordingOrFinishing() {
         XCTAssertTrue(VideoCapturePolicy.canSwitchMediaMode(isRecording: false, isFinishing: false))
         XCTAssertFalse(VideoCapturePolicy.canSwitchMediaMode(isRecording: true, isFinishing: false))

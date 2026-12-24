@@ -41,6 +41,9 @@ struct CameraView: View {
     @State private var lastCaptureImage: UIImage?
     @State private var showLastPhoto = false
     @State private var isCapturing = false
+    /// In-flight video stop + Photos save. A second Stop / background waits
+    /// on this task instead of starting another `stopRecording`.
+    @State private var videoSaveTask: Task<Void, Never>?
     @State private var captureError: String?
     @State private var showCoachMarks = false
     @State private var coachStep = 0
@@ -1129,7 +1132,7 @@ struct CameraView: View {
                     .scaleEffect(shutterPressScale)
                 }
                 .buttonStyle(.plain)
-                .disabled(isCapturing && !session.isRecording)
+                .disabled(isCapturing || session.isFinishingRecording)
                 .accessibilityLabel(session.mediaMode == .video
                     ? (session.isRecording ? "Stop recording" : "Start recording")
                     : "Shutter")
@@ -2293,7 +2296,8 @@ struct CameraView: View {
         // An in-flight AO run / Pass 2 refine must not keep writing custom
         // exposure across the stop → restart (P0 build 78).
         optimizer.handleSessionPaused()
-        if session.isRecording || session.movieOutput.isRecording {
+        if session.isRecording || session.movieOutput.isRecording
+            || session.isFinishingRecording || videoSaveTask != nil {
             Task {
                 await finishRecordingAndSave()
                 session.stop()
@@ -2411,6 +2415,7 @@ struct CameraView: View {
         case .startRecording:
             await startVideoRecording()
         case .stopRecording:
+            guard !session.isFinishingRecording else { return }
             await finishRecordingAndSave()
         }
     }
@@ -2429,7 +2434,20 @@ struct CameraView: View {
     }
 
     private func finishRecordingAndSave() async {
-        guard session.isRecording || session.isFinishingRecording else { return }
+        if let videoSaveTask {
+            await videoSaveTask.value
+            return
+        }
+        guard session.isRecording || session.movieOutput.isRecording else { return }
+        let task = Task { @MainActor in
+            await self.performVideoSave()
+        }
+        videoSaveTask = task
+        await task.value
+        videoSaveTask = nil
+    }
+
+    private func performVideoSave() async {
         isCapturing = true
         defer { isCapturing = false }
         let backgroundTask = BackgroundTaskAssertion(name: "video-save")

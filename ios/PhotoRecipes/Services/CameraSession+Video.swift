@@ -61,7 +61,19 @@ extension CameraSession {
     /// Stop recording, bake the active look into the file, and return the
     /// movie URL. Caller saves it to the photo library.
     func stopRecording() async throws -> URL {
+        if let inFlightStopRecording {
+            return try await inFlightStopRecording.value
+        }
         guard isRecording || movieOutput.isRecording else { throw CamError.recordingFailed }
+        let task = Task<URL, Error> { @MainActor in
+            try await self.performStopRecording()
+        }
+        inFlightStopRecording = task
+        defer { inFlightStopRecording = nil }
+        return try await task.value
+    }
+
+    private func performStopRecording() async throws -> URL {
         isFinishingRecording = true
         defer {
             isFinishingRecording = false
@@ -98,6 +110,9 @@ extension CameraSession {
     /// Finish an in-flight clip (background / tab switch) and return the file
     /// when one was recording. Nil when idle.
     func finishActiveRecording() async -> URL? {
+        if inFlightStopRecording != nil {
+            return try? await stopRecording()
+        }
         guard isRecording || movieOutput.isRecording else { return nil }
         return try? await stopRecording()
     }
