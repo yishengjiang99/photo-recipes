@@ -25,6 +25,11 @@ enum PhotoLibrarySaver {
     }
 
     static func saveJPEG(_ data: Data) async throws {
+        try await savePhoto(data)
+    }
+
+    /// Writes JPEG or PNG bytes as a new Photos asset. The original capture stays in the library.
+    static func savePhoto(_ data: Data) async throws {
         guard await requestAddOnly() else { throw SaveError.denied }
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
