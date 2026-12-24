@@ -128,6 +128,7 @@ struct CameraView: View {
             AppTheme.bg.ignoresSafeArea()
             KeyboardChromeObserver(
                 onKeyboard: { height, visible in
+                    NSLog("ProTune keyboard visible=%d height=%.0f", visible ? 1 : 0, height)
                     withAnimation(.easeOut(duration: 0.22)) {
                         keyboardHeight = height
                         keyboardVisible = visible
@@ -137,10 +138,11 @@ struct CameraView: View {
                     }
                 },
                 onEditing: { editing in
+                    NSLog("ProTune scene editing=%d", editing ? 1 : 0)
                     sceneFieldEditing = editing
                 }
             )
-            .frame(width: 0, height: 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             switch session.auth {
@@ -2468,8 +2470,10 @@ struct CameraView: View {
     }
 
     private func switchMediaMode(_ mode: MediaMode) {
+        NSLog("ProTune media mode tap %@", mode.rawValue)
         Task {
             await session.setMediaMode(mode)
+            NSLog("ProTune media mode now %@", session.mediaMode.rawValue)
             // A failed session reconfigure reverts the mode. Surface
             // that error so a Video tap does not look like a miss.
             if session.mediaMode != mode {
@@ -2644,29 +2648,26 @@ struct CameraView: View {
         )
         return HStack(spacing: 0) {
             ForEach(MediaMode.allCases) { mode in
-                Text(mode.label.uppercased())
-                    .font(AppTheme.overline())
-                    .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
-                    .contentShape(Rectangle())
-                    .background(
-                        Capsule()
-                            .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
-                    )
-                    .opacity(canSwitch ? 1 : 0.55)
-                    .onTapGesture {
-                        guard canSwitch else { return }
-                        switchMediaMode(mode)
-                    }
-                    .accessibilityLabel(mode.label)
-                    .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
-                    .accessibilityAction {
-                        guard canSwitch else { return }
-                        switchMediaMode(mode)
-                    }
+                Button {
+                    guard canSwitch else { return }
+                    switchMediaMode(mode)
+                } label: {
+                    Text(mode.label.uppercased())
+                        .font(AppTheme.overline())
+                        .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
+                        .contentShape(Rectangle())
+                        .background(
+                            Capsule()
+                                .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSwitch)
+                .accessibilityLabel(mode.label)
+                .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
+                .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
             }
         }
         .padding(3)
