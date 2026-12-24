@@ -1,0 +1,369 @@
+import Foundation
+import ImageIO
+
+/// Embeds and reads `ProTuneCaptureMetadata` in PNG, JPEG, and HEIC bytes.
+/// PNG uses lossless tEXt/iTXt chunks. JPEG/HEIC use ImageIO TIFF / EXIF / IPTC / XMP.
+/// Encode failures return nil so capture can keep the original photo.
+enum ProTunePhotoMetadata {
+    static let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+
+    enum ImageFormat: Equatable {
+        case png, jpeg, heic, unknown
+    }
+
+    static func detectFormat(_ data: Data) -> ImageFormat {
+        if data.starts(with: pngSignature) { return .png }
+        if data.count >= 3, data[0] == 0xFF, data[1] == 0xD8, data[2] == 0xFF { return .jpeg }
+        if isHEIC(data) { return .heic }
+        return .unknown
+    }
+
+    /// Writes metadata into `data`. When `preservingSource` is set, camera EXIF
+    /// from the original capture is copied onto a baked still before ProTune fields.
+    static func embed(
+        into data: Data,
+        metadata: ProTuneCaptureMetadata,
+        preservingSource: Data? = nil
+    ) -> Data? {
+        guard let json = encodeJSON(metadata) else { return nil }
+        switch detectFormat(data) {
+        case .png:
+            return embedPNG(data, metadata: metadata, json: json)
+        case .jpeg, .heic:
+            return embedImageIO(data, metadata: metadata, json: json, preservingSource: preservingSource)
+        case .unknown:
+            return nil
+        }
+    }
+
+    /// Same as `embed`, but returns the original bytes if encoding fails.
+    static func embedGracefully(
+        into data: Data,
+        metadata: ProTuneCaptureMetadata,
+        preservingSource: Data? = nil
+    ) -> Data {
+        embed(into: data, metadata: metadata, preservingSource: preservingSource) ?? data
+    }
+
+    static func read(from data: Data) -> ProTuneCaptureMetadata? {
+        if detectFormat(data) == .png, let json = readPNGJSON(data), let decoded = decodeJSON(json) {
+            return decoded
+        }
+        return readImageIO(data)
+    }
+
+    static func read(from source: CGImageSource) -> ProTuneCaptureMetadata? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return nil
+        }
+        if let json = jsonFromProperties(props), let decoded = decodeJSON(json) {
+            return decoded
+        }
+        return nil
+    }
+
+    static func encodeJSON(_ metadata: ProTuneCaptureMetadata) -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(metadata) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func decodeJSON(_ json: String) -> ProTuneCaptureMetadata? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let decoded = try? decoder.decode(ProTuneCaptureMetadata.self, from: data),
+              decoded.isProTuneCapture else { return nil }
+        return decoded
+    }
+
+    // MARK: - PNG (lossless chunks)
+
+    static func embedPNG(_ data: Data, metadata: ProTuneCaptureMetadata, json: String) -> Data? {
+        guard data.starts(with: pngSignature) else { return nil }
+        let chunks: [(type: String, payload: Data)] = [
+            ("tEXt", tEXtPayload(keyword: "Software", text: metadata.software)),
+            ("tEXt", tEXtPayload(keyword: "Description", text: metadata.descriptionText)),
+            ("iTXt", iTXtPayload(keyword: ProTuneCaptureMetadata.pngKeyword, text: json)),
+        ]
+        return rewritePNG(data, inserting: chunks, droppingKeywords: ["Software", "Description", ProTuneCaptureMetadata.pngKeyword])
+    }
+
+    static func readPNGJSON(_ data: Data) -> String? {
+        guard let chunks = parsePNGChunks(data) else { return nil }
+        for chunk in chunks {
+            if chunk.type == "iTXt", let parsed = parseITXt(chunk.payload),
+               parsed.keyword == ProTuneCaptureMetadata.pngKeyword {
+                return parsed.text
+            }
+            if chunk.type == "tEXt", let parsed = parseTEXt(chunk.payload),
+               parsed.keyword == ProTuneCaptureMetadata.pngKeyword {
+                return parsed.text
+            }
+        }
+        return nil
+    }
+
+    static func readPNGText(_ data: Data, keyword: String) -> String? {
+        guard let chunks = parsePNGChunks(data) else { return nil }
+        for chunk in chunks {
+            if chunk.type == "tEXt", let parsed = parseTEXt(chunk.payload), parsed.keyword == keyword {
+                return parsed.text
+            }
+            if chunk.type == "iTXt", let parsed = parseITXt(chunk.payload), parsed.keyword == keyword {
+                return parsed.text
+            }
+        }
+        return nil
+    }
+
+    // MARK: - JPEG / HEIC (ImageIO)
+
+    private static func embedImageIO(
+        _ data: Data,
+        metadata: ProTuneCaptureMetadata,
+        json: String,
+        preservingSource: Data?
+    ) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let uti = CGImageSourceGetType(source) else { return nil }
+
+        var props = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+        if let preservingSource,
+           let original = CGImageSourceCreateWithData(preservingSource as CFData, nil),
+           let originalProps = CGImageSourceCopyPropertiesAtIndex(original, 0, nil) as? [CFString: Any] {
+            props = mergePreservedProperties(base: props, original: originalProps)
+        }
+
+        var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        tiff[kCGImagePropertyTIFFSoftware] = metadata.software
+        tiff[kCGImagePropertyTIFFImageDescription] = metadata.descriptionText
+        props[kCGImagePropertyTIFFDictionary] = tiff
+
+        var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        exif[kCGImagePropertyExifUserComment] = json
+        props[kCGImagePropertyExifDictionary] = exif
+
+        var iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
+        iptc[kCGImagePropertyIPTCByline] = ProTuneCaptureMetadata.appName
+        iptc[kCGImagePropertyIPTCCaptionAbstract] = json
+        iptc[kCGImagePropertyIPTCOriginatingProgram] = metadata.software
+        props[kCGImagePropertyIPTCDictionary] = iptc
+
+        if detectFormat(data) == .png {
+            var png = props[kCGImagePropertyPNGDictionary] as? [CFString: Any] ?? [:]
+            png[kCGImagePropertyPNGSoftware] = metadata.software
+            png[kCGImagePropertyPNGDescription] = metadata.descriptionText
+            props[kCGImagePropertyPNGDictionary] = png
+        }
+
+        let destData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
+        attachXMP(dest, json: json, software: metadata.software)
+        CGImageDestinationAddImageFromSource(dest, source, 0, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return destData as Data
+    }
+
+    private static func readImageIO(_ data: Data) -> ProTuneCaptureMetadata? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return read(from: source)
+    }
+
+    private static func jsonFromProperties(_ props: [CFString: Any]) -> String? {
+        if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+           let comment = exif[kCGImagePropertyExifUserComment] as? String,
+           looksLikeProTuneJSON(comment) {
+            return comment
+        }
+        if let iptc = props[kCGImagePropertyIPTCDictionary] as? [CFString: Any],
+           let caption = iptc[kCGImagePropertyIPTCCaptionAbstract] as? String,
+           looksLikeProTuneJSON(caption) {
+            return caption
+        }
+        if let png = props[kCGImagePropertyPNGDictionary] as? [CFString: Any] {
+            if let comment = png[kCGImagePropertyPNGComment] as? String, looksLikeProTuneJSON(comment) {
+                return comment
+            }
+            if let description = png[kCGImagePropertyPNGDescription] as? String, looksLikeProTuneJSON(description) {
+                return description
+            }
+        }
+        if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
+           let description = tiff[kCGImagePropertyTIFFImageDescription] as? String,
+           looksLikeProTuneJSON(description) {
+            return description
+        }
+        return nil
+    }
+
+    private static func looksLikeProTuneJSON(_ text: String) -> Bool {
+        text.contains("\"app\"") && text.contains("ProTune") && text.contains("schemaVersion")
+    }
+
+    private static func mergePreservedProperties(
+        base: [CFString: Any],
+        original: [CFString: Any]
+    ) -> [CFString: Any] {
+        var merged = base
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary,
+                    kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            if merged[key] == nil, let value = original[key] {
+                merged[key] = value
+            }
+        }
+        if merged[kCGImagePropertyOrientation] == nil, let orientation = original[kCGImagePropertyOrientation] {
+            merged[kCGImagePropertyOrientation] = orientation
+        }
+        return merged
+    }
+
+    private static func attachXMP(_ dest: CGImageDestination, json: String, software: String) {
+        let metadata = CGImageMetadataCreateMutable()
+        CGImageMetadataRegisterNamespaceForPrefix(
+            metadata,
+            "https://protune.app/ns/1.0/" as CFString,
+            "protune" as CFString,
+            nil
+        )
+        CGImageMetadataSetValueWithPath(metadata, nil, "protune:Capture" as CFString, json as CFString)
+        CGImageMetadataSetValueWithPath(metadata, nil, "xmp:CreatorTool" as CFString, software as CFString)
+        CGImageMetadataSetValueWithPath(metadata, nil, "dc:creator" as CFString, ProTuneCaptureMetadata.appName as CFString)
+        CGImageDestinationSetMetadata(dest, metadata)
+    }
+
+    private static func isHEIC(_ data: Data) -> Bool {
+        guard data.count >= 12 else { return false }
+        let brand = data.subdata(in: 4..<8)
+        guard brand == Data("ftyp".utf8) else { return false }
+        let major = String(data: data.subdata(in: 8..<12), encoding: .ascii) ?? ""
+        return ["heic", "heif", "mif1", "msf1", "heix"].contains(major)
+    }
+
+    // MARK: - PNG chunk codec
+
+    private struct PNGChunk {
+        var type: String
+        var payload: Data
+    }
+
+    private static func parsePNGChunks(_ data: Data) -> [PNGChunk]? {
+        guard data.starts(with: pngSignature) else { return nil }
+        var offset = pngSignature.count
+        var chunks: [PNGChunk] = []
+        while offset + 12 <= data.count {
+            let length = Int(readUInt32(data, offset))
+            offset += 4
+            guard length >= 0, offset + 4 + length + 4 <= data.count else { return nil }
+            let typeData = data.subdata(in: offset..<(offset + 4))
+            guard let type = String(data: typeData, encoding: .ascii) else { return nil }
+            offset += 4
+            let payload = data.subdata(in: offset..<(offset + length))
+            offset += length + 4
+            chunks.append(PNGChunk(type: type, payload: payload))
+            if type == "IEND" { break }
+        }
+        return chunks.isEmpty ? nil : chunks
+    }
+
+    private static func rewritePNG(
+        _ data: Data,
+        inserting: [(type: String, payload: Data)],
+        droppingKeywords: Set<String>
+    ) -> Data? {
+        guard let chunks = parsePNGChunks(data) else { return nil }
+        var out = pngSignature
+        var inserted = false
+        for chunk in chunks {
+            if shouldDrop(chunk, keywords: droppingKeywords) { continue }
+            appendChunk(&out, type: chunk.type, payload: chunk.payload)
+            if chunk.type == "IHDR", !inserted {
+                for extra in inserting {
+                    appendChunk(&out, type: extra.type, payload: extra.payload)
+                }
+                inserted = true
+            }
+        }
+        return inserted ? out : nil
+    }
+
+    private static func shouldDrop(_ chunk: PNGChunk, keywords: Set<String>) -> Bool {
+        if chunk.type == "tEXt", let parsed = parseTEXt(chunk.payload) {
+            return keywords.contains(parsed.keyword)
+        }
+        if chunk.type == "iTXt", let parsed = parseITXt(chunk.payload) {
+            return keywords.contains(parsed.keyword)
+        }
+        return false
+    }
+
+    private static func tEXtPayload(keyword: String, text: String) -> Data {
+        var payload = Data(keyword.utf8)
+        payload.append(0)
+        payload.append(Data(text.utf8))
+        return payload
+    }
+
+    private static func iTXtPayload(keyword: String, text: String) -> Data {
+        var payload = Data(keyword.utf8)
+        payload.append(0)
+        payload.append(0) // uncompressed
+        payload.append(0) // compression method
+        payload.append(0) // empty language tag
+        payload.append(0) // empty translated keyword
+        payload.append(Data(text.utf8))
+        return payload
+    }
+
+    private static func parseTEXt(_ payload: Data) -> (keyword: String, text: String)? {
+        guard let split = payload.firstIndex(of: 0) else { return nil }
+        let keyword = String(data: payload.subdata(in: 0..<split), encoding: .isoLatin1) ?? ""
+        let text = String(data: payload.subdata(in: (split + 1)..<payload.count), encoding: .isoLatin1) ?? ""
+        return (keyword, text)
+    }
+
+    private static func parseITXt(_ payload: Data) -> (keyword: String, text: String)? {
+        guard let keyEnd = payload.firstIndex(of: 0) else { return nil }
+        let keyword = String(data: payload.subdata(in: 0..<keyEnd), encoding: .isoLatin1) ?? ""
+        var i = keyEnd + 1
+        guard i + 2 <= payload.count else { return nil }
+        let compressed = payload[i] == 1
+        i += 2
+        guard let langEnd = payload[i...].firstIndex(of: 0) else { return nil }
+        i = langEnd + 1
+        guard i <= payload.count, let translatedEnd = payload[i...].firstIndex(of: 0) else { return nil }
+        i = translatedEnd + 1
+        guard i <= payload.count else { return nil }
+        let textData = payload.subdata(in: i..<payload.count)
+        if compressed { return nil }
+        let text = String(data: textData, encoding: .utf8) ?? ""
+        return (keyword, text)
+    }
+
+    private static func appendChunk(_ out: inout Data, type: String, payload: Data) {
+        var length = UInt32(payload.count).bigEndian
+        out.append(Data(bytes: &length, count: 4))
+        let typeData = Data(type.utf8)
+        out.append(typeData)
+        out.append(payload)
+        var crc = crc32(typeData + payload).bigEndian
+        out.append(Data(bytes: &crc, count: 4))
+    }
+
+    private static func readUInt32(_ data: Data, _ offset: Int) -> UInt32 {
+        data.subdata(in: offset..<(offset + 4)).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
+            }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+}

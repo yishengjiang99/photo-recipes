@@ -2168,7 +2168,12 @@ struct CameraView: View {
         medium.impactOccurred()
 
         do {
-            let data = try await session.capturePhoto()
+            let metadata = ProTuneCaptureMetadata.snapshot(
+                session: session,
+                optimizer: optimizer,
+                scenePrompt: sceneNote
+            )
+            let data = try await session.capturePhoto(metadata: metadata)
             // Refresh the finder last-photo thumbnail.
             if let img = UIImage(data: data) { lastCaptureImage = img }
             lastCaptureJPEG = data

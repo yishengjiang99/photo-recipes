@@ -1820,11 +1820,14 @@ final class CameraSession: NSObject, ObservableObject {
 
     /// When false, photo delegate skips Creative Look bake (probe / vision frames).
     private var bakeLookOnNextCapture = true
+    /// Metadata snapshotted at shutter time and stamped after any look/HSL bake.
+    private var pendingCaptureMetadata: ProTuneCaptureMetadata?
     /// Session-queue flag to reject overlapping capturePhoto calls.
 
-    func capturePhoto(bakeLook: Bool = true) async throws -> Data {
+    func capturePhoto(bakeLook: Bool = true, metadata: ProTuneCaptureMetadata? = nil) async throws -> Data {
         guard mediaMode == .photo else { throw CamError.videoModeStillCapture }
         bakeLookOnNextCapture = bakeLook
+        pendingCaptureMetadata = metadata ?? ProTuneCaptureMetadata.cameraOnly(session: self)
         let mirror = isFront && mirrorFrontPhotos
         let rotation = currentCaptureRotationAngle()
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
@@ -1952,8 +1955,37 @@ final class CameraSession: NSObject, ObservableObject {
     /// Current white-balance color temperature estimate (Kelvin), for Phase 3
     /// override-delta telemetry. Nil without a device.
     func currentWhiteBalanceKelvin() -> Float? {
+        currentWhiteBalanceTemperatureAndTint()?.temperature
+    }
+
+    /// Live white-balance temperature (Kelvin) and tint. Nil without a device.
+    func currentWhiteBalanceTemperatureAndTint() -> (temperature: Float, tint: Float)? {
         guard let device = input?.device else { return nil }
-        return device.temperatureAndTintValues(for: device.deviceWhiteBalanceGains).temperature
+        let values = device.temperatureAndTintValues(for: device.deviceWhiteBalanceGains)
+        return (values.temperature, values.tint)
+    }
+
+    /// Camera dial snapshot written into saved-photo metadata.
+    func captureMetadataCamera() -> ProTuneCaptureMetadata.Camera {
+        let wb = currentWhiteBalanceTemperatureAndTint()
+        let gains = currentWhiteBalanceGains()
+        return ProTuneCaptureMetadata.Camera(
+            iso: iso,
+            shutterSeconds: exposureSeconds,
+            exposureBiasEV: evBias,
+            whiteBalanceTemperature: wb?.temperature,
+            whiteBalanceTint: wb?.tint,
+            whiteBalanceRedGain: gains?.red,
+            whiteBalanceGreenGain: gains?.green,
+            whiteBalanceBlueGain: gains?.blue,
+            zoomFactor: zoomFactor,
+            lens: selectedLens.rawValue,
+            flashMode: flash.rawValue,
+            exposureLocked: exposureLocked,
+            focusLocked: focusLocked,
+            whiteBalanceLocked: whiteBalanceLocked,
+            frontCamera: isFront
+        )
     }
 
     /// Field of view of the active format, in degrees (for px/rad conversions).
@@ -2594,8 +2626,16 @@ extension CameraSession: AVCapturePhotoCaptureDelegate {
             } else {
                 out = data
             }
-            lastThumb = UIImage(data: out)
-            cont?.resume(returning: out)
+            let metadata = self.pendingCaptureMetadata ?? ProTuneCaptureMetadata.cameraOnly(session: self)
+            self.pendingCaptureMetadata = nil
+            // Stamp after bake: look/HSL re-encodes drop the original capture metadata.
+            let stamped = ProTunePhotoMetadata.embedGracefully(
+                into: out,
+                metadata: metadata,
+                preservingSource: data
+            )
+            lastThumb = UIImage(data: stamped)
+            cont?.resume(returning: stamped)
         }
     }
 }

@@ -106,7 +106,10 @@ final class FinalCapPhotoEditorModel: ObservableObject {
         defer { isWorking = false }
         do {
             let format = FinalCapPhotoRenderer.outputFormat(in: ops)
-            let data = try FinalCapPhotoRenderer.exportData(source: source, ops: ops, format: format)
+            var data = try FinalCapPhotoRenderer.exportData(source: source, ops: ops, format: format)
+            if let metadata = ProTunePhotoMetadata.read(from: sourceData) {
+                data = ProTunePhotoMetadata.embedGracefully(into: data, metadata: metadata)
+            }
             try await PhotoLibrarySaver.savePhoto(data)
             didSave = true
             statusText = "Saved to Photos"
