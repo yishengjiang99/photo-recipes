@@ -227,14 +227,18 @@ enum ProTunePhotoMetadata {
         original: [CFString: Any]
     ) -> [CFString: Any] {
         var merged = base
-        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary,
-                    kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
             if merged[key] == nil, let value = original[key] {
                 merged[key] = value
             }
         }
-        if merged[kCGImagePropertyOrientation] == nil, let orientation = original[kCGImagePropertyOrientation] {
-            merged[kCGImagePropertyOrientation] = orientation
+        // Copy camera TIFF tags, but never the original orientation. A selfie
+        // look bake writes upright pixels; restoring the sensor orientation
+        // would rotate that still a second time.
+        if merged[kCGImagePropertyTIFFDictionary] == nil,
+           var tiff = original[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff.removeValue(forKey: kCGImagePropertyTIFFOrientation)
+            merged[kCGImagePropertyTIFFDictionary] = tiff
         }
         return merged
     }

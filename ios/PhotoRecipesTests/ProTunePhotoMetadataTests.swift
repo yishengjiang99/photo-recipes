@@ -80,6 +80,27 @@ final class ProTunePhotoMetadataTests: XCTestCase {
         XCTAssertEqual(ProTuneCaptureMetadata.softwareLabel(version: "2.0", build: "50"), "ProTune 2.0 (50)")
     }
 
+    func testPreservingSource_doesNotCopyOrientationOntoUprightBake() throws {
+        let rotated = try XCTUnwrap(jpegData(orientation: 6))
+        let upright = try XCTUnwrap(solidImage().jpegData(compressionQuality: 0.92))
+        let stamped = try XCTUnwrap(
+            ProTunePhotoMetadata.embed(
+                into: upright,
+                metadata: sampleMetadata(),
+                preservingSource: rotated
+            )
+        )
+
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(stamped as CFData, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let orientation = props[kCGImagePropertyOrientation] as? UInt32
+        XCTAssertNotEqual(orientation, 6, "Upright baked pixels must not inherit the capture orientation")
+        if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            XCTAssertNotEqual(tiff[kCGImagePropertyTIFFOrientation] as? UInt32, 6)
+        }
+        XCTAssertNotNil(ProTunePhotoMetadata.read(from: stamped))
+    }
+
     // MARK: - Fixtures
 
     private func sampleMetadata() -> ProTuneCaptureMetadata {
@@ -146,6 +167,21 @@ final class ProTunePhotoMetadataTests: XCTestCase {
             UIColor.red.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         }
+    }
+
+    private func jpegData(orientation: UInt32) -> Data? {
+        guard let cg = solidImage().cgImage else { return nil }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        let props: [CFString: Any] = [
+            kCGImagePropertyOrientation: orientation,
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFOrientation: orientation],
+        ]
+        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
     }
 
     private func heicData() -> Data? {

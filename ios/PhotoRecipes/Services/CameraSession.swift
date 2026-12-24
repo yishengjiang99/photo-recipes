@@ -2592,6 +2592,10 @@ extension CameraSession: AVCapturePhotoCaptureDelegate {
         Task { @MainActor in
             let cont = photoCont
             photoCont = nil
+            // Snapshot capture metadata before any await. A later shutter can
+            // overwrite `pendingCaptureMetadata` while this bake is in flight.
+            let metadata = self.pendingCaptureMetadata ?? ProTuneCaptureMetadata.cameraOnly(session: self)
+            self.pendingCaptureMetadata = nil
             if let error { cont?.resume(throwing: error); return }
             guard let data = photo.fileDataRepresentation() else {
                 cont?.resume(throwing: CamError.captureFailed); return
@@ -2626,8 +2630,6 @@ extension CameraSession: AVCapturePhotoCaptureDelegate {
             } else {
                 out = data
             }
-            let metadata = self.pendingCaptureMetadata ?? ProTuneCaptureMetadata.cameraOnly(session: self)
-            self.pendingCaptureMetadata = nil
             // Stamp after bake: look/HSL re-encodes drop the original capture metadata.
             let stamped = ProTunePhotoMetadata.embedGracefully(
                 into: out,
