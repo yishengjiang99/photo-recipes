@@ -3,6 +3,14 @@ import XCTest
 @testable import PhotoRecipes
 
 final class FinalCapPhotoEditorTests: XCTestCase {
+    func testPhotoEditorOpensOnlyForAStill() {
+        let jpeg = Data([0xFF, 0xD8, 0xFF])
+        XCTAssertTrue(PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: false, jpeg: jpeg))
+        XCTAssertFalse(PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: true, jpeg: jpeg))
+        XCTAssertFalse(PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: false, jpeg: nil))
+        XCTAssertFalse(PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: true, jpeg: nil))
+    }
+
     func testCompatibilityUserAgentPinsPhotoAllowlistBuild() {
         XCTAssertEqual(FinalCapEditorConfig.userAgent, "FinalCap-iOS/42")
         XCTAssertEqual(FinalCapEditorConfig.defaultBaseURL.absoluteString, "https://grepawk.com")
