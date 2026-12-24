@@ -95,6 +95,12 @@ struct CameraView: View {
     /// UIKit editing notifications. The vertical scene field is a UITextView, and
     /// this stays true even if FocusState or keyboard-frame updates lag.
     @State private var sceneFieldEditing = false
+    /// Finder copy of Photo/Video. Updated on the tap itself so the shutter and
+    /// mode switch redraw even if the session publish lands a beat later.
+    @State private var finderMediaMode: MediaMode = .photo
+    /// Latched while the scene keyboard is up. A zero-overlap frame change must
+    /// not clear this while the keys are still on screen.
+    @State private var sceneKeyboardLatched = false
 
     /// Recommend state — the finder button is removed; /api/recommend stays wired
     /// for Ask (··· → Coach) and voice flows, which drive runRecommend() directly.
@@ -152,6 +158,7 @@ struct CameraView: View {
         }
         .onAppear {
             isCameraOnScreen = true
+            finderMediaMode = session.mediaMode
             Analytics.shared.track("camera_open", props: ["source": "camera_tab"])
             describeTask?.cancel()
             describeTask = Task { await refreshSceneFromViewfinder() }
@@ -216,8 +223,16 @@ struct CameraView: View {
             handleScenePhase(CameraLifecyclePolicy.Phase(newPhase))
         }
         .onChange(of: sceneFieldFocused) { _, focused in
-            if focused { sceneFieldEditing = true }
-            else if !keyboardVisible { sceneFieldEditing = false }
+            if focused {
+                sceneFieldEditing = true
+                sceneKeyboardLatched = true
+            } else if !keyboardVisible {
+                sceneFieldEditing = false
+                sceneKeyboardLatched = false
+            }
+        }
+        .onChange(of: session.mediaMode) { _, mode in
+            finderMediaMode = mode
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             // Keep video-output frames upright for Vision when the interface rotates.
@@ -389,15 +404,23 @@ struct CameraView: View {
             KeyboardChromeObserver(
                 onKeyboard: { height, visible in
                     withAnimation(.easeOut(duration: 0.22)) {
-                        keyboardHeight = height
-                        keyboardVisible = visible
-                    }
-                    if !visible && !sceneFieldFocused {
-                        sceneFieldEditing = false
+                        if visible {
+                            keyboardHeight = max(height, keyboardHeight)
+                            keyboardVisible = true
+                            sceneKeyboardLatched = true
+                        } else {
+                            keyboardHeight = 0
+                            keyboardVisible = false
+                            sceneKeyboardLatched = false
+                            sceneFieldEditing = false
+                        }
                     }
                 },
                 onEditing: { editing in
-                    sceneFieldEditing = editing
+                    if editing {
+                        sceneFieldEditing = true
+                        sceneKeyboardLatched = true
+                    }
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -918,10 +941,10 @@ struct CameraView: View {
         VStack(spacing: 6) {
             HStack(spacing: 4) {
                 floatingIcon(
-                    VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode)
+                    VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode)
                         ? (session.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                         : session.flash.icon,
-                    accessibility: VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode)
+                    accessibility: VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode)
                         ? (session.torchOn ? "Torch On" : "Torch Off")
                         : "Flash \(session.flash.modeCaption)"
                 ) {
@@ -1344,7 +1367,7 @@ struct CameraView: View {
                 Button {
                     Analytics.shared.track("shutter_tap", props: [
                         "source": "camera",
-                        "media": session.mediaMode.rawValue,
+                        "media": finderMediaMode.rawValue,
                     ])
                     Task { await handleShutter() }
                 } label: {
@@ -1352,7 +1375,7 @@ struct CameraView: View {
                         Circle()
                             .stroke(AppTheme.shutterRing, lineWidth: compact ? 3 : 4)
                             .frame(width: outer, height: outer)
-                        if session.mediaMode == .video {
+                        if finderMediaMode == .video {
                             if session.isRecording {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(AppTheme.danger)
@@ -1372,7 +1395,7 @@ struct CameraView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isCapturing || session.isFinishingRecording)
-                .accessibilityLabel(session.mediaMode == .video
+                .accessibilityLabel(finderMediaMode == .video
                     ? (session.isRecording ? "Stop recording" : "Start recording")
                     : "Shutter")
                 // Hold to compare: long-press shows the original. Replaces the
@@ -1407,7 +1430,7 @@ struct CameraView: View {
 
             // Funnel proposal, first-session journey step 1: the Auto Optimize
             // action in the thumb zone carries one line of benefit copy.
-            Text(session.mediaMode == .video
+            Text(finderMediaMode == .video
                  ? "Recipe settings apply while you record"
                  : "One tap for better light and color")
                 .font(AppTheme.caption())
@@ -2473,7 +2496,7 @@ struct CameraView: View {
     /// Scene field focused or the software keyboard still covering the finder.
     /// Any of these signals hides the right-hand look rail.
     private var sceneKeyboardActive: Bool {
-        FinderChromeLayout.sceneKeyboardActive(
+        sceneKeyboardLatched || FinderChromeLayout.sceneKeyboardActive(
             fieldFocused: sceneFieldFocused || sceneFieldEditing,
             keyboardVisible: keyboardVisible,
             keyboardHeight: keyboardHeight
@@ -2494,12 +2517,17 @@ struct CameraView: View {
     private func dismissSceneKeyboard() {
         sceneFieldFocused = false
         sceneFieldEditing = false
+        sceneKeyboardLatched = false
+        keyboardVisible = false
+        keyboardHeight = 0
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func switchMediaMode(_ mode: MediaMode) {
+        finderMediaMode = mode
         Task {
             await session.setMediaMode(mode)
+            finderMediaMode = session.mediaMode
             // A failed session reconfigure reverts the mode. Surface
             // that error so a Video tap does not look like a miss.
             if session.mediaMode != mode {
@@ -2680,13 +2708,13 @@ struct CameraView: View {
                 } label: {
                     Text(mode.label.uppercased())
                         .font(AppTheme.overline())
-                        .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                        .foregroundStyle(finderMediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
                         .contentShape(Rectangle())
                         .background(
                             Capsule()
-                                .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                                .fill(finderMediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -2694,7 +2722,7 @@ struct CameraView: View {
                 .opacity(canSwitch ? 1 : 0.55)
                 .accessibilityLabel(mode.label)
                 .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
-                .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
+                .accessibilityAddTraits(finderMediaMode == mode ? .isSelected : [])
             }
         }
         .padding(3)
@@ -2710,7 +2738,7 @@ struct CameraView: View {
     }
 
     private func handleShutter() async {
-        switch VideoCapturePolicy.shutterAction(mode: session.mediaMode, isRecording: session.isRecording) {
+        switch VideoCapturePolicy.shutterAction(mode: finderMediaMode, isRecording: session.isRecording) {
         case .takePhoto:
             await takePhoto()
         case .startRecording:
@@ -2783,7 +2811,7 @@ struct CameraView: View {
     }
 
     private func cycleFlash() {
-        if VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode) {
+        if VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode) {
             session.setTorch(!session.torchOn)
             presentChromeToast(session.torchOn ? "Torch On" : "Torch Off")
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3421,7 +3449,10 @@ private final class KeyboardChromeObserverView: UIView {
     private func publishKeyboard(_ note: Notification, forceVisible: Bool?) {
         let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
         let overlap = Self.overlapHeight(of: frame, in: window)
-        let visible = forceVisible ?? (overlap > 1)
+        // A frame change with no overlap is not a hide. Simulator keyboard
+        // frames can miss the window while the keys are still on screen.
+        if forceVisible == nil, overlap <= 1 { return }
+        let visible = forceVisible ?? true
         DispatchQueue.main.async { self.onKeyboard?(overlap, visible) }
     }
 
