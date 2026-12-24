@@ -466,7 +466,6 @@ struct CameraView: View {
                 )
             }
         }
-        .accessibilityIdentifier("camera.chrome.\(finderMediaMode.rawValue).\(sceneKeyboardLatched ? "kb" : "idle").\(Int(keyboardHeight))")
     }
 
     // MARK: - Full-bleed viewfinder
