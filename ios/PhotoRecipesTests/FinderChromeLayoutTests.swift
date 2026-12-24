@@ -125,6 +125,27 @@ final class FinderChromeLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(handleBandBottom, shutterRowTop)
     }
 
+    func testDrawerHandle_liftsWithTheKeyboardSoItClearsTheThumbnail() {
+        let bottomChrome: CGFloat = 240
+        let keyboardPad: CGFloat = 302
+        let liftedChromeTop = phoneHeight - bottomChrome - keyboardPad
+        let handleBandBottom = phoneHeight - FinderChromeLayout.sideChromeBottomClearance(
+            bottomChrome: bottomChrome,
+            keyboardPad: keyboardPad
+        )
+        XCTAssertLessThanOrEqual(
+            handleBandBottom,
+            liftedChromeTop,
+            "the drawer handle must stay above the keyboard-lifted thumbnail"
+        )
+        let unliftedBandBottom = phoneHeight - FinderChromeLayout.sideChromeBottomClearance(bottomChrome: bottomChrome)
+        XCTAssertGreaterThan(
+            unliftedBandBottom,
+            liftedChromeTop,
+            "ignoring the keyboard pad leaves the handle inside the lifted chrome"
+        )
+    }
+
     func testHSLAndLookChip_stackOnPhoneWidths() {
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: true))
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 375, hasHSL: true, hasLook: true))

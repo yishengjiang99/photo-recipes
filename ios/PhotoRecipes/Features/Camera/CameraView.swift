@@ -667,7 +667,11 @@ struct CameraView: View {
                 fixedTopChrome: topChromeH,
                 measuredTopChrome: measuredTopChromeH
             ),
-            bottomInset: bottomScrim,
+            bottomInset: bottomScrim + keyboardLift(
+                safeBottom: safeBottom,
+                keyboardHeight: keyboardHeight,
+                keyboardLatched: keyboardLatched
+            ),
             keyboardLatched: keyboardLatched
         )
         .zIndex(11)

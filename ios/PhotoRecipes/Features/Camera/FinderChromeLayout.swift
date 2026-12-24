@@ -90,9 +90,11 @@ enum FinderChromeLayout {
     }
 
     /// Side chrome stops this far above the screen bottom so the drawer handle
-    /// cannot cover the shutter-row Photo/Video control.
-    static func sideChromeBottomClearance(bottomChrome: CGFloat) -> CGFloat {
-        bottomChrome + sideChromeBottomGap
+    /// cannot cover the shutter-row Photo/Video control. `keyboardPad` is the
+    /// lift applied to the bottom chrome; without it the handle stays at the
+    /// unlifted center and covers the last-photo thumbnail.
+    static func sideChromeBottomClearance(bottomChrome: CGFloat, keyboardPad: CGFloat = 0) -> CGFloat {
+        bottomChrome + max(0, keyboardPad) + sideChromeBottomGap
     }
 
     /// Bottom pad that keeps finder controls above the keyboard.
