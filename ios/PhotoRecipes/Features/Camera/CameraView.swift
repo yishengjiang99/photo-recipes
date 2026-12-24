@@ -399,7 +399,7 @@ struct CameraView: View {
     }
 
     private var cameraRoot: some View {
-        ZStack {
+        return ZStack {
             AppTheme.bg.ignoresSafeArea()
             KeyboardChromeObserver(
                 onKeyboard: { height, visible in
@@ -460,6 +460,7 @@ struct CameraView: View {
                 )
             }
         }
+        .accessibilityIdentifier("camera.chrome.\(finderMediaMode.rawValue).\(sceneKeyboardLatched ? "kb" : "idle").\(Int(keyboardHeight))")
     }
 
     // MARK: - Full-bleed viewfinder
@@ -673,6 +674,21 @@ struct CameraView: View {
 
     private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat) -> some View {
         ZStack {
+        if let captureError {
+            VStack {
+                Spacer(minLength: 0)
+                Text(captureError)
+                    .font(AppTheme.caption())
+                    .foregroundStyle(AppTheme.danger)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(AppTheme.agentStatusBg))
+                    .padding(.bottom, bottomScrim + 8)
+            }
+            .allowsHitTesting(false)
+            .zIndex(16)
+        }
+
         // Mid-finder AO apply burst — impossible to miss dial writes.
         // Drawn after the chrome layer so the look rail cannot cover it.
         if showApplyBurst, !optimizer.coreDiffs.isEmpty {
@@ -1229,11 +1245,6 @@ struct CameraView: View {
             mediaModePicker
                 .padding(.horizontal, hPad)
 
-            if let captureError {
-                Text(captureError)
-                    .font(AppTheme.caption())
-                    .foregroundStyle(AppTheme.danger)
-            }
         }
         // Keep shutter / CTAs clear of the home indicator (prior 10pt gap + inset).
         .padding(.bottom, 10 + bottomSafeInset)
