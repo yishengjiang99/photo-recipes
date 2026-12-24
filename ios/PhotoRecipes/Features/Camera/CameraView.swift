@@ -469,10 +469,6 @@ struct CameraView: View {
         GeometryReader { geo in
             finderLayers(geo: geo)
         }
-        // GeometryReader can keep stale finder chrome after mode or keyboard
-        // state changes. Tie its identity to those values so the shutter,
-        // look rail, and keyboard lift redraw.
-        .id("\(finderMediaMode.rawValue)-\(sceneKeyboardLatched)-\(Int(keyboardHeight))")
         .ignoresSafeArea()
     }
 
@@ -496,8 +492,8 @@ struct CameraView: View {
             )
             return ZStack {
                 finderPreviewLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
-                finderChromeLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
-                finderTransientLayer(geo: geo, bottomScrim: bottomScrim, safeBottom: safeBottom)
+                finderChromeLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
+                finderTransientLayer(geo: geo, bottomScrim: bottomScrim, safeBottom: safeBottom, keyboardHeight: keyboardHeight)
             }
             .onChange(of: optimizer.applyFeedbackToken) { _, token in
                 guard token > 0 else { return }
@@ -610,10 +606,10 @@ struct CameraView: View {
         }
     }
 
-    private func finderChromeLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool) -> some View {
+    private func finderChromeLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool, mediaMode: MediaMode, keyboardLatched: Bool, keyboardHeight: CGFloat) -> some View {
         ZStack {
         VStack(spacing: 0) {
-            topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop)
+            topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop, mediaMode: mediaMode)
                 .background(
                     GeometryReader { g in
                         Color.clear.preference(key: TopChromeHeightKey.self, value: g.size.height)
@@ -643,7 +639,8 @@ struct CameraView: View {
                 fixedTopChrome: topChromeH,
                 measuredTopChrome: measuredTopChromeH
             ),
-            bottomInset: bottomScrim
+            bottomInset: bottomScrim,
+            keyboardLatched: keyboardLatched
         )
         .zIndex(11)
 
@@ -656,7 +653,8 @@ struct CameraView: View {
             bottomOverlay(
                 compact: compact,
                 width: geo.size.width,
-                bottomSafeInset: safeBottom
+                bottomSafeInset: safeBottom,
+                mediaMode: mediaMode
             )
             .background(
                 GeometryReader { g in
@@ -665,7 +663,7 @@ struct CameraView: View {
             )
             // Pad chrome above the software keyboard (finder ignoresSafeArea, so
             // SwiftUI's default avoidance does not lift Scene / AO / shutter).
-            Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
+            Color.clear.frame(height: keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: keyboardLatched))
         }
         .zIndex(12)
         .animation(.easeOut(duration: 0.22), value: keyboardHeight)
@@ -676,7 +674,7 @@ struct CameraView: View {
         }
     }
 
-    private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat) -> some View {
+    private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat, keyboardHeight: CGFloat) -> some View {
         ZStack {
         if let captureError {
             VStack {
@@ -687,7 +685,7 @@ struct CameraView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule().fill(AppTheme.agentStatusBg))
-                    .padding(.bottom, bottomScrim + 8 + keyboardLift(safeBottom: safeBottom))
+                    .padding(.bottom, bottomScrim + 8 + keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched))
             }
             .allowsHitTesting(false)
             .zIndex(16)
@@ -734,7 +732,7 @@ struct CameraView: View {
                             .fill(AppTheme.agentStatusBg)
                             .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
                     )
-                    .padding(.bottom, bottomScrim + 4 + (keyboardLift(safeBottom: safeBottom)))
+                    .padding(.bottom, bottomScrim + 4 + (keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched)))
             }
             .allowsHitTesting(false)
             .zIndex(92)
@@ -755,7 +753,7 @@ struct CameraView: View {
                             .fill(AppTheme.agentStatusBg)
                             .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
                     )
-                    .padding(.bottom, bottomScrim + 48 + (keyboardLift(safeBottom: safeBottom)))
+                    .padding(.bottom, bottomScrim + 48 + (keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched)))
             }
             .allowsHitTesting(false)
             .zIndex(92)
@@ -782,7 +780,7 @@ struct CameraView: View {
                     }
                 )
                 .padding(.horizontal, 16)
-                .padding(.bottom, bottomScrim + 12 + (keyboardLift(safeBottom: safeBottom)))
+                .padding(.bottom, bottomScrim + 12 + (keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched)))
             }
             .zIndex(90)
             .transition(.opacity)
@@ -912,7 +910,7 @@ struct CameraView: View {
         // Keep focus taps out of the measured top/bottom chrome so Photo/Video,
         // flash / flip / ···, and the scene field stay tappable.
         let y = location.y
-        let kbPad = keyboardLift(safeBottom: safeBottom)
+        let kbPad = keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched)
         guard FinderChromeLayout.allowsFocusTap(
             y: y,
             viewHeight: size.height,
@@ -957,14 +955,14 @@ struct CameraView: View {
         )
     }
 
-    private func topOverlay(compact: Bool, width: CGFloat, topSafeInset: CGFloat) -> some View {
+    private func topOverlay(compact: Bool, width: CGFloat, topSafeInset: CGFloat, mediaMode: MediaMode) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 4) {
                 floatingIcon(
-                    VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode)
+                    VideoCapturePolicy.usesTorchInsteadOfFlash(mediaMode)
                         ? (session.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                         : session.flash.icon,
-                    accessibility: VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode)
+                    accessibility: VideoCapturePolicy.usesTorchInsteadOfFlash(mediaMode)
                         ? (session.torchOn ? "Torch On" : "Torch Off")
                         : "Flash \(session.flash.modeCaption)"
                 ) {
@@ -1196,7 +1194,7 @@ struct CameraView: View {
         }
     }
 
-    private func bottomOverlay(compact: Bool, width: CGFloat, bottomSafeInset: CGFloat) -> some View {
+    private func bottomOverlay(compact: Bool, width: CGFloat, bottomSafeInset: CGFloat, mediaMode: MediaMode) -> some View {
         let hPad: CGFloat = width <= 320 ? 8 : (compact ? 12 : 16)
 
         return VStack(spacing: compact ? 6 : 8) {
@@ -1242,11 +1240,11 @@ struct CameraView: View {
                     .transition(.opacity)
             }
 
-            shutterRow(compact: compact, hPad: hPad)
+            shutterRow(compact: compact, hPad: hPad, mediaMode: mediaMode)
 
             // Photo/Video sits on the bottom row, inside the chrome, with 44 pt
             // targets so a tap cannot fall through to tap-to-focus.
-            mediaModePicker
+            mediaModePicker(mediaMode: mediaMode)
                 .padding(.horizontal, hPad)
 
         }
@@ -1348,7 +1346,7 @@ struct CameraView: View {
         }
     }
 
-    private func shutterRow(compact: Bool, hPad: CGFloat) -> some View {
+    private func shutterRow(compact: Bool, hPad: CGFloat, mediaMode: MediaMode) -> some View {
         let outer: CGFloat = compact ? 68 : 76
         let inner: CGFloat = compact ? 56 : 62
         // Fixed side slots keep the shutter optically centered: last-photo
@@ -1382,7 +1380,7 @@ struct CameraView: View {
                 Button {
                     Analytics.shared.track("shutter_tap", props: [
                         "source": "camera",
-                        "media": finderMediaMode.rawValue,
+                        "media": mediaMode.rawValue,
                     ])
                     Task { await handleShutter() }
                 } label: {
@@ -1390,7 +1388,7 @@ struct CameraView: View {
                         Circle()
                             .stroke(AppTheme.shutterRing, lineWidth: compact ? 3 : 4)
                             .frame(width: outer, height: outer)
-                        if finderMediaMode == .video {
+                        if mediaMode == .video {
                             if session.isRecording {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(AppTheme.danger)
@@ -1410,7 +1408,7 @@ struct CameraView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isCapturing || session.isFinishingRecording)
-                .accessibilityLabel(finderMediaMode == .video
+                .accessibilityLabel(mediaMode == .video
                     ? (session.isRecording ? "Stop recording" : "Start recording")
                     : "Shutter")
                 // Hold to compare: long-press shows the original. Replaces the
@@ -1445,7 +1443,7 @@ struct CameraView: View {
 
             // Funnel proposal, first-session journey step 1: the Auto Optimize
             // action in the thumb zone carries one line of benefit copy.
-            Text(finderMediaMode == .video
+            Text(mediaMode == .video
                  ? "Recipe settings apply while you record"
                  : "One tap for better light and color")
                 .font(AppTheme.caption())
@@ -1557,11 +1555,11 @@ struct CameraView: View {
     /// Top inset starts below the measured top chrome so the drawer never covers
     /// the look chip; the rail steps aside while the drawer is open so the handle
     /// never sits under it (see `SideChromeLayout`).
-    private func sideChrome(compact: Bool, screenWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> some View {
+    private func sideChrome(compact: Bool, screenWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat, keyboardLatched: Bool) -> some View {
         let drawerW = SideChromeLayout.drawerWidth(compact: compact, screenWidth: screenWidth)
         let showsRail = SideChromeLayout.showsRail(
             drawerOpen: showControlsDrawer,
-            keyboardActive: sceneKeyboardActive
+            keyboardActive: keyboardLatched || sceneKeyboardActive
         )
         return ZStack(alignment: .leading) {
             // Drawer panel + attached handle — one sliding unit. Closed, only
@@ -2522,10 +2520,14 @@ struct CameraView: View {
     /// the keyboard frame has not arrived yet, keep a thumb-height pad so the
     /// shutter and Photo/Video row are not left under the keys.
     private func keyboardLift(safeBottom: CGFloat) -> CGFloat {
+        keyboardLift(safeBottom: safeBottom, keyboardHeight: keyboardHeight, keyboardLatched: sceneKeyboardLatched)
+    }
+
+    private func keyboardLift(safeBottom: CGFloat, keyboardHeight: CGFloat, keyboardLatched: Bool) -> CGFloat {
         FinderChromeLayout.keyboardLift(
             keyboardHeight: keyboardHeight,
             safeBottom: safeBottom,
-            keyboardActive: sceneKeyboardActive
+            keyboardActive: keyboardLatched || sceneKeyboardActive
         )
     }
 
@@ -2710,7 +2712,7 @@ struct CameraView: View {
         .accessibilityLabel(accessibility ?? system)
     }
 
-    private var mediaModePicker: some View {
+    private func mediaModePicker(mediaMode: MediaMode) -> some View {
         let canSwitch = VideoCapturePolicy.canSwitchMediaMode(
             isRecording: session.isRecording,
             isFinishing: session.isFinishingRecording
@@ -2723,13 +2725,13 @@ struct CameraView: View {
                 } label: {
                     Text(mode.label.uppercased())
                         .font(AppTheme.overline())
-                        .foregroundStyle(finderMediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                        .foregroundStyle(mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
                         .contentShape(Rectangle())
                         .background(
                             Capsule()
-                                .fill(finderMediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                                .fill(mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -2737,7 +2739,7 @@ struct CameraView: View {
                 .opacity(canSwitch ? 1 : 0.55)
                 .accessibilityLabel(mode.label)
                 .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
-                .accessibilityAddTraits(finderMediaMode == mode ? .isSelected : [])
+                .accessibilityAddTraits(mediaMode == mode ? .isSelected : [])
             }
         }
         .padding(3)
