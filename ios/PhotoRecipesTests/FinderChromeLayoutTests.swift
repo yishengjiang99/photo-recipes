@@ -96,6 +96,12 @@ final class FinderChromeLayoutTests: XCTestCase {
         XCTAssertFalse(FinderChromeLayout.sceneKeyboardActive(fieldFocused: false, keyboardVisible: false, keyboardHeight: 0))
     }
 
+    func testKeyboardLift_usesFrameThenFallback() {
+        XCTAssertEqual(FinderChromeLayout.keyboardLift(keyboardHeight: 336, safeBottom: 34, keyboardActive: true), 302)
+        XCTAssertEqual(FinderChromeLayout.keyboardLift(keyboardHeight: 0, safeBottom: 34, keyboardActive: true), 336)
+        XCTAssertEqual(FinderChromeLayout.keyboardLift(keyboardHeight: 0, safeBottom: 34, keyboardActive: false), 0)
+    }
+
     func testHSLAndLookChip_stackOnPhoneWidths() {
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: true))
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 375, hasHSL: true, hasLook: true))

@@ -56,4 +56,16 @@ enum FinderChromeLayout {
     ) -> Bool {
         fieldFocused || keyboardVisible || keyboardHeight > 0
     }
+
+    /// Bottom pad that keeps finder controls above the keyboard.
+    static func keyboardLift(
+        keyboardHeight: CGFloat,
+        safeBottom: CGFloat,
+        keyboardActive: Bool,
+        fallback: CGFloat = 336
+    ) -> CGFloat {
+        if keyboardHeight > 0 { return max(0, keyboardHeight - safeBottom) }
+        if keyboardActive { return fallback }
+        return 0
+    }
 }

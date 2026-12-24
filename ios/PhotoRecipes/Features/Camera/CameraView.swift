@@ -92,6 +92,9 @@ struct CameraView: View {
     /// True from keyboard show until hide. Combined with field focus so the look
     /// rail stays hidden even if one of the two signals lags.
     @State private var keyboardVisible = false
+    /// UIKit editing notifications. The vertical scene field is a UITextView, and
+    /// this stays true even if FocusState or keyboard-frame updates lag.
+    @State private var sceneFieldEditing = false
 
     /// Recommend state — the finder button is removed; /api/recommend stays wired
     /// for Ask (··· → Coach) and voice flows, which drive runRecommend() directly.
@@ -271,6 +274,22 @@ struct CameraView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
             keyboardHeight = 0
             keyboardVisible = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
+            sceneFieldEditing = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in
+            sceneFieldEditing = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
+            sceneFieldEditing = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in
+            sceneFieldEditing = false
+        }
+        .onChange(of: sceneFieldFocused) { _, focused in
+            if focused { sceneFieldEditing = true }
+            else if !keyboardVisible { sceneFieldEditing = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             // Keep video-output frames upright for Vision when the interface rotates.
@@ -570,7 +589,7 @@ struct CameraView: View {
                     )
                     // Pad chrome above the software keyboard (finder ignoresSafeArea, so
                     // SwiftUI's default avoidance does not lift Scene / AO / shutter).
-                    Color.clear.frame(height: keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0)
+                    Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
                 }
                 .zIndex(10)
                 .animation(.easeOut(duration: 0.22), value: keyboardHeight)
@@ -594,6 +613,16 @@ struct CameraView: View {
                     bottomInset: bottomScrim
                 )
                 .zIndex(11)
+
+                // Photo/Video sits above the look rail so a rail button cannot
+                // steal the Video tap.
+                VStack {
+                    Spacer(minLength: 0)
+                    mediaModePicker
+                        .padding(.bottom, 10 + safeBottom + keyboardLift(safeBottom: safeBottom))
+                }
+                .zIndex(13)
+                .allowsHitTesting(!sceneKeyboardActive)
 
                 // Capture feedback ABOVE chrome + preview (B20 sat at zIndex 8–9 under chrome 10;
                 // ~80ms flash was also easy to miss; heavy haptic was gated on Photos save).
@@ -831,7 +860,7 @@ struct CameraView: View {
         // Keep focus taps out of the measured top/bottom chrome so Photo/Video,
         // flash / flip / ···, and the scene field stay tappable.
         let y = location.y
-        let kbPad = keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0
+        let kbPad = keyboardLift(safeBottom: safeBottom)
         guard FinderChromeLayout.allowsFocusTap(
             y: y,
             viewHeight: size.height,
@@ -1165,8 +1194,12 @@ struct CameraView: View {
 
             // Photo/Video sits on the bottom row, inside the chrome, with 44 pt
             // targets so a tap cannot fall through to tap-to-focus.
+            // Layout placeholder: the tappable Photo/Video control is overlaid
+            // above the look rail so those taps cannot be stolen.
             mediaModePicker
                 .padding(.horizontal, hPad)
+                .hidden()
+                .allowsHitTesting(false)
 
             if let captureError {
                 Text(captureError)
@@ -1180,7 +1213,6 @@ struct CameraView: View {
         .frame(maxWidth: .infinity)
         // Absorb near-misses on chrome so they never reach the finder tap.
         .contentShape(Rectangle())
-        .simultaneousGesture(finderPinchZoom)
         .background(
             LinearGradient(
                 colors: [.clear, AppTheme.cameraScrimStrong],
@@ -2434,14 +2466,26 @@ struct CameraView: View {
     /// Any of these signals hides the right-hand look rail.
     private var sceneKeyboardActive: Bool {
         FinderChromeLayout.sceneKeyboardActive(
-            fieldFocused: sceneFieldFocused,
+            fieldFocused: sceneFieldFocused || sceneFieldEditing,
             keyboardVisible: keyboardVisible,
             keyboardHeight: keyboardHeight
         )
     }
 
+    /// Lift the bottom chrome above the keyboard. If the field is editing but
+    /// the keyboard frame has not arrived yet, keep a thumb-height pad so the
+    /// shutter and Photo/Video row are not left under the keys.
+    private func keyboardLift(safeBottom: CGFloat) -> CGFloat {
+        FinderChromeLayout.keyboardLift(
+            keyboardHeight: keyboardHeight,
+            safeBottom: safeBottom,
+            keyboardActive: sceneKeyboardActive
+        )
+    }
+
     private func dismissSceneKeyboard() {
         sceneFieldFocused = false
+        sceneFieldEditing = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
@@ -2614,8 +2658,10 @@ struct CameraView: View {
                         await session.setMediaMode(mode)
                         // A failed session reconfigure reverts the mode. Surface
                         // that error so a Video tap does not look like a miss.
-                        if session.mediaMode != mode, let message = session.errorMessage {
-                            captureError = message
+                        if session.mediaMode != mode {
+                            captureError = session.errorMessage ?? "Could not switch to \(mode.label)."
+                        } else {
+                            captureError = nil
                         }
                     }
                 } label: {
