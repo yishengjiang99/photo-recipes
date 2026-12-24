@@ -278,7 +278,9 @@ final class AutoOptimizeController: ObservableObject {
         return phase.statusCopy
     }
 
-    var coreDiffs: [DiffLine] { diffs.filter { $0.tier == .core } }
+    var coreDiffs: [DiffLine] {
+        CameraFinderReadout.meaningfulDiffs(diffs.filter { $0.tier == .core })
+    }
 
     private let api: APIClient
     /// Fallback when subscription-status has not loaded (matches server FREE_DAILY_LIMIT default from #71).
@@ -2250,13 +2252,9 @@ final class AutoOptimizeController: ObservableObject {
         return lines
     }
 
-    /// Always-on HSL rows so Auto Optimize's chosen grade is visible in Teach / diffs.
+    /// HSL rows for Teach and the finder burst. Unchanged channels stay off the list.
     private func colorGradeDiffs(_ grade: ColorGrade) -> [DiffLine] {
-        [
-            .init(label: "Hue", before: ColorGrade.identity.hueLabel, after: grade.hueLabel, clamped: false, tier: .core),
-            .init(label: "Saturation", before: ColorGrade.identity.saturationLabel, after: grade.saturationLabel, clamped: false, tier: .core),
-            .init(label: "Luminosity", before: ColorGrade.identity.luminosityLabel, after: grade.luminosityLabel, clamped: false, tier: .core),
-        ]
+        CameraFinderReadout.colorGradeDiffs(grade)
     }
 
     static func colorGradeTelemetryProps(_ grade: ColorGrade) -> [String: String] {

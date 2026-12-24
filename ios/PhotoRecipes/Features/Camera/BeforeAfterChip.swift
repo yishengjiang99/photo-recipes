@@ -11,8 +11,12 @@ struct BeforeAfterChip: View {
 
     @State private var expanded = false
 
+    private var visibleDiffs: [AutoOptimizeController.DiffLine] {
+        CameraFinderReadout.meaningfulDiffs(diffs)
+    }
+
     var body: some View {
-        if !diffs.isEmpty {
+        if !visibleDiffs.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
@@ -29,7 +33,7 @@ struct BeforeAfterChip: View {
                         if expanded {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
-                                    ForEach(diffs.prefix(5)) { d in
+                                    ForEach(visibleDiffs.prefix(5)) { d in
                                         HStack(spacing: 4) {
                                             Text(d.label)
                                                 .font(AppTheme.overline())
@@ -49,7 +53,7 @@ struct BeforeAfterChip: View {
                                 }
                             }
                         } else {
-                            Text("\(diffs.count) settings updated")
+                            Text("\(visibleDiffs.count) settings updated")
                                 .font(AppTheme.caption())
                                 .foregroundStyle(AppTheme.ink)
                             Image(systemName: "chevron.down")
@@ -81,7 +85,7 @@ struct BeforeAfterChip: View {
                     .padding(.horizontal, 4)
                 }
             }
-            .accessibilityLabel("\(diffs.count) settings updated. Tap to expand.")
+            .accessibilityLabel("\(visibleDiffs.count) settings updated. Tap to expand.")
         }
     }
 }

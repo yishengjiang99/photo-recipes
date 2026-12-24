@@ -7,6 +7,19 @@ enum FinderChromeLayout {
     /// Apple HIG minimum control size. Photo/Video used to be text-only labels
     /// whose hit box was the glyph bounds, so a near-miss fell through to the finder.
     static let mediaModeMinHit: CGFloat = 44
+    /// Photo/Video sits in the shutter row, immediately left of the shutter.
+    static let mediaModeSitsLeftOfShutter = true
+    /// Compact segmented control. Each half stays at least the 44 pt hit minimum.
+    static let mediaModeInlineWidth: CGFloat = 108
+    static let lastPhotoSideCompact: CGFloat = 50
+    static let lastPhotoSideRegular: CGFloat = 56
+    static let shutterOuterCompact: CGFloat = 68
+    static let shutterOuterRegular: CGFloat = 76
+    /// Conservative Optimize capsule width, including padding.
+    static let optimizeWidthCompact: CGFloat = 112
+    static let optimizeWidthRegular: CGFloat = 124
+    /// Gap kept between the side-chrome band and the bottom chrome.
+    static let sideChromeBottomGap: CGFloat = 12
     /// Extra gap above the measured bottom chrome so a tap on the chrome edge
     /// never becomes tap-to-focus.
     static let focusGap: CGFloat = 8
@@ -55,6 +68,31 @@ enum FinderChromeLayout {
         keyboardHeight: CGFloat
     ) -> Bool {
         fieldFocused || keyboardVisible || keyboardHeight > 0
+    }
+
+    /// Thumbnail sits above the Photo/Video control, both left of the shutter.
+    static func shutterLeadingClusterWidth(compact: Bool) -> CGFloat {
+        max(compact ? lastPhotoSideCompact : lastPhotoSideRegular, mediaModeInlineWidth)
+    }
+
+    /// True when thumbnail, Photo/Video, shutter, and Optimize fit on one row.
+    static func shutterRowFits(width: CGFloat, compact: Bool) -> Bool {
+        let pad: CGFloat = width <= 320 ? 8 : (compact ? 12 : 16)
+        let shutter = compact ? shutterOuterCompact : shutterOuterRegular
+        let optimize = compact ? optimizeWidthCompact : optimizeWidthRegular
+        let gaps: CGFloat = 16
+        let needed = pad * 2
+            + shutterLeadingClusterWidth(compact: compact)
+            + shutter
+            + optimize
+            + gaps
+        return needed <= width
+    }
+
+    /// Side chrome stops this far above the screen bottom so the drawer handle
+    /// cannot cover the shutter-row Photo/Video control.
+    static func sideChromeBottomClearance(bottomChrome: CGFloat) -> CGFloat {
+        bottomChrome + sideChromeBottomGap
     }
 
     /// Bottom pad that keeps finder controls above the keyboard.

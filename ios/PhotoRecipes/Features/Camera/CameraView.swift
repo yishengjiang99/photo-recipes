@@ -721,8 +721,8 @@ struct CameraView: View {
 
         // Mid-finder AO apply burst — impossible to miss dial writes.
         // Drawn after the chrome layer so the look rail cannot cover it.
-        if showApplyBurst, !optimizer.coreDiffs.isEmpty {
-            ApplyBurstBanner(diffs: optimizer.coreDiffs)
+        if showApplyBurst, !CameraFinderReadout.meaningfulDiffs(optimizer.coreDiffs).isEmpty {
+            ApplyBurstBanner(diffs: CameraFinderReadout.meaningfulDiffs(optimizer.coreDiffs))
                 .padding(.horizontal, 20)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .allowsHitTesting(false)
@@ -1101,8 +1101,8 @@ struct CameraView: View {
     private func statusSection(compact: Bool, width: CGFloat) -> some View {
         let hPad: CGFloat = compact ? 10 : 14
         let showsHSL: Bool = {
-            if case .ready = optimizer.phase { return true }
-            return false
+            guard case .ready = optimizer.phase else { return false }
+            return CameraFinderReadout.compactHSLLabel(session.colorGrade) != nil
         }()
         let showsLook = lookChipMode != nil
         let stackChips = FinderChromeLayout.stacksHSLAndLook(
@@ -1163,26 +1163,29 @@ struct CameraView: View {
         }
     }
 
+    @ViewBuilder
     private var hslReadoutChip: some View {
-        Button {
-            openControlsDrawer(tab: .core)
-        } label: {
-            Text(session.colorGrade.finderLabel)
-                .font(AppTheme.monoSm())
-                .foregroundStyle(AppTheme.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule()
-                        .fill(AppTheme.agentStatusBg)
-                        .overlay(Capsule().stroke(AppTheme.border.opacity(0.7), lineWidth: 1))
-                )
+        if let label = CameraFinderReadout.compactHSLLabel(session.colorGrade) {
+            Button {
+                openControlsDrawer(tab: .core)
+            } label: {
+                Text(label)
+                    .font(AppTheme.monoSm())
+                    .foregroundStyle(AppTheme.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        Capsule()
+                            .fill(AppTheme.agentStatusBg)
+                            .overlay(Capsule().stroke(AppTheme.border.opacity(0.7), lineWidth: 1))
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hue saturation luminosity \(label)")
+            .accessibilityHint("Opens color dials")
+            .accessibilityIdentifier("camera.hslReadout")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hue saturation luminosity \(session.colorGrade.finderLabel)")
-        .accessibilityHint("Opens color dials")
-        .accessibilityIdentifier("camera.hslReadout")
     }
 
     @ViewBuilder
@@ -1227,7 +1230,7 @@ struct CameraView: View {
 
         return VStack(spacing: compact ? 6 : 8) {
             // Bottom holds the controls: scene field + mic, then the shutter
-            // flanked by Auto Optimize, then Photo/Video. Statuses live on top.
+            // with Photo/Video and the last photo on its left. Statuses live on top.
 
             // Scene text field — always visible, with the mic button inline.
             sceneFieldRow(compact: compact)
@@ -1269,11 +1272,6 @@ struct CameraView: View {
             }
 
             shutterRow(compact: compact, hPad: hPad, mediaMode: mediaMode)
-
-            // Photo/Video sits on the bottom row, inside the chrome, with 44 pt
-            // targets so a tap cannot fall through to tap-to-focus.
-            mediaModePicker(mediaMode: mediaMode)
-                .padding(.horizontal, hPad)
 
         }
         // Keep shutter / CTAs clear of the home indicator (prior 10pt gap + inset).
@@ -1375,11 +1373,10 @@ struct CameraView: View {
     }
 
     private func shutterRow(compact: Bool, hPad: CGFloat, mediaMode: MediaMode) -> some View {
-        let outer: CGFloat = compact ? 68 : 76
+        let outer: CGFloat = compact ? FinderChromeLayout.shutterOuterCompact : FinderChromeLayout.shutterOuterRegular
         let inner: CGFloat = compact ? 56 : 62
-        // Fixed side slots keep the shutter optically centered: last-photo
-        // thumbnail on the left, Auto Optimize primary CTA on the right.
-        let sideSlot: CGFloat = compact ? 108 : 124
+        // Thumbnail and Photo/Video stack on the left of the shutter. Optimize stays on the right.
+        let leadingWidth = FinderChromeLayout.shutterLeadingClusterWidth(compact: compact)
 
         return VStack(spacing: 4) {
             // Mode announced once, small label above the shutter.
@@ -1399,11 +1396,15 @@ struct CameraView: View {
             }
 
             HStack(spacing: 0) {
-                // Last captured photo — opens the library.
-                lastPhotoButton(compact: compact)
-                    .frame(width: sideSlot, alignment: .leading)
+                // Last photo above Photo/Video, both left of the shutter and
+                // clear of the drawer handle, which ends above this chrome.
+                VStack(spacing: 6) {
+                    lastPhotoButton(compact: compact)
+                    mediaModePicker(mediaMode: mediaMode)
+                }
+                .frame(width: leadingWidth, alignment: .leading)
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
 
                 Button {
                     Analytics.shared.track("shutter_tap", props: [
@@ -1462,11 +1463,10 @@ struct CameraView: View {
                     }
                 )
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
 
                 // Auto Optimize — the primary CTA, right of the shutter.
                 aoPrimaryButton(compact: compact)
-                    .frame(width: sideSlot, alignment: .trailing)
             }
 
             // Funnel proposal, first-session journey step 1: the Auto Optimize
@@ -1615,7 +1615,7 @@ struct CameraView: View {
         .animation(.easeOut(duration: 0.2), value: topInset)
         .animation(.easeOut(duration: 0.22), value: showsRail)
         .padding(.top, topInset)
-        .padding(.bottom, bottomInset + 12)
+        .padding(.bottom, FinderChromeLayout.sideChromeBottomClearance(bottomChrome: bottomInset))
     }
 
     /// Big, easy-to-tap handle for the controls drawer. Toggles open/closed.
@@ -2754,6 +2754,8 @@ struct CameraView: View {
                     Text(mode.label.uppercased())
                         .font(AppTheme.overline())
                         .foregroundStyle(mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
                         .contentShape(Rectangle())
@@ -2771,7 +2773,7 @@ struct CameraView: View {
             }
         }
         .padding(3)
-        .frame(maxWidth: 240)
+        .frame(width: FinderChromeLayout.mediaModeInlineWidth)
         .background(
             Capsule()
                 .fill(Color.black.opacity(0.45))
@@ -3295,6 +3297,10 @@ struct CameraRecommendResultSheet: View {
 struct ApplyBurstBanner: View {
     let diffs: [AutoOptimizeController.DiffLine]
 
+    private var visibleDiffs: [AutoOptimizeController.DiffLine] {
+        CameraFinderReadout.meaningfulDiffs(diffs)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -3306,7 +3312,7 @@ struct ApplyBurstBanner: View {
                     .foregroundStyle(AppTheme.ink)
             }
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(diffs.prefix(5)) { d in
+                ForEach(visibleDiffs.prefix(5)) { d in
                     HStack(spacing: 6) {
                         Text(d.label)
                             .font(AppTheme.overline())
@@ -3342,7 +3348,7 @@ struct ApplyBurstBanner: View {
                 )
         )
         .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .accessibilityLabel(diffs.map { "\($0.label) \($0.before) to \($0.after)" }.joined(separator: ", "))
+        .accessibilityLabel(visibleDiffs.map { "\($0.label) \($0.before) to \($0.after)" }.joined(separator: ", "))
     }
 }
 

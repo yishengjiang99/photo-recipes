@@ -28,9 +28,9 @@ struct TeachModeSheet: View {
                     }
 
                     if entitlements.isPro {
-                        if !diffs.isEmpty {
+                        if !CameraFinderReadout.meaningfulDiffs(diffs).isEmpty {
                             sectionTitle("What we wrote (Core)")
-                            ForEach(diffs) { d in diffRow(d) }
+                            ForEach(CameraFinderReadout.meaningfulDiffs(diffs)) { d in diffRow(d) }
                         }
                         if !advancedDiffs.isEmpty {
                             sectionTitle("What we wrote (Advanced)")

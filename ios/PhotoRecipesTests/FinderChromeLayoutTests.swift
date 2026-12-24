@@ -102,6 +102,29 @@ final class FinderChromeLayoutTests: XCTestCase {
         XCTAssertEqual(FinderChromeLayout.keyboardLift(keyboardHeight: 0, safeBottom: 34, keyboardActive: false), 0)
     }
 
+    func testShutterRow_photoVideoSitsLeftOfShutterAndFitsPhoneWidths() {
+        XCTAssertTrue(FinderChromeLayout.mediaModeSitsLeftOfShutter)
+        XCTAssertGreaterThanOrEqual(FinderChromeLayout.mediaModeMinHit, 44)
+        XCTAssertGreaterThanOrEqual(FinderChromeLayout.mediaModeInlineWidth / 2, 44)
+        for width: CGFloat in [320, 375, 393, 430] {
+            // Matches CameraView.isCompactChrome for a tall phone: compact at 375 and below.
+            let compact = width <= 375
+            XCTAssertTrue(
+                FinderChromeLayout.shutterRowFits(width: width, compact: compact),
+                "Photo/Video, thumbnail, shutter, and Optimize must fit on \(width) pt"
+            )
+        }
+    }
+
+    func testShutterRow_staysBelowTheDrawerHandle() {
+        // Side chrome ends above the measured bottom chrome, so the left drawer
+        // handle cannot cover the Photo/Video control in the shutter row.
+        let bottomChrome: CGFloat = 240
+        let handleBandBottom = phoneHeight - FinderChromeLayout.sideChromeBottomClearance(bottomChrome: bottomChrome)
+        let shutterRowTop = phoneHeight - bottomChrome
+        XCTAssertLessThanOrEqual(handleBandBottom, shutterRowTop)
+    }
+
     func testHSLAndLookChip_stackOnPhoneWidths() {
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: true))
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 375, hasHSL: true, hasLook: true))
