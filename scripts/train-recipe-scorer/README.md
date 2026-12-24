@@ -229,11 +229,15 @@ them as if they were trained.
 
 Until #183, `Analytics.track` dropped any string prop longer than 200
 characters, so every historical `feature_vector` was missing. Current
-ingest allowlists `feature_vector` up to 512 characters, but that only
-helps after the API and a new iOS build are live. Historical rows still
-have no complete 45-dim vectors, and `telemetry_v2` props cannot
-reconstruct them. Train only after enough post-#183 labeled rows exist.
-Do not fill the gap with synthetic fixtures or the dummy test model.
+ingest allowlists `feature_vector` up to 512 characters. Build 91
+(2026-12-23) stored the first 11 complete 45-dim vectors in production;
+that is enough to smoke-test this pipeline and not enough to fit weights.
+Historical rows still have no complete vectors, and `telemetry_v2` props
+cannot reconstruct them. Train only after enough post-#183 labeled rows
+exist **and** the capture-join hygiene bugs in
+[docs/auto-optimize/build-91-telemetry.md](../../docs/auto-optimize/build-91-telemetry.md)
+are fixed. Do not fill the gap with synthetic fixtures or the dummy test
+model.
 
 ## Suggested Create ML path (optional)
 
