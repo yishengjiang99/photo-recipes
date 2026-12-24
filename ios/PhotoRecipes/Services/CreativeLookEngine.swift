@@ -41,6 +41,11 @@ final class CreativeLookEngine: @unchecked Sendable {
         return UIImage(cgImage: out, scale: image.scale, orientation: image.imageOrientation)
     }
 
+    /// Grade a CIImage with the look's intensity blend. Used by still bake and video export.
+    func graded(_ image: CIImage, look: CreativeLook) -> CIImage {
+        blend(look: look, input: image, intensity: look.resolvedIntensity) ?? image
+    }
+
     /// Bake JPEG Data in place when look intensity > 0. Returns original data on failure / no-op.
     func bakeJPEG(_ data: Data, look: CreativeLook?) -> Data {
         guard let look, look.resolvedIntensity > 0,
