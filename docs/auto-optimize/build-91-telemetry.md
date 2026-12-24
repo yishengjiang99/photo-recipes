@@ -82,7 +82,7 @@ In this export, build 90 verify ran on 3/6 successes (the unstaged panning runs)
 `auto_optimize_success.latency_ms` on build 91: 12312, 1058, 1049, 821, 641, 1146, 1513, 1498, 727, 484, 431.
 
 - First run `DCDC8520`: **12,312 ms**, of which `stage_inference_ms=12004`. AE was 5 ms.
-- Remaining 10: median **1,049 ms**, range 431–1,513 ms.
+- Remaining 10: median **935 ms**, range 431–1,513 ms. (1,049 ms is the median of all 11, pulled up by the cold-start run.)
 - After the first run, `stage_inference_ms` is 63–113 ms.
 
 AE timeouts (`CameraSession.convergeAutoExposure` default 600 ms) fired on 4/11 runs (36%), with `stage_aeConvergence_ms` 615–652. All four still succeeded. `optimize_fallback.reason=ae_converge_timeout`. `was_lens_switching=unknown` on every timeout row, matching `AEDiagnostics.timeoutProps` when no lens-switch signal exists.
@@ -102,7 +102,7 @@ Running `node scripts/train-recipe-scorer/audit.mjs` on the 330-row dump:
 - unlabeled: `0C9B2FD1`, `4B556F7A` (superseded before shutter)
 - warning: at least one auto-select recipe has zero labeled rows; top-1 share 36.4%
 
-Those 9 labels include two poisoned joins: a capture with no success row (`139CFDD8`), and a capture whose `run_id` / recipe belong to a different photo (`98DD0628`). The current labeler reads `optimize_photo_captured` and ignores `capture_after_optimize.classification`.
+Of those 9 labels, one is poisoned: `98DD0628`, whose capture `run_id` / recipe belong to a different photo. `139CFDD8` has no `auto_optimize_success` row, so `join.mjs` never turns it into a label; it is a lost example, not a bad one. The current labeler reads `optimize_photo_captured` and ignores `capture_after_optimize.classification`.
 
 ---
 
@@ -208,7 +208,7 @@ The inference stage is AE-done → scored features. On a cold `SceneSensor`, `cu
 
 `convergeAutoExposure` waits up to 600 ms for `!isAdjustingExposure && abs(exposureTargetOffset) < 0.15`. Timeout proceeds anyway and logs `ae_converge_timeout`. Build 91: 4/11. Timeout stage times 615–652 ms. Non-timeout AE times: 5, 6, 6, 8, 166, 333, 486 ms.
 
-Timeouts clustered on the 2nd run of a burst (`ABA805F5`, `EB8E9820`, `F7D35FD6`, `59A5CB90`) — after a previous custom-exposure lock, AE often needs the full window. `docs/activation-experiments.md` records that `optimize_safe_timeout_enabled` deliberately does **not** shorten this wait: metering from a converged auto state is worth more than tail latency.
+Timeout runs: `ABA805F5` (2nd of the first burst, 34 s after `DCDC8520`), `EB8E9820` (first run after the 39-minute gap), `F7D35FD6` (2nd of the 22:02 UTC burst), `59A5CB90` (2 s after the `139CFDD8` capture). A previous custom-exposure lock can explain the two burst follow-ups; it does not clearly cover `EB8E9820`, which started after 39 minutes of silence. `59A5CB90` may have followed a custom lock from the lost `139CFDD8` run, but that run's success row is missing. `docs/activation-experiments.md` records that `optimize_safe_timeout_enabled` deliberately does **not** shorten this wait: metering from a converged auto state is worth more than tail latency.
 
 All 4 timeout runs still verified as converged (residuals −0.03, +0.07, +0.08, +0.13). Timeout is a latency tax and a risk to `E_auto`; the run still proceeds. `compensatedEAuto` already adjusts for `exposureTargetOffset` after timeout.
 
@@ -228,7 +228,7 @@ All 4 timeout runs still verified as converged (residuals −0.03, +0.07, +0.08,
 
 **Do now**
 
-1. Treat this dump as a **pipeline smoke test**. Confirm `audit.mjs` → `export.mjs` → `train.mjs` → `export-coreml.py` runs on real 45-dim rows, then **discard the weights**. 9 labeled rows, 3 recipes, 1 device, 1 afternoon, 2 poisoned joins: fitting softmax here would memorize this walk.
+1. Treat this dump as a **pipeline smoke test**. Confirm `audit.mjs` → `export.mjs` → `train.mjs` → `export-coreml.py` runs on real 45-dim rows, then **discard the weights**. 9 labeled rows, 3 recipes, 1 device, 1 afternoon, 1 poisoned label (`98DD0628`), and 1 lost run (`139CFDD8`): fitting softmax here would memorize this walk.
 2. Keep serving `JSONRecipeScorer`. Shadow stays `no_model` until a real `RecipeScorer.mlmodel` is bundled. Leave synthetic fixtures and the dummy test model (`scripts/dev/generate-dummy-scorer-model.py`) out of any ship path.
 3. Fix the three collection bugs in §2.1–2.3 **before** widening TestFlight collection. Scaling a sticky override flag, a lossy Ready burst, and a shutter/AO race will manufacture confident wrong labels.
 4. Exercise Also-try on device and in production: tap the chip, confirm `also_try_tap.run_id` equals `joinableRunId` of the parent success, confirm the follow-up run has `trigger=also_try`, `parent_run_id` set, `was_staged=1`, `pin_reason=also_try`, and the **next** manual AO has `was_staged=0`. This export has 5 chips shown and 0 taps.
@@ -312,7 +312,7 @@ If timeout runs show systematically larger initial error, lengthen or retry AE. 
 
 #### Latency and cold start
 
-Stage budget from this device after warmup: inference ~70–110 ms, apply ~140–300 ms, verify ~140–160 ms (480–750 ms when iterating), AE 5 ms or ~600 ms on timeout. p50 ~1.05 s is dominated by AE-timeout + apply. JSON scoring is the small slice.
+Stage budget from this device after warmup: inference ~70–110 ms, apply ~140–300 ms, verify ~140–160 ms (480–750 ms when iterating), AE 5 ms or ~600 ms on timeout. p50 of the 10 post-first runs is 935 ms, dominated by AE-timeout + apply. JSON scoring is the small slice.
 
 Priority:
 
