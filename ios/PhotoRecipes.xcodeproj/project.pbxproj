@@ -689,7 +689,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ragnus.mvp;
 				PRODUCT_MODULE_NAME = PhotoRecipes;
 				PRODUCT_NAME = "ProTune AI Camera";
@@ -757,7 +757,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ragnus.mvp;
 				PRODUCT_MODULE_NAME = PhotoRecipes;
 				PRODUCT_NAME = "ProTune AI Camera";

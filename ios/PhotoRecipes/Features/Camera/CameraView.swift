@@ -737,7 +737,14 @@ struct CameraView: View {
     private func topOverlay(compact: Bool, topSafeInset: CGFloat) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 4) {
-                floatingIcon(session.flash.icon, accessibility: "Flash \(session.flash.modeCaption)") {
+                floatingIcon(
+                    VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode)
+                        ? (session.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                        : session.flash.icon,
+                    accessibility: VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode)
+                        ? (session.torchOn ? "Torch On" : "Torch Off")
+                        : "Flash \(session.flash.modeCaption)"
+                ) {
                     cycleFlash()
                 }
                 Spacer(minLength: 4)
@@ -776,6 +783,10 @@ struct CameraView: View {
                 // small label above the shutter. Top chrome is flash, AE/AF LOCK,
                 // flip, overflow only.
                 floatingIcon("arrow.triangle.2.circlepath.camera", accessibility: "Flip camera") {
+                    guard VideoCapturePolicy.canFlipCamera(
+                        isRecording: session.isRecording,
+                        isFinishing: session.isFinishingRecording
+                    ) else { return }
                     flipCameraWithFeedback()
                 }
                 // Upgrade entry — hidden once Pro.
@@ -1064,8 +1075,17 @@ struct CameraView: View {
         let sideSlot: CGFloat = compact ? 108 : 124
 
         return VStack(spacing: 4) {
+            mediaModePicker
             // Mode announced once, small label above the shutter.
-            if let modeTitle = finderModeTitle {
+            if session.isRecording, let started = session.recordingStartedAt {
+                TimelineView(.periodic(from: started, by: 0.25)) { context in
+                    Text(VideoCapturePolicy.formatDuration(context.date.timeIntervalSince(started)))
+                        .font(AppTheme.overline())
+                        .foregroundStyle(AppTheme.danger)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Recording \(VideoCapturePolicy.formatDuration(context.date.timeIntervalSince(started)))")
+                }
+            } else if let modeTitle = finderModeTitle {
                 Text(modeTitle)
                     .font(AppTheme.overline())
                     .foregroundStyle(AppTheme.inkSecondary)
@@ -1080,22 +1100,39 @@ struct CameraView: View {
                 Spacer(minLength: 0)
 
                 Button {
-                    Analytics.shared.track("shutter_tap", props: ["source": "camera"])
-                    Task { await takePhoto() }
+                    Analytics.shared.track("shutter_tap", props: [
+                        "source": "camera",
+                        "media": session.mediaMode.rawValue,
+                    ])
+                    Task { await handleShutter() }
                 } label: {
                     ZStack {
                         Circle()
                             .stroke(AppTheme.shutterRing, lineWidth: compact ? 3 : 4)
                             .frame(width: outer, height: outer)
-                        Circle()
-                            .fill(AppTheme.shutterCore.opacity(isCapturing ? 0.55 : 1))
-                            .frame(width: inner, height: inner)
+                        if session.mediaMode == .video {
+                            if session.isRecording {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(AppTheme.danger)
+                                    .frame(width: inner * 0.42, height: inner * 0.42)
+                            } else {
+                                Circle()
+                                    .fill(AppTheme.danger.opacity(isCapturing ? 0.55 : 1))
+                                    .frame(width: inner, height: inner)
+                            }
+                        } else {
+                            Circle()
+                                .fill(AppTheme.shutterCore.opacity(isCapturing ? 0.55 : 1))
+                                .frame(width: inner, height: inner)
+                        }
                     }
                     .scaleEffect(shutterPressScale)
                 }
                 .buttonStyle(.plain)
-                .disabled(isCapturing)
-                .accessibilityLabel("Shutter")
+                .disabled(isCapturing && !session.isRecording)
+                .accessibilityLabel(session.mediaMode == .video
+                    ? (session.isRecording ? "Stop recording" : "Start recording")
+                    : "Shutter")
                 // Hold to compare: long-press shows the original. Replaces the
                 // old Hold to compare pill.
                 .simultaneousGesture(
@@ -1126,7 +1163,9 @@ struct CameraView: View {
 
             // Funnel proposal, first-session journey step 1: the Auto Optimize
             // action in the thumb zone carries one line of benefit copy.
-            Text("One tap for better light and color")
+            Text(session.mediaMode == .video
+                 ? "Recipe settings apply while you record"
+                 : "One tap for better light and color")
                 .font(AppTheme.caption())
                 .foregroundStyle(AppTheme.inkSecondary)
                 .allowsHitTesting(false)
@@ -2254,6 +2293,14 @@ struct CameraView: View {
         // An in-flight AO run / Pass 2 refine must not keep writing custom
         // exposure across the stop → restart (P0 build 78).
         optimizer.handleSessionPaused()
+        if session.isRecording || session.movieOutput.isRecording {
+            Task {
+                await finishRecordingAndSave()
+                session.stop()
+                horizon.stop()
+            }
+            return
+        }
         session.stop()
         horizon.stop()
     }
@@ -2335,7 +2382,90 @@ struct CameraView: View {
         .accessibilityLabel(accessibility ?? system)
     }
 
+    private var mediaModePicker: some View {
+        HStack(spacing: 16) {
+            ForEach(MediaMode.allCases) { mode in
+                Button {
+                    Task { await session.setMediaMode(mode) }
+                } label: {
+                    Text(mode.label.uppercased())
+                        .font(AppTheme.overline())
+                        .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!VideoCapturePolicy.canSwitchMediaMode(
+                    isRecording: session.isRecording,
+                    isFinishing: session.isFinishingRecording
+                ))
+                .accessibilityLabel(mode.label)
+                .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
+            }
+        }
+        .padding(.bottom, 2)
+    }
+
+    private func handleShutter() async {
+        switch VideoCapturePolicy.shutterAction(mode: session.mediaMode, isRecording: session.isRecording) {
+        case .takePhoto:
+            await takePhoto()
+        case .startRecording:
+            await startVideoRecording()
+        case .stopRecording:
+            await finishRecordingAndSave()
+        }
+    }
+
+    private func startVideoRecording() async {
+        guard !session.isRecording, !session.isFinishingRecording else { return }
+        if case .recording = voice.phase { voice.cancel() }
+        captureError = nil
+        do {
+            try await session.startRecording()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        } catch {
+            captureError = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+
+    private func finishRecordingAndSave() async {
+        guard session.isRecording || session.isFinishingRecording else { return }
+        isCapturing = true
+        defer { isCapturing = false }
+        let backgroundTask = BackgroundTaskAssertion(name: "video-save")
+        defer { backgroundTask.end() }
+        do {
+            let url = try await session.stopRecording()
+            if let thumb = await VideoLookBaker.thumbnail(url: url) {
+                lastCaptureImage = thumb
+                session.lastThumb = thumb
+            }
+            do {
+                try await PhotoLibrarySaver.saveVideo(url)
+                Analytics.shared.track("capture_success", props: [
+                    "source": "camera",
+                    "media": "video",
+                    "permission_state": "authorized",
+                ])
+                presentSavedChip()
+            } catch {
+                captureError = error.localizedDescription
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            captureError = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+
     private func cycleFlash() {
+        if VideoCapturePolicy.usesTorchInsteadOfFlash(session.mediaMode) {
+            session.setTorch(!session.torchOn)
+            presentChromeToast(session.torchOn ? "Torch On" : "Torch Off")
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return
+        }
         session.flash = session.flash.next
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let mode = session.flash

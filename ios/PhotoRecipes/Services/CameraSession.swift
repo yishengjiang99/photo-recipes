@@ -49,16 +49,23 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "photo-recipes.camera")
+    let queue = DispatchQueue(label: "photo-recipes.camera")
     /// Dedicated serial queue for live video-frame delivery — never the capture queue.
-    private let videoQueue = DispatchQueue(label: "photo-recipes.video-frames", qos: .userInitiated)
+    let videoQueue = DispatchQueue(label: "photo-recipes.video-frames", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
-    private let videoOutput = AVCaptureVideoDataOutput()
+    let videoOutput = AVCaptureVideoDataOutput()
+    /// Added only in video mode — movie recording is not supported on the `.photo` preset.
+    let movieOutput = AVCaptureMovieFileOutput()
+    var audioInput: AVCaptureDeviceInput?
+    var movieContinuation: CheckedContinuation<URL, Error>?
+    /// True when the scene-probe video output had to leave the session so the
+    /// movie output could join (some devices reject both at once).
+    var videoDataOutputRemovedForMovie = false
     /// Latest viewfinder frame for silent probes. `nonisolated(unsafe)` is sound:
     /// every access is serialized on `videoQueue` (delegate runs on `videoQueue`,
     /// readers go through `videoQueue.sync`).
     private nonisolated(unsafe) var latestProbeFrame: (buffer: CVPixelBuffer, timestamp: CMTime)?
-    private var input: AVCaptureDeviceInput? {
+    var input: AVCaptureDeviceInput? {
         // Gravity-based (works with the portrait-locked UI and with Rotation
         // Lock on): tells each capture which way the phone is physically held.
         didSet { rotationCoordinator = input.map { AVCaptureDevice.RotationCoordinator(device: $0.device, previewLayer: nil) } }
@@ -79,6 +86,11 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var errorMessage: String?
     @Published var capabilities = DeviceCapabilities.unknown
     @Published var captureMode: CaptureMode = .auto
+    /// Photo vs video on the finder. Independent of `captureMode` (exposure program).
+    @Published var mediaMode: MediaMode = .photo
+    @Published var isRecording = false
+    @Published var isFinishingRecording = false
+    @Published var recordingStartedAt: Date?
     @Published var flash: FlashCycle = .off
     @Published var showGrid = true
     @Published var isFront = false
@@ -152,7 +164,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
-    private var configured = false
+    var configured = false
 
     /// Bumped by `resetToDefaults`. Async work that writes to the device
     /// (custom exposure writes, the verify loop, the WB-lock-after-AE wait, a
@@ -243,6 +255,14 @@ final class CameraSession: NSObject, ObservableObject {
             // stopRunning/startRunning, so a custom write from before the app
             // backgrounded would come back as a black, AE-locked finder.
             if started, !wasRunning { resetToContinuousAuto(reason: "session_start") }
+            if started, mediaMode == .video {
+                do {
+                    try await applyMediaModeConfiguration(.video)
+                } catch {
+                    mediaMode = .photo
+                    errorMessage = error.localizedDescription
+                }
+            }
             refreshReadouts()
         } catch {
             errorMessage = error.localizedDescription
@@ -254,6 +274,9 @@ final class CameraSession: NSObject, ObservableObject {
     func stop() {
         runIntent.cancel()
         unregisterInterruptionObservers()
+        if movieOutput.isRecording {
+            movieOutput.stopRecording()
+        }
         let session = self.session
         queue.async {
             if session.isRunning { session.stopRunning() }
@@ -426,6 +449,20 @@ final class CameraSession: NSObject, ObservableObject {
     /// Safe to call any time after `start()`.
     func updateVideoOutputOrientation() {
         applyVideoOutputOrientation(output: videoOutput, isFront: isFront)
+        applyMovieOutputOrientation()
+    }
+
+    /// Clamp a custom shutter to one video frame while in video mode.
+    func clampShutterForVideoIfNeeded(_ seconds: Double) -> Double {
+        guard mediaMode == .video else { return seconds }
+        let cap = activeVideoMaxFrameDurationSeconds()
+        let clamped = VideoCapturePolicy.clampShutterForVideo(seconds, maxFrameDuration: cap)
+        if clamped + 1e-9 < seconds {
+            clampMessages.append(
+                "Shutter \(RecipeCameraMapper.formatShutter(seconds)) clamped to one video frame (\(RecipeCameraMapper.formatShutter(clamped)))."
+            )
+        }
+        return clamped
     }
 
     /// Clockwise rotation (degrees) that makes sensor-native landscape frames upright.
@@ -451,7 +488,7 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     /// Current still-capture rotation. Main actor (reads the coordinator).
-    private func currentCaptureRotationAngle() -> CGFloat {
+    func currentCaptureRotationAngle() -> CGFloat {
         Self.captureRotationAngle(horizonLevel: rotationCoordinator?.videoRotationAngleForHorizonLevelCapture)
     }
 
@@ -480,6 +517,7 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     func flipCamera() {
+        guard VideoCapturePolicy.canFlipCamera(isRecording: isRecording, isFinishing: isFinishingRecording) else { return }
         let wantFront = !isFront
         queue.async { [weak self] in
             guard let self, let device = self.bestDevice(front: wantFront) else { return }
@@ -547,11 +585,12 @@ final class CameraSession: NSObject, ObservableObject {
             return .invalid
         }
         guard CameraValues.finitePositive(seconds) != nil else { return .invalid }
-        let clamped = ExposureClamp.clamp(
+        var clamped = ExposureClamp.clamp(
             durationSeconds: seconds, iso: device.iso, limits: liveExposureLimits(device)).durationSeconds
         if clamped != seconds {
             clampMessages.append("Shutter clamped to \(RecipeCameraMapper.formatShutter(clamped)).")
         }
+        clamped = clampShutterForVideoIfNeeded(clamped)
         let epoch = resetEpoch
         let sync = await issueExposureWrite(
             duration: CMTime(seconds: clamped, preferredTimescale: 1_000_000),
@@ -573,9 +612,14 @@ final class CameraSession: NSObject, ObservableObject {
             return .invalid
         }
         guard CameraValues.finitePositive(value) != nil else { return .invalid }
-        let live = ExposureClamp.clamp(
+        var live = ExposureClamp.clamp(
             durationSeconds: CMTimeGetSeconds(device.exposureDuration), iso: value,
             limits: liveExposureLimits(device))
+        let videoDuration = clampShutterForVideoIfNeeded(live.durationSeconds)
+        if videoDuration != live.durationSeconds {
+            live = ExposureClamp.clamp(
+                durationSeconds: videoDuration, iso: value, limits: liveExposureLimits(device))
+        }
         let clamped = live.iso
         let epoch = resetEpoch
         let sync = await issueExposureWrite(
@@ -1031,8 +1075,8 @@ final class CameraSession: NSObject, ObservableObject {
         // (a) Clamp to the CURRENT device's active format — not the published
         // capabilities, which lag a flip / format change.
         let c = ExposureClamp.clamp(durationSeconds: duration, iso: isoVal, limits: liveExposureLimits(device))
-        let d = c.durationSeconds
-        let i = c.iso
+        let d = clampShutterForVideoIfNeeded(c.durationSeconds)
+        let i = ExposureClamp.clamp(durationSeconds: d, iso: c.iso, limits: liveExposureLimits(device)).iso
         let epoch = resetEpoch
         let sync = await issueExposureWrite(
             duration: CMTime(seconds: d, preferredTimescale: 1_000_000),
@@ -1475,6 +1519,7 @@ final class CameraSession: NSObject, ObservableObject {
     /// Bracketed stills when `bracket.stops` present. Sequential EV-bias best-effort
     /// (AVCapturePhotoBracketSettings when hardware allows — limits documented in README).
     func captureBracketBurst(stops: [Double]? = nil, saveToLibrary: Bool = true) async throws -> [Data] {
+        guard mediaMode == .photo else { throw CamError.videoModeStillCapture }
         let evStops = stops ?? pendingBracket?.stops ?? []
         guard !evStops.isEmpty else { throw CamError.captureFailed }
         let limited = Array(evStops.prefix(9))
@@ -1657,6 +1702,7 @@ final class CameraSession: NSObject, ObservableObject {
     /// Session-queue flag to reject overlapping capturePhoto calls.
 
     func capturePhoto(bakeLook: Bool = true) async throws -> Data {
+        guard mediaMode == .photo else { throw CamError.videoModeStillCapture }
         bakeLookOnNextCapture = bakeLook
         let mirror = isFront && mirrorFrontPhotos
         let rotation = currentCaptureRotationAngle()
@@ -2130,9 +2176,10 @@ final class CameraSession: NSObject, ObservableObject {
 
         if let device = input?.device {
             // A recipe's format hint left the session on `.inputPriority`.
-            if session.sessionPreset != .photo, session.canSetSessionPreset(.photo) {
+            let wantPreset: AVCaptureSession.Preset = mediaMode == .video ? .high : .photo
+            if session.sessionPreset != wantPreset, session.canSetSessionPreset(wantPreset) {
                 session.beginConfiguration()
-                session.sessionPreset = .photo
+                session.sessionPreset = wantPreset
                 session.commitConfiguration()
                 updateCapabilities(device)
             }
@@ -2244,6 +2291,7 @@ final class CameraSession: NSObject, ObservableObject {
 
     enum CamError: LocalizedError {
         case noDevice, badInput, badOutput, captureFailed, noFrame
+        case videoModeStillCapture, recordingFailed, recordingUnavailable
         var errorDescription: String? {
             switch self {
             case .noDevice: return "No camera available."
@@ -2251,6 +2299,9 @@ final class CameraSession: NSObject, ObservableObject {
             case .badOutput: return "Could not configure photo output."
             case .captureFailed: return "Capture failed — try again"
             case .noFrame: return "Camera preview not ready yet."
+            case .videoModeStillCapture: return "Switch to Photo to take a still."
+            case .recordingFailed: return "Recording failed — try again"
+            case .recordingUnavailable: return "Video recording is not available on this camera."
             }
         }
     }

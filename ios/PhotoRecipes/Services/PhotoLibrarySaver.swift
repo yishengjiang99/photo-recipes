@@ -8,7 +8,7 @@ enum PhotoLibrarySaver {
         var errorDescription: String? {
             switch self {
             case .denied: return "Photo Library access is off. Enable it in Settings to save captures."
-            case .failed: return "Could not save photo to Camera Roll."
+            case .failed: return "Could not save capture to Camera Roll."
             }
         }
     }
@@ -29,6 +29,14 @@ enum PhotoLibrarySaver {
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
             req.addResource(with: .photo, data: data, options: nil)
+        }
+    }
+
+    static func saveVideo(_ url: URL) async throws {
+        guard await requestAddOnly() else { throw SaveError.denied }
+        try await PHPhotoLibrary.shared().performChanges {
+            let req = PHAssetCreationRequest.forAsset()
+            req.addResource(with: .video, fileURL: url, options: nil)
         }
     }
 }
