@@ -683,7 +683,7 @@ struct CameraView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule().fill(AppTheme.agentStatusBg))
-                    .padding(.bottom, bottomScrim + 8)
+                    .padding(.bottom, bottomScrim + 8 + keyboardLift(safeBottom: safeBottom))
             }
             .allowsHitTesting(false)
             .zIndex(16)
@@ -730,7 +730,7 @@ struct CameraView: View {
                             .fill(AppTheme.agentStatusBg)
                             .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
                     )
-                    .padding(.bottom, bottomScrim + 4 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+                    .padding(.bottom, bottomScrim + 4 + (keyboardLift(safeBottom: safeBottom)))
             }
             .allowsHitTesting(false)
             .zIndex(92)
@@ -751,7 +751,7 @@ struct CameraView: View {
                             .fill(AppTheme.agentStatusBg)
                             .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
                     )
-                    .padding(.bottom, bottomScrim + 48 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+                    .padding(.bottom, bottomScrim + 48 + (keyboardLift(safeBottom: safeBottom)))
             }
             .allowsHitTesting(false)
             .zIndex(92)
@@ -778,7 +778,7 @@ struct CameraView: View {
                     }
                 )
                 .padding(.horizontal, 16)
-                .padding(.bottom, bottomScrim + 12 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+                .padding(.bottom, bottomScrim + 12 + (keyboardLift(safeBottom: safeBottom)))
             }
             .zIndex(90)
             .transition(.opacity)
