@@ -129,6 +129,7 @@ struct ControlsSheet: View {
                 session.unlockFocus()
                 session.captureMode = .auto
                 session.clearActiveLook()
+                session.clearColorGrade()
                 optimizer.dismissSuggestedLook()
                 optimizer.markDirty(session: session)
             }
@@ -228,6 +229,12 @@ struct ControlsPanelView: View {
                 }
             }
             evRow
+            ColorGradeDialsView(
+                session: session,
+                optimizer: optimizer,
+                canApplyDials: canApplyDials,
+                onLocked: { entitlements.presentHardPaywall(trigger: "dials_locked") }
+            )
             wbFocusZoomRow
 
             if let guidance = session.apertureGuidance {

@@ -30,6 +30,7 @@ final class CameraResetTests: XCTestCase {
             activeLookId: "coolBlue",
             activeLookOwner: .auto,
             lookIntensity: 0.8,
+            colorGrade: ColorGrade(hueDegrees: 4, saturation: 1.1, luminosity: 0.03),
             previewLUTId: "teal",
             hasPendingBracket: true,
             appliedRecipeId: "portrait-pop",
@@ -89,6 +90,7 @@ final class CameraResetTests: XCTestCase {
         XCTAssertNil(r.activeLookId)
         XCTAssertNil(r.activeLookOwner)
         XCTAssertEqual(r.lookIntensity, 0.55, accuracy: 1e-9)
+        XCTAssertEqual(r.colorGrade, .identity)
         XCTAssertNil(r.previewLUTId)
         XCTAssertFalse(r.hasPendingBracket)
         // Recipe label above the shutter + status messages.
@@ -149,6 +151,7 @@ final class CameraResetTests: XCTestCase {
             ("torch", { $0.torchOn = true }),
             ("boost", { $0.lowLightBoostOn = true }),
             ("look", { $0.activeLookId = "warmGlow" }),
+            ("hsl", { $0.colorGrade = ColorGrade(hueDegrees: 3, saturation: 1.08, luminosity: 0.02) }),
             ("recipe", { $0.appliedRecipeTitle = "Portrait Pop" }),
             ("status", { $0.applyNotes = ["x"] }),
         ]
@@ -179,6 +182,7 @@ final class CameraResetTests: XCTestCase {
         let session = CameraSession()
         let mirrorBefore = session.mirrorFrontPhotos
         session.setActiveLook(CreativeLook(id: "coolBlue", intensity: 0.8), owner: .auto)
+        session.setColorGrade(ColorGrade(hueDegrees: 4, saturation: 1.1, luminosity: 0.03), owner: .auto)
         session.isFront = true
         session.showGrid = false
         session.exposureLocked = true
@@ -221,6 +225,7 @@ final class CameraResetTests: XCTestCase {
         XCTAssertNil(session.preferredFrameRate)
         XCTAssertNil(session.activeCreativeLook)
         XCTAssertNil(session.activeLookOwner)
+        XCTAssertEqual(session.colorGrade, .identity)
         XCTAssertNil(session.previewLUTId)
         XCTAssertNil(session.pendingBracket)
         XCTAssertNil(session.appliedRecipeId)

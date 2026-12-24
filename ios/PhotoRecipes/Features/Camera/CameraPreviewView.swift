@@ -8,6 +8,10 @@ struct CameraPreviewView: UIViewRepresentable {
     var previewLUTId: String? = nil
     /// Active Creative Look — tint overlay approximates bake until Metal live pipeline.
     var creativeLook: CreativeLook? = nil
+    /// Explicit HSL grade. When a graded finder frame is available it replaces
+    /// the raw preview; otherwise the raw layer stays up.
+    var colorGrade: ColorGrade = .identity
+    var gradedPreviewImage: UIImage? = nil
     /// Called once with the live preview layer so the session can convert
     /// UI points → device points of interest (tap-to-focus, AO focus).
     var onPreviewLayer: ((AVCaptureVideoPreviewLayer) -> Void)? = nil
@@ -16,6 +20,7 @@ struct CameraPreviewView: UIViewRepresentable {
         let view = PreviewView()
         view.videoPreviewLayer.session = session
         view.videoPreviewLayer.videoGravity = .resizeAspectFill
+        view.applyColorGrade(colorGrade, image: gradedPreviewImage)
         view.applyPreviewLUT(previewLUTId)
         view.applyCreativeLook(creativeLook)
         onPreviewLayer?(view.videoPreviewLayer)
@@ -24,6 +29,7 @@ struct CameraPreviewView: UIViewRepresentable {
 
     func updateUIView(_ uiView: PreviewView, context: Context) {
         uiView.videoPreviewLayer.session = session
+        uiView.applyColorGrade(colorGrade, image: gradedPreviewImage)
         uiView.applyPreviewLUT(previewLUTId)
         uiView.applyCreativeLook(creativeLook)
     }
@@ -31,50 +37,79 @@ struct CameraPreviewView: UIViewRepresentable {
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var videoPreviewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-        private var lutOverlay: CALayer?
-        private var lookOverlay: CALayer?
+        private var lutOverlay: UIView?
+        private var lookOverlay: UIView?
+        private var gradedPreviewView: UIImageView?
 
         override func layoutSubviews() {
             super.layoutSubviews()
             lutOverlay?.frame = bounds
             lookOverlay?.frame = bounds
+            gradedPreviewView?.frame = bounds
+        }
+
+        /// Show the CI-graded finder frame when HSL is not identity.
+        /// Identity hides the overlay so the raw `AVCaptureVideoPreviewLayer` shows.
+        func applyColorGrade(_ grade: ColorGrade, image: UIImage?) {
+            guard !grade.isIdentity, let image else {
+                gradedPreviewView?.removeFromSuperview()
+                gradedPreviewView = nil
+                return
+            }
+            let view: UIImageView
+            if let existing = gradedPreviewView {
+                view = existing
+            } else {
+                view = UIImageView()
+                view.contentMode = .scaleAspectFill
+                view.clipsToBounds = true
+                view.isUserInteractionEnabled = false
+                view.accessibilityIdentifier = "camera.gradedPreview"
+                insertSubview(view, at: 0)
+                gradedPreviewView = view
+            }
+            view.frame = bounds
+            view.image = image
         }
 
 
         /// Thin preview-only LUT hook. Does NOT mutate capture pipeline / JPEG.
+        /// Overlay views sit above the graded finder image so a look still tints HSL.
         func applyPreviewLUT(_ id: String?) {
-            lutOverlay?.removeFromSuperlayer()
+            lutOverlay?.removeFromSuperview()
             lutOverlay = nil
             guard let id, !id.isEmpty else { return }
-            let overlay = CALayer()
+            let overlay = UIView()
             overlay.frame = bounds
-            overlay.opacity = 0.12
-            overlay.backgroundColor = Self.lutTint(for: id).cgColor
-            overlay.name = "previewLUT"
-            layer.addSublayer(overlay)
+            overlay.isUserInteractionEnabled = false
+            overlay.alpha = 0.12
+            overlay.backgroundColor = Self.lutTint(for: id)
+            overlay.accessibilityIdentifier = "previewLUT"
+            addSubview(overlay)
             lutOverlay = overlay
         }
 
         /// Live look grade hint on the finder (still bake happens in CreativeLookEngine).
         /// monoInk uses colorBlendMode + white so the finder reads as B&W (not a gray wash).
         func applyCreativeLook(_ look: CreativeLook?) {
-            lookOverlay?.removeFromSuperlayer()
+            lookOverlay?.removeFromSuperview()
             lookOverlay = nil
             guard let look, look.resolvedIntensity > 0, CreativeLookCatalog.isKnown(look.id) else { return }
-            let overlay = CALayer()
+            let overlay = UIView()
             overlay.frame = bounds
+            overlay.isUserInteractionEnabled = false
             let intensity = CGFloat(look.resolvedIntensity)
-            overlay.name = "creativeLook"
+            overlay.accessibilityIdentifier = "creativeLook"
             if look.id == "monoInk" {
                 // color blend with white → desaturate preview (matches still monoInk bake).
-                overlay.backgroundColor = UIColor.white.cgColor
-                overlay.compositingFilter = "colorBlendMode"
-                overlay.opacity = Float(min(1, 0.55 + 0.45 * intensity))
+                overlay.backgroundColor = .white
+                overlay.layer.compositingFilter = "colorBlendMode"
+                overlay.alpha = min(1, 0.55 + 0.45 * intensity)
             } else {
-                overlay.opacity = Float(0.08 + 0.22 * intensity)
-                overlay.backgroundColor = Self.lookTint(for: look.id).cgColor
+                overlay.alpha = 0.08 + 0.22 * intensity
+                overlay.backgroundColor = Self.lookTint(for: look.id)
             }
-            layer.addSublayer(overlay)
+            addSubview(overlay)
             lookOverlay = overlay
         }
 

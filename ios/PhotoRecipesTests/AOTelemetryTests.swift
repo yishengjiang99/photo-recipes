@@ -181,6 +181,25 @@ final class AOTelemetryTests: XCTestCase {
         XCTAssertEqual(p["iso_delta_stops"], "+1.00")
         XCTAssertEqual(p["wb_kelvin_delta"], "-400")
         XCTAssertEqual(p["recipe_unchanged"], "1")
+        XCTAssertEqual(p["hue_delta"], "+0.0")
+        XCTAssertEqual(p["saturation_delta"], "+0.00")
+        XCTAssertEqual(p["luminosity_delta"], "+0.00")
+    }
+
+    func testDialDeltaProps_includesHSLOverride() {
+        var applied = AutoOptimizeController.AppliedDials(
+            shutterSec: 1.0 / 60, iso: 100, ev: 0, wbKelvin: nil, recipeId: "a")
+        applied.hueDegrees = 3
+        applied.saturation = 1.08
+        applied.luminosity = 0.03
+        var current = applied
+        current.hueDegrees = -2
+        current.saturation = 1.20
+        current.luminosity = 0.00
+        let p = AutoOptimizeController.dialDeltaProps(applied: applied, current: current)
+        XCTAssertEqual(p["hue_delta"], "-5.0")
+        XCTAssertEqual(p["saturation_delta"], "+0.12")
+        XCTAssertEqual(p["luminosity_delta"], "-0.03")
     }
 
     func testDialDeltaPropsMissingKelvin() {

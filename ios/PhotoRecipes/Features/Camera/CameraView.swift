@@ -394,6 +394,8 @@ struct CameraView: View {
                     session: session.session,
                     previewLUTId: comparingOriginal ? nil : session.previewLUTId,
                     creativeLook: comparingOriginal ? nil : session.activeCreativeLook,
+                    colorGrade: comparingOriginal ? .identity : session.colorGrade,
+                    gradedPreviewImage: comparingOriginal ? nil : session.gradedPreviewImage,
                     onPreviewLayer: { layer in
                         // UI → device point-of-interest conversion for tap-to-focus
                         // and Auto Optimize's Vision → device path. Also re-applies
@@ -877,6 +879,26 @@ struct CameraView: View {
             // One chip row: the look chip. The scene text field lives at the
             // bottom — always visible, with its mic button.
             HStack(spacing: 8) {
+                if case .ready = optimizer.phase {
+                    Button {
+                        openControlsDrawer(tab: .core)
+                    } label: {
+                        Text(session.colorGrade.finderLabel)
+                            .font(AppTheme.monoSm())
+                            .foregroundStyle(AppTheme.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(AppTheme.agentStatusBg)
+                                    .overlay(Capsule().stroke(AppTheme.border.opacity(0.7), lineWidth: 1))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hue saturation luminosity \(session.colorGrade.finderLabel)")
+                    .accessibilityHint("Opens color dials")
+                    .accessibilityIdentifier("camera.hslReadout")
+                }
                 if let mode = lookChipMode {
                     LookChip(
                         mode: mode,
@@ -1100,7 +1122,9 @@ struct CameraView: View {
                 // old Hold to compare pill.
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.4).onEnded { _ in
-                        guard session.activeCreativeLook != nil || session.previewLUTId != nil else { return }
+                        guard session.activeCreativeLook != nil
+                                || session.previewLUTId != nil
+                                || !session.colorGrade.isIdentity else { return }
                         comparingOriginal = true
                         // Phase 3 outcome label: user inspected before vs after.
                         Analytics.shared.track("optimize_beforeafter_toggle", props: [

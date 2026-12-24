@@ -97,6 +97,8 @@ final class AutoOptimizeController: ObservableObject {
     @Published var applyFeedbackToken: Int = 0
     /// Look id auto-applied by the last run (for look_undone telemetry).
     @Published var autoAppliedLookId: String?
+    /// HSL grade Auto Optimize wrote this run. Reset-to-agent restores it.
+    @Published var agentColorGrade: ColorGrade = .identity
     /// Set when selfie-aware AO applied a selfie look this run (front camera + face) —
     /// CameraView plays the transient selfie feedback once per run id.
     @Published var selfieAutoApplied: SelfieAutoApplied?
@@ -325,6 +327,7 @@ final class AutoOptimizeController: ObservableObject {
         if let id = chosenRecipeId, let recipe = BundledPresets.recipe(id: id) {
             Task { _ = await session.apply(recipe: recipe) }
         }
+        session.setColorGrade(agentColorGrade, owner: .auto)
         afterSnapshot = agentBaseline
         isDirtyOverride = false
         phase = .ready
@@ -370,7 +373,10 @@ final class AutoOptimizeController: ObservableObject {
                 iso: session.iso,
                 ev: session.evBias,
                 wbKelvin: session.currentWhiteBalanceKelvin(),
-                recipeId: chosenRecipeId ?? "")
+                recipeId: chosenRecipeId ?? "",
+                hueDegrees: session.colorGrade.hueDegrees,
+                saturation: session.colorGrade.saturation,
+                luminosity: session.colorGrade.luminosity)
             props.merge(Self.overrideLabelProps(
                 applied: applied,
                 current: current,
@@ -454,6 +460,9 @@ final class AutoOptimizeController: ObservableObject {
         var ev: Float
         var wbKelvin: Float?
         var recipeId: String
+        var hueDegrees: Double = 0
+        var saturation: Double = 1
+        var luminosity: Double = 0
     }
 
     /// Snapshot the post-verify dial state at Ready (call after read-backs refresh).
@@ -463,7 +472,10 @@ final class AutoOptimizeController: ObservableObject {
             iso: session.iso,
             ev: session.evBias,
             wbKelvin: session.currentWhiteBalanceKelvin(),
-            recipeId: recipeId)
+            recipeId: recipeId,
+            hueDegrees: session.colorGrade.hueDegrees,
+            saturation: session.colorGrade.saturation,
+            luminosity: session.colorGrade.luminosity)
     }
 
     /// Deltas between the AO-applied dials and the user's override.
@@ -481,6 +493,9 @@ final class AutoOptimizeController: ObservableObject {
             p["wb_kelvin_delta"] = String(format: "%+.0f", c - a)
         }
         p["recipe_unchanged"] = (applied.recipeId == current.recipeId) ? "1" : "0"
+        p["hue_delta"] = String(format: "%+.1f", current.hueDegrees - applied.hueDegrees)
+        p["saturation_delta"] = String(format: "%+.2f", current.saturation - applied.saturation)
+        p["luminosity_delta"] = String(format: "%+.2f", current.luminosity - applied.luminosity)
         return p
     }
 
@@ -515,6 +530,7 @@ final class AutoOptimizeController: ObservableObject {
         }
         UserDefaults.standard.set(true, forKey: Self.userUndidKey)
         session.clearRecipe()
+        session.clearColorGrade()
         clear()
     }
 
@@ -542,6 +558,9 @@ final class AutoOptimizeController: ObservableObject {
         guard phase.isRunning || aoRecipeId != nil else { return }
         if let aoLookId, session.activeCreativeLook?.id == aoLookId {
             session.clearActiveLook()
+        }
+        if session.colorGradeOwner == .auto {
+            session.clearColorGrade()
         }
         if let aoRecipeId, session.appliedRecipeId == aoRecipeId {
             session.appliedRecipeId = nil
@@ -576,6 +595,7 @@ final class AutoOptimizeController: ObservableObject {
         teachWhy = nil; coachOnly = nil; panCue = nil; senseSummary = nil
         suggestedLook = nil
         autoAppliedLookId = nil
+        agentColorGrade = .identity
         selfieAutoApplied = nil
         alsoTryRecipeId = nil; alsoTryRecipeTitle = nil; alsoTryProbability = nil
         sceneChangedSuggestion = nil
@@ -993,6 +1013,7 @@ final class AutoOptimizeController: ObservableObject {
             agentBaseline = afterSnapshot
             diffs = buildDiffs(beforeSnapshot, afterSnapshot, session.clampMessages)
             publishDecision(decision, recipe: recipe, features: features, solution: solution, session: session, runId: runId, selfie: selfieDecision, trigger: trigger)
+            diffs.append(contentsOf: colorGradeDiffs(session.colorGrade))
             phase = .ready
             applyFeedbackToken &+= 1
             captureAppliedDials(session: session, recipeId: recipe.id)
@@ -1028,6 +1049,7 @@ final class AutoOptimizeController: ObservableObject {
                 pin: Self.resolvedPin(recipeId: preferStagedRecipeId, reason: pinReason, wasStaged: decision.wasStaged)
             )) { _, new in new }
             successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
+            successProps.merge(Self.colorGradeTelemetryProps(session.colorGrade)) { _, new in new }
             let skippedVerify = ExposureVerifyLoop.telemetryProps(
                 residualEV: nil, iterations: 0, isoCorrections: 0,
                 shutterCorrections: 0, clamped: false, initialError: nil,
@@ -1184,6 +1206,7 @@ final class AutoOptimizeController: ObservableObject {
         advancedDiffs = buildAdvancedDiffs(session: session)
 
         publishDecision(decision, recipe: recipe, features: features, solution: solution, session: session, runId: runId, selfie: selfieDecision, trigger: trigger)
+        diffs.append(contentsOf: colorGradeDiffs(session.colorGrade))
 
         // A look suggestion may replace a minor note, never a real miss: the
         // device showed "Ready · Warm Pop" over a frame ~2 stops over.
@@ -1226,6 +1249,7 @@ final class AutoOptimizeController: ObservableObject {
             pin: Self.resolvedPin(recipeId: preferStagedRecipeId, reason: pinReason, wasStaged: decision.wasStaged)
         )) { _, new in new }
         successProps.merge(Self.shadowSuccessProps(scored.comparison)) { _, new in new }
+        successProps.merge(Self.colorGradeTelemetryProps(session.colorGrade)) { _, new in new }
         let verifyTelemetry = ExposureVerifyLoop.telemetryProps(
             residualEV: verifyResidualForTelemetry,
             iterations: verifyIterations,
@@ -1339,6 +1363,9 @@ final class AutoOptimizeController: ObservableObject {
 
         autoAppliedLookId = nil
         selfieAutoApplied = nil
+        let grade = ColorGradePlanner.plan(features: features)
+        session.setColorGrade(grade, owner: .auto)
+        agentColorGrade = grade
         if let props = SelfieAutoPolicy.telemetryProps(selfie, trigger: trigger, runId: runId) {
             Analytics.shared.track("selfie_auto", props: props)
         }
@@ -2002,6 +2029,7 @@ final class AutoOptimizeController: ObservableObject {
                 session.refreshReadouts()
                 self.afterSnapshot = self.snap(session)
                 self.diffs = self.buildDiffs(self.beforeSnapshot, self.afterSnapshot, session.clampMessages)
+                self.diffs.append(contentsOf: self.colorGradeDiffs(session.colorGrade))
                 self.agentBaseline = self.afterSnapshot
                 if !self.coreDiffs.isEmpty {
                     self.applyFeedbackToken &+= 1
@@ -2220,6 +2248,23 @@ final class AutoOptimizeController: ObservableObject {
         add("WB", before.wb, after.wb)
         add("Focus", before.focus, after.focus)
         return lines
+    }
+
+    /// Always-on HSL rows so Auto Optimize's chosen grade is visible in Teach / diffs.
+    private func colorGradeDiffs(_ grade: ColorGrade) -> [DiffLine] {
+        [
+            .init(label: "Hue", before: ColorGrade.identity.hueLabel, after: grade.hueLabel, clamped: false, tier: .core),
+            .init(label: "Saturation", before: ColorGrade.identity.saturationLabel, after: grade.saturationLabel, clamped: false, tier: .core),
+            .init(label: "Luminosity", before: ColorGrade.identity.luminosityLabel, after: grade.luminosityLabel, clamped: false, tier: .core),
+        ]
+    }
+
+    static func colorGradeTelemetryProps(_ grade: ColorGrade) -> [String: String] {
+        [
+            "hsl_hue": String(format: "%+.1f", grade.hueDegrees),
+            "hsl_saturation": String(format: "%.2f", grade.saturation),
+            "hsl_luminosity": String(format: "%+.2f", grade.luminosity),
+        ]
     }
 
     private func buildAdvancedDiffs(beforeNotes: [String], afterNotes: [String], session: CameraSession) -> [DiffLine] {
