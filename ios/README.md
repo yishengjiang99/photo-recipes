@@ -50,7 +50,7 @@ Photo Recipes is a **field camera**: the Camera tab is the home surface. Recipes
 | Capability | Free Peek | Pro |
 |---|---|---|
 | Live viewfinder + shutter → Camera Roll | ✓ | ✓ |
-| Edit the last capture in chat (FinalCap planner, on-device photo tools) | ✓ | ✓ |
+| Edit a photo in chat from the Edit tab (FinalCap planner, on-device photo tools) | ✓ | ✓ |
 | Auto mode capture | ✓ | ✓ |
 | See recipe dials (read-only / ghost) | ✓ | ✓ |
 | **Auto Optimize** Pass 1 local (instant) + optional Pass 2 cloud refine | Pass 1 free; Pass 2 uses Ask quota (Free Peek **5 / day**) | Unlimited |

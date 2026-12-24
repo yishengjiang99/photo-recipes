@@ -10,7 +10,7 @@ import XCTest
 final class OnboardingLandingTests: XCTestCase {
     func testCameraIntentLandsOnCameraTabFromAnyTab() {
         let router = CameraRouter()
-        for tab in [CameraRouter.Tab.library, .ask, .settings] {
+        for tab in [CameraRouter.Tab.edit, .library, .ask, .settings] {
             router.selectedTab = tab
             router.openCamera()
             XCTAssertEqual(router.selectedTab, .camera, "from \(tab)")

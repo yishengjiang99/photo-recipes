@@ -14,6 +14,11 @@ struct MainTabView: View {
                 // Viewfinder-first: full-bleed preview; destinations live under Camera ···
                 .toolbar(.hidden, for: .tabBar)
 
+            EditTabView()
+                .tabItem { Label("Edit", systemImage: "slider.horizontal.3") }
+                .tag(CameraRouter.Tab.edit)
+                .toolbar(.visible, for: .tabBar)
+
             LibraryView()
                 .tabItem { Label("Library", systemImage: "books.vertical.fill") }
                 .tag(CameraRouter.Tab.library)
