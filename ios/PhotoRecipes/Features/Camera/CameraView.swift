@@ -126,6 +126,23 @@ struct CameraView: View {
     var body: some View {
         ZStack {
             AppTheme.bg.ignoresSafeArea()
+            KeyboardChromeObserver(
+                onKeyboard: { height, visible in
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        keyboardHeight = height
+                        keyboardVisible = visible
+                    }
+                    if !visible && !sceneFieldFocused {
+                        sceneFieldEditing = false
+                    }
+                },
+                onEditing: { editing in
+                    sceneFieldEditing = editing
+                }
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             switch session.auth {
             case .authorized:
                 viewfinder
@@ -249,43 +266,6 @@ struct CameraView: View {
         // Camera tab → restart (idempotent, no prompt). See CameraLifecyclePolicy.
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhase(CameraLifecyclePolicy.Phase(newPhase))
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let screen = UIScreen.main.bounds
-            let overlap = max(0, screen.maxY - frame.origin.y)
-            withAnimation(.easeOut(duration: 0.22)) {
-                keyboardHeight = overlap
-                keyboardVisible = overlap > 0
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let overlap = max(0, UIScreen.main.bounds.maxY - frame.origin.y)
-            keyboardHeight = overlap
-            keyboardVisible = overlap > 0
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(.easeOut(duration: 0.22)) {
-                keyboardHeight = 0
-                keyboardVisible = false
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-            keyboardHeight = 0
-            keyboardVisible = false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
-            sceneFieldEditing = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in
-            sceneFieldEditing = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
-            sceneFieldEditing = false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in
-            sceneFieldEditing = false
         }
         .onChange(of: sceneFieldFocused) { _, focused in
             if focused { sceneFieldEditing = true }
@@ -1237,6 +1217,9 @@ struct CameraView: View {
                     .focused($sceneFieldFocused)
                     .submitLabel(.return)
                     .onSubmit { submitSceneQuery() }
+                    .simultaneousGesture(TapGesture().onEnded {
+                        sceneFieldEditing = true
+                    })
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -2484,6 +2467,19 @@ struct CameraView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    private func switchMediaMode(_ mode: MediaMode) {
+        Task {
+            await session.setMediaMode(mode)
+            // A failed session reconfigure reverts the mode. Surface
+            // that error so a Video tap does not look like a miss.
+            if session.mediaMode != mode {
+                captureError = session.errorMessage ?? "Could not switch to \(mode.label)."
+            } else {
+                captureError = nil
+            }
+        }
+    }
+
     private func consumePendingAutoOptimizeIfNeeded() async {
         guard router.consumePendingAutoOptimize() else { return }
         guard session.auth == .authorized else {
@@ -2648,34 +2644,29 @@ struct CameraView: View {
         )
         return HStack(spacing: 0) {
             ForEach(MediaMode.allCases) { mode in
-                Button {
-                    Task {
-                        await session.setMediaMode(mode)
-                        // A failed session reconfigure reverts the mode. Surface
-                        // that error so a Video tap does not look like a miss.
-                        if session.mediaMode != mode {
-                            captureError = session.errorMessage ?? "Could not switch to \(mode.label)."
-                        } else {
-                            captureError = nil
-                        }
+                Text(mode.label.uppercased())
+                    .font(AppTheme.overline())
+                    .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
+                    .contentShape(Rectangle())
+                    .background(
+                        Capsule()
+                            .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                    )
+                    .opacity(canSwitch ? 1 : 0.55)
+                    .onTapGesture {
+                        guard canSwitch else { return }
+                        switchMediaMode(mode)
                     }
-                } label: {
-                    Text(mode.label.uppercased())
-                        .font(AppTheme.overline())
-                        .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
-                        .contentShape(Rectangle())
-                        .background(
-                            Capsule()
-                                .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSwitch)
-                .accessibilityLabel(mode.label)
-                .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
-                .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
+                    .accessibilityLabel(mode.label)
+                    .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
+                    .accessibilityAction {
+                        guard canSwitch else { return }
+                        switchMediaMode(mode)
+                    }
             }
         }
         .padding(3)
@@ -3333,5 +3324,88 @@ private struct BottomChromeHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// UIKit observer for keyboard frames and text editing. SwiftUI FocusState and
+/// view-level keyboard notifications can miss simulator and first-responder
+/// transitions, which left the look rail up and the shutter under the keys.
+private struct KeyboardChromeObserver: UIViewRepresentable {
+    var onKeyboard: (_ height: CGFloat, _ visible: Bool) -> Void
+    var onEditing: (_ editing: Bool) -> Void
+
+    func makeUIView(context: Context) -> KeyboardChromeObserverView {
+        let view = KeyboardChromeObserverView()
+        view.onKeyboard = onKeyboard
+        view.onEditing = onEditing
+        return view
+    }
+
+    func updateUIView(_ uiView: KeyboardChromeObserverView, context: Context) {
+        uiView.onKeyboard = onKeyboard
+        uiView.onEditing = onEditing
+    }
+}
+
+private final class KeyboardChromeObserverView: UIView {
+    var onKeyboard: ((_ height: CGFloat, _ visible: Bool) -> Void)?
+    var onEditing: ((_ editing: Bool) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardDidShow(_:)), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardDidHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(editingBegan), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(editingBegan), name: UITextView.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(editingEnded), name: UITextField.textDidEndEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(editingEnded), name: UITextView.textDidEndEditingNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func keyboardFrameChanged(_ note: Notification) {
+        publishKeyboard(note, forceVisible: nil)
+    }
+
+    @objc private func keyboardDidShow(_ note: Notification) {
+        publishKeyboard(note, forceVisible: true)
+    }
+
+    @objc private func keyboardWillHide() {
+        DispatchQueue.main.async { self.onKeyboard?(0, false) }
+    }
+
+    @objc private func editingBegan() {
+        DispatchQueue.main.async { self.onEditing?(true) }
+    }
+
+    @objc private func editingEnded() {
+        DispatchQueue.main.async { self.onEditing?(false) }
+    }
+
+    private func publishKeyboard(_ note: Notification, forceVisible: Bool?) {
+        let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+        let overlap = Self.overlapHeight(of: frame, in: window)
+        let visible = forceVisible ?? (overlap > 1)
+        DispatchQueue.main.async { self.onKeyboard?(overlap, visible) }
+    }
+
+    /// Keyboard frames are in screen coordinates. Intersect with the key window
+    /// so a simulator frame that does not line up with `UIScreen.main.bounds`
+    /// still reports the covered height.
+    static func overlapHeight(of keyboardFrame: CGRect, in window: UIWindow?) -> CGFloat {
+        guard let window else {
+            let screen = UIScreen.main.bounds
+            return max(0, screen.maxY - keyboardFrame.origin.y)
+        }
+        let converted = window.convert(keyboardFrame, from: window.screen.coordinateSpace)
+        return max(0, window.bounds.intersection(converted).height)
     }
 }
