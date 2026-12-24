@@ -89,6 +89,11 @@ struct CameraView: View {
 
     /// Press-and-hold compare: preview shows the unstyled original while true.
     @State private var comparingOriginal = false
+    /// Zoom at the start of a live-finder pinch. Nil when no pinch is active.
+    @State private var pinchBaseZoom: Double?
+    @State private var isPinchingZoom = false
+    /// Drop the tap-to-focus that often lands as a pinch lifts.
+    @State private var suppressFocusTapUntil: Date?
     /// Post-save celebration ("Try another photo" + reminder offer).
     @State private var postSaveCard: PostSaveCard.Model?
     /// onAppear/onDisappear-tracked: the TabView keeps this view alive (and
@@ -403,23 +408,19 @@ struct CameraView: View {
                     }
                 )
                     .ignoresSafeArea()
+                    .simultaneousGesture(finderPinchZoom)
                     .simultaneousGesture(
                         SpatialTapGesture().onEnded { value in
-                            // Dismiss Scene keyboard on finder tap (also sets AE/AF).
-                            if sceneFieldFocused { dismissSceneKeyboard() }
-                            // Keep focus taps out of top/bottom chrome so flash / flip / ··· stay tappable.
-                            let y = value.location.y
-                            let kbPad = keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0
-                            guard y > topChromeH, y < geo.size.height - bottomScrim - kbPad else { return }
-                            let pt = CGPoint(
-                                x: value.location.x / geo.size.width,
-                                y: value.location.y / geo.size.height
+                            handleFinderTap(
+                                at: value.location,
+                                size: geo.size,
+                                topChromeH: topChromeH,
+                                bottomScrim: bottomScrim,
+                                safeBottom: safeBottom
                             )
-                            // UI-space tap → device point of interest; the reticle
-                            // keeps the UI point.
-                            session.focusOnUIPoint(pt, lock: entitlements.canApplyDials)
                         }
                     )
+                    .accessibilityHint("Pinch to zoom the live camera")
 
                 if session.showGrid {
                     ruleOfThirds.allowsHitTesting(false)
@@ -431,6 +432,12 @@ struct CameraView: View {
                         .frame(width: 64, height: 64)
                         .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
                         .allowsHitTesting(false)
+                }
+
+                if CameraZoomPolicy.showsReadout(zoom: session.zoomFactor, isPinching: isPinchingZoom) {
+                    zoomReadout(bottomInset: bottomScrim)
+                        .allowsHitTesting(false)
+                        .zIndex(8)
                 }
 
                 if showsPanCues, let cue = activePanCue {
@@ -481,9 +488,12 @@ struct CameraView: View {
                         )
                         .zIndex(12)
                     Spacer(minLength: 0)
-                        // Tap empty finder to dismiss Scene keyboard.
+                        // Tap empty finder to dismiss Scene keyboard. Pinch
+                        // lives here too: this spacer sits above the preview,
+                        // so a two-finger zoom on the open finder lands on it.
                         .contentShape(Rectangle())
                         .onTapGesture { dismissSceneKeyboard() }
+                        .simultaneousGesture(finderPinchZoom)
                     bottomOverlay(
                         compact: compact,
                         width: geo.size.width,
@@ -719,6 +729,72 @@ struct CameraView: View {
         if case .ready = optimizer.phase { return nil }
         let pill = optimizer.pillStatus
         return pill.isEmpty ? nil : pill
+    }
+
+    /// Pinch on the live finder. Starts from the current zoom (recipe, chips,
+    /// or a previous pinch) and stays inside this camera's min/max. Does not
+    /// switch UW / Wide / Tele — those stay on the Lens controls.
+    private var finderPinchZoom: some Gesture {
+        MagnificationGesture()
+            .onChanged { magnification in
+                if pinchBaseZoom == nil {
+                    pinchBaseZoom = session.zoomFactor
+                    isPinchingZoom = true
+                }
+                session.applyPinchZoom(
+                    start: pinchBaseZoom ?? session.zoomFactor,
+                    magnification: Double(magnification)
+                )
+            }
+            .onEnded { _ in
+                let start = pinchBaseZoom ?? session.zoomFactor
+                pinchBaseZoom = nil
+                isPinchingZoom = false
+                suppressFocusTapUntil = Date().addingTimeInterval(CameraZoomPolicy.focusTapSuppression)
+                if CameraZoomPolicy.didChangeZoom(from: start, to: session.zoomFactor) {
+                    optimizer.markDirty(session: session)
+                }
+            }
+    }
+
+    private func handleFinderTap(
+        at location: CGPoint,
+        size: CGSize,
+        topChromeH: CGFloat,
+        bottomScrim: CGFloat,
+        safeBottom: CGFloat
+    ) {
+        if CameraZoomPolicy.shouldSuppressFocusTap(now: Date(), until: suppressFocusTapUntil) {
+            return
+        }
+        // Dismiss Scene keyboard on finder tap (also sets AE/AF).
+        if sceneFieldFocused { dismissSceneKeyboard() }
+        // Keep focus taps out of top/bottom chrome so flash / flip / ··· stay tappable.
+        let y = location.y
+        let kbPad = keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0
+        guard y > topChromeH, y < size.height - bottomScrim - kbPad else { return }
+        let pt = CGPoint(
+            x: location.x / size.width,
+            y: location.y / size.height
+        )
+        // UI-space tap → device point of interest; the reticle
+        // keeps the UI point.
+        session.focusOnUIPoint(pt, lock: entitlements.canApplyDials)
+    }
+
+    private func zoomReadout(bottomInset: CGFloat) -> some View {
+        VStack {
+            Spacer(minLength: 0)
+            Text(CameraZoomPolicy.label(session.zoomFactor))
+                .font(AppTheme.monoSm())
+                .foregroundStyle(AppTheme.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(AppTheme.agentStatusBg))
+                .padding(.bottom, bottomInset + 8)
+                .accessibilityLabel("Zoom \(CameraZoomPolicy.label(session.zoomFactor))")
+                .accessibilityIdentifier("camera.zoomReadout")
+        }
     }
 
     private var activePanCue: ViewfinderPanCue? {
