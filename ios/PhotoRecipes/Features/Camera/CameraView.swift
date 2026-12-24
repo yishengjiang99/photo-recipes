@@ -579,15 +579,6 @@ struct CameraView: View {
             .zIndex(9)
         }
 
-        // Mid-finder AO apply burst — impossible to miss dial writes.
-        if showApplyBurst, !optimizer.coreDiffs.isEmpty {
-            ApplyBurstBanner(diffs: optimizer.coreDiffs)
-                .padding(.horizontal, 20)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .allowsHitTesting(false)
-                .zIndex(15)
-        }
-
         }
     }
 
@@ -659,6 +650,16 @@ struct CameraView: View {
 
     private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat) -> some View {
         ZStack {
+        // Mid-finder AO apply burst — impossible to miss dial writes.
+        // Drawn after the chrome layer so the look rail cannot cover it.
+        if showApplyBurst, !optimizer.coreDiffs.isEmpty {
+            ApplyBurstBanner(diffs: optimizer.coreDiffs)
+                .padding(.horizontal, 20)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .allowsHitTesting(false)
+                .zIndex(15)
+        }
+
         // Capture feedback ABOVE chrome + preview (B20 sat at zIndex 8–9 under chrome 10;
         // ~80ms flash was also easy to miss; heavy haptic was gated on Photos save).
         if let freeze = captureFreezeImage {
@@ -2690,6 +2691,7 @@ struct CameraView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSwitch)
+                .opacity(canSwitch ? 1 : 0.55)
                 .accessibilityLabel(mode.label)
                 .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
                 .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
