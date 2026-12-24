@@ -44,8 +44,7 @@ struct CameraView: View {
     /// True when the finder thumbnail is a recording. Edit stays hidden for movies.
     @State private var lastCaptureIsVideo = false
     @State private var showLastPhoto = false
-    @State private var showPhotoEditor = false
-    /// Set by the last-photo viewer so the editor opens after that cover finishes dismissing.
+    /// Set by the last-photo viewer so the Edit tab opens after that cover finishes dismissing.
     @State private var openEditorAfterViewer = false
     @State private var isCapturing = false
     /// In-flight video stop + Photos save. A second Stop / background waits
@@ -296,6 +295,10 @@ struct CameraView: View {
                 isRecommending: isRecommending,
                 isOptimizing: optimizer.phase.isRunning,
                 canUndo: undoOptimizeAvailable,
+                onEdit: {
+                    showOverflow = false
+                    router.openEditTab()
+                },
                 onLibrary: {
                     showOverflow = false
                     router.selectedTab = .library
@@ -388,8 +391,9 @@ struct CameraView: View {
         .fullScreenCover(isPresented: $showLastPhoto, onDismiss: {
             if openEditorAfterViewer {
                 openEditorAfterViewer = false
-                if PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: lastCaptureIsVideo, jpeg: lastCaptureJPEG) {
-                    showPhotoEditor = true
+                if let jpeg = lastCaptureJPEG,
+                   PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: lastCaptureIsVideo, jpeg: jpeg) {
+                    router.openPhotoEditor(jpeg: jpeg)
                 }
             }
         }) {
@@ -400,13 +404,6 @@ struct CameraView: View {
                 ) {
                     openEditorAfterViewer = true
                     showLastPhoto = false
-                }
-            }
-        }
-        .fullScreenCover(isPresented: $showPhotoEditor) {
-            if let jpeg = lastCaptureJPEG, PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: lastCaptureIsVideo, jpeg: jpeg) {
-                FinalCapEditorView(jpeg: jpeg) { edited in
-                    lastCaptureImage = edited
                 }
             }
         }
@@ -2176,6 +2173,7 @@ struct CameraView: View {
             if let img = UIImage(data: data) { lastCaptureImage = img }
             lastCaptureJPEG = data
             lastCaptureIsVideo = false
+            LastCaptureStore.shared.saveStill(data)
             // Unlock shutter ASAP — feedback overlays must not gate the next shot.
             isCapturing = false
             optimizer.isUserCaptureInFlight = false
@@ -2587,6 +2585,7 @@ struct CameraView: View {
             // cannot open that photo while the viewer shows the video.
             lastCaptureIsVideo = true
             lastCaptureJPEG = nil
+            LastCaptureStore.shared.markLatestVideo()
             if let thumb = await VideoLookBaker.thumbnail(url: url) {
                 lastCaptureImage = thumb
                 session.lastThumb = thumb
@@ -2759,6 +2758,7 @@ struct CameraOverflowSheet: View {
     var isRecommending: Bool = false
     var isOptimizing: Bool = false
     var canUndo: Bool = false
+    var onEdit: () -> Void
     var onLibrary: () -> Void
     var onCoach: () -> Void
     var onSettings: () -> Void
@@ -2778,6 +2778,11 @@ struct CameraOverflowSheet: View {
         NavigationStack {
             List {
                 Section {
+                    Button {
+                        onEdit()
+                    } label: {
+                        Label("Edit", systemImage: "slider.horizontal.3")
+                    }
                     Button {
                         onLibrary()
                     } label: {
