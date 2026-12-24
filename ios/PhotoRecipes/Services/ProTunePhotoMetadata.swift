@@ -190,12 +190,11 @@ enum ProTunePhotoMetadata {
               let uti = CGImageSourceGetType(source) else { return nil }
         let destData = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageDestinationMetadata: xmp,
-            kCGImageDestinationMergeMetadata: kCFBooleanTrue as Any,
-        ]
+        let options = NSMutableDictionary()
+        options[kCGImageDestinationMetadata] = mergedMetadata(xmp, into: source)
+        options[kCGImageDestinationMergeMetadata] = kCFBooleanTrue
         var error: Unmanaged<CFError>?
-        guard CGImageDestinationCopyImageSource(dest, source, options as CFDictionary, &error) else {
+        guard CGImageDestinationCopyImageSource(dest, source, options, &error) else {
             return nil
         }
         return destData as Data
@@ -208,9 +207,29 @@ enum ProTunePhotoMetadata {
         let destData = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-        CGImageDestinationAddImageAndMetadata(dest, image, xmp, props)
+        CGImageDestinationAddImageAndMetadata(dest, image, mergedMetadata(xmp, into: source), props)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return destData as Data
+    }
+
+    /// Copy existing image metadata, then add the ProTune XMP tags so a merge
+    /// write keeps camera EXIF and still records `protune:Capture`.
+    private static func mergedMetadata(_ xmp: CGImageMetadata, into source: CGImageSource) -> CGImageMetadata {
+        guard let existing = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+              let merged = CGImageMetadataCreateMutableCopy(existing) else {
+            return xmp
+        }
+        CGImageMetadataRegisterNamespaceForPrefix(
+            merged,
+            xmpNamespace as CFString,
+            xmpPrefix as CFString,
+            nil
+        )
+        CGImageMetadataEnumerateTagsUsingBlock(xmp, nil, nil) { path, tag in
+            CGImageMetadataSetTagWithPath(merged, nil, path, tag)
+            return true
+        }
+        return merged
     }
 
     private static func jsonFromXMPData(_ data: Data) -> String? {
@@ -250,17 +269,51 @@ enum ProTunePhotoMetadata {
         return nil
     }
 
+    static func readXMPJSON(from data: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return jsonFromXMP(source)
+    }
+
     private static func jsonFromXMP(_ source: CGImageSource) -> String? {
         guard let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
+        if let value = CGImageMetadataCopyStringValueWithPath(metadata, nil, xmpCapturePath as CFString) as String?,
+           looksLikeProTuneJSON(value) {
+            return value
+        }
         var found: String?
-        CGImageMetadataEnumerateTagsUsingBlock(metadata, "protune:Capture" as CFString, nil) { _, tag in
-            if let value = CGImageMetadataTagCopyValue(tag) as? String, looksLikeProTuneJSON(value) {
-                found = value
+        CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, nil) { _, tag in
+            if let json = jsonString(from: CGImageMetadataTagCopyValue(tag)) {
+                found = json
                 return false
             }
             return true
         }
-        return found
+        if let found { return found }
+        return jsonFromXMPPacket(metadata)
+    }
+
+    private static func jsonString(from value: Any?) -> String? {
+        if let text = value as? String, looksLikeProTuneJSON(text) { return text }
+        if let text = value as? NSString {
+            let decoded = text as String
+            if looksLikeProTuneJSON(decoded) { return decoded }
+        }
+        return nil
+    }
+
+    private static func jsonFromXMPPacket(_ metadata: CGImageMetadata) -> String? {
+        guard let data = CGImageMetadataCreateXMPData(metadata, nil) as Data?,
+              var packet = String(data: data, encoding: .utf8) else { return nil }
+        packet = packet
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+        guard let start = packet.firstIndex(of: "{"),
+              let end = packet.lastIndex(of: "}"),
+              start < end else { return nil }
+        let json = String(packet[start...end])
+        return looksLikeProTuneJSON(json) ? json : nil
     }
 
     private static func looksLikeProTuneJSON(_ text: String) -> Bool {
@@ -288,17 +341,23 @@ enum ProTunePhotoMetadata {
         return merged
     }
 
+    private static let xmpNamespace = "https://protune.app/ns/1.0/"
+    private static let xmpPrefix = "protune"
+    private static let xmpCapturePath = "protune:Capture"
+
     private static func makeXMP(json: String, software: String) -> CGMutableImageMetadata? {
         let metadata = CGImageMetadataCreateMutable()
-        CGImageMetadataRegisterNamespaceForPrefix(
+        guard CGImageMetadataRegisterNamespaceForPrefix(
             metadata,
-            "https://protune.app/ns/1.0/" as CFString,
-            "protune" as CFString,
+            xmpNamespace as CFString,
+            xmpPrefix as CFString,
             nil
-        )
-        CGImageMetadataSetValueWithPath(metadata, nil, "protune:Capture" as CFString, json as CFString)
+        ) else { return nil }
+        guard CGImageMetadataSetValueWithPath(metadata, nil, xmpCapturePath as CFString, json as CFString) else {
+            return nil
+        }
         CGImageMetadataSetValueWithPath(metadata, nil, "xmp:CreatorTool" as CFString, software as CFString)
-        CGImageMetadataSetValueWithPath(metadata, nil, "dc:creator" as CFString, ProTuneCaptureMetadata.appName as CFString)
+        CGImageMetadataSetValueWithPath(metadata, nil, "dc:description[x-default]" as CFString, json as CFString)
         return metadata
     }
 

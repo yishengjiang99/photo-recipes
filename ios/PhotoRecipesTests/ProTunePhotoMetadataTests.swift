@@ -44,7 +44,7 @@ final class ProTunePhotoMetadataTests: XCTestCase {
         let comment = try XCTUnwrap(exif[kCGImagePropertyExifUserComment] as? String)
         XCTAssertTrue(comment.contains("\"capturedBy\":\"ProTune\"") || comment.contains("\"capturedBy\": \"ProTune\""))
 
-        let xmpJSON = try XCTUnwrap(xmpCaptureJSON(from: stamped), "JPEG must carry ProTune XMP")
+        let xmpJSON = try XCTUnwrap(ProTunePhotoMetadata.readXMPJSON(from: stamped), "JPEG must carry ProTune XMP")
         let xmpDecoded = try XCTUnwrap(ProTunePhotoMetadata.decodeJSON(xmpJSON))
         assertSample(xmpDecoded, matches: metadata)
     }
@@ -59,7 +59,7 @@ final class ProTunePhotoMetadataTests: XCTestCase {
         let decoded = try XCTUnwrap(ProTunePhotoMetadata.read(from: stamped))
         assertSample(decoded, matches: metadata)
 
-        let xmpJSON = try XCTUnwrap(xmpCaptureJSON(from: stamped), "HEIC must carry ProTune XMP")
+        let xmpJSON = try XCTUnwrap(ProTunePhotoMetadata.readXMPJSON(from: stamped), "HEIC must carry ProTune XMP")
         let xmpDecoded = try XCTUnwrap(ProTunePhotoMetadata.decodeJSON(xmpJSON))
         assertSample(xmpDecoded, matches: metadata)
     }
@@ -186,17 +186,6 @@ final class ProTunePhotoMetadataTests: XCTestCase {
             UIColor.red.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         }
-    }
-
-    private func xmpCaptureJSON(from data: Data) -> String? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
-        var found: String?
-        CGImageMetadataEnumerateTagsUsingBlock(metadata, "protune:Capture" as CFString, nil) { _, tag in
-            found = CGImageMetadataTagCopyValue(tag) as? String
-            return false
-        }
-        return found
     }
 
     private func intProperty(_ value: Any?) -> Int? {
