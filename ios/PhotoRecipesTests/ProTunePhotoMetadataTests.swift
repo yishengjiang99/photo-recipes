@@ -43,6 +43,10 @@ final class ProTunePhotoMetadataTests: XCTestCase {
         let exif = try XCTUnwrap(props[kCGImagePropertyExifDictionary] as? [CFString: Any])
         let comment = try XCTUnwrap(exif[kCGImagePropertyExifUserComment] as? String)
         XCTAssertTrue(comment.contains("\"capturedBy\":\"ProTune\"") || comment.contains("\"capturedBy\": \"ProTune\""))
+
+        let xmpJSON = try XCTUnwrap(xmpCaptureJSON(from: stamped), "JPEG must carry ProTune XMP")
+        let xmpDecoded = try XCTUnwrap(ProTunePhotoMetadata.decodeJSON(xmpJSON))
+        assertSample(xmpDecoded, matches: metadata)
     }
 
     func testHEICRoundTrip_whenEncoderAvailable() throws {
@@ -54,6 +58,10 @@ final class ProTunePhotoMetadataTests: XCTestCase {
         XCTAssertEqual(ProTunePhotoMetadata.detectFormat(stamped), .heic)
         let decoded = try XCTUnwrap(ProTunePhotoMetadata.read(from: stamped))
         assertSample(decoded, matches: metadata)
+
+        let xmpJSON = try XCTUnwrap(xmpCaptureJSON(from: stamped), "HEIC must carry ProTune XMP")
+        let xmpDecoded = try XCTUnwrap(ProTunePhotoMetadata.decodeJSON(xmpJSON))
+        assertSample(xmpDecoded, matches: metadata)
     }
 
     func testEmbedGracefully_returnsOriginalWhenBytesAreNotAnImage() {
@@ -82,6 +90,12 @@ final class ProTunePhotoMetadataTests: XCTestCase {
 
     func testPreservingSource_doesNotCopyOrientationOntoUprightBake() throws {
         let rotated = try XCTUnwrap(jpegData(orientation: 6))
+        let rotatedSource = try XCTUnwrap(CGImageSourceCreateWithData(rotated as CFData, nil))
+        let rotatedProps = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(rotatedSource, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(intProperty(rotatedProps[kCGImagePropertyOrientation]), 6)
+        let rotatedTIFF = try XCTUnwrap(rotatedProps[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        XCTAssertEqual(intProperty(rotatedTIFF[kCGImagePropertyTIFFOrientation]), 6)
+
         let upright = try XCTUnwrap(solidImage().jpegData(compressionQuality: 0.92))
         let stamped = try XCTUnwrap(
             ProTunePhotoMetadata.embed(
@@ -93,10 +107,15 @@ final class ProTunePhotoMetadataTests: XCTestCase {
 
         let source = try XCTUnwrap(CGImageSourceCreateWithData(stamped as CFData, nil))
         let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
-        let orientation = props[kCGImagePropertyOrientation] as? UInt32
+        let orientation = intProperty(props[kCGImagePropertyOrientation])
         XCTAssertNotEqual(orientation, 6, "Upright baked pixels must not inherit the capture orientation")
-        if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-            XCTAssertNotEqual(tiff[kCGImagePropertyTIFFOrientation] as? UInt32, 6)
+        if let orientation {
+            XCTAssertEqual(orientation, 1)
+        }
+        if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
+           let tiffOrientation = intProperty(tiff[kCGImagePropertyTIFFOrientation]) {
+            XCTAssertNotEqual(tiffOrientation, 6)
+            XCTAssertEqual(tiffOrientation, 1)
         }
         XCTAssertNotNil(ProTunePhotoMetadata.read(from: stamped))
     }
@@ -167,6 +186,24 @@ final class ProTunePhotoMetadataTests: XCTestCase {
             UIColor.red.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         }
+    }
+
+    private func xmpCaptureJSON(from data: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
+        var found: String?
+        CGImageMetadataEnumerateTagsUsingBlock(metadata, "protune:Capture" as CFString, nil) { _, tag in
+            found = CGImageMetadataTagCopyValue(tag) as? String
+            return false
+        }
+        return found
+    }
+
+    private func intProperty(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber { return number.intValue }
+        if let int = value as? Int { return int }
+        if let uint = value as? UInt32 { return Int(uint) }
+        return nil
     }
 
     private func jpegData(orientation: UInt32) -> Data? {

@@ -161,16 +161,61 @@ enum ProTunePhotoMetadata {
             props[kCGImagePropertyPNGDictionary] = png
         }
 
-        if let xmp = makeXMP(json: json, software: metadata.software) {
-            props[kCGImageDestinationMetadata] = xmp
-            props[kCGImageDestinationMergeMetadata] = kCFBooleanTrue
-        }
-
         let destData = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
         CGImageDestinationAddImageFromSource(dest, source, 0, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
+
+        // kCGImageDestinationMetadata is a CopyImageSource / AddImageAndMetadata option.
+        // AddImageFromSource ignores those keys, so XMP is attached after the property write.
+        let stamped = destData as Data
+        guard let xmp = makeXMP(json: json, software: metadata.software) else { return stamped }
+        return attachXMP(xmp, to: stamped) ?? stamped
+    }
+
+    /// Writes `protune:Capture` XMP. JPEG uses lossless CopyImageSource; HEIC falls
+    /// back to AddImageAndMetadata when CopyImageSource rejects the container.
+    private static func attachXMP(_ xmp: CGImageMetadata, to data: Data) -> Data? {
+        if let copied = copyImageSourceAttaching(xmp, to: data), jsonFromXMPData(copied) != nil {
+            return copied
+        }
+        if let rewritten = addImageAndMetadata(xmp, to: data), jsonFromXMPData(rewritten) != nil {
+            return rewritten
+        }
+        return nil
+    }
+
+    private static func copyImageSourceAttaching(_ xmp: CGImageMetadata, to data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let uti = CGImageSourceGetType(source) else { return nil }
+        let destData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageDestinationMetadata: xmp,
+            kCGImageDestinationMergeMetadata: kCFBooleanTrue as Any,
+        ]
+        var error: Unmanaged<CFError>?
+        guard CGImageDestinationCopyImageSource(dest, source, options as CFDictionary, &error) else {
+            return nil
+        }
         return destData as Data
+    }
+
+    private static func addImageAndMetadata(_ xmp: CGImageMetadata, to data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let uti = CGImageSourceGetType(source),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let destData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+        CGImageDestinationAddImageAndMetadata(dest, image, xmp, props)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return destData as Data
+    }
+
+    private static func jsonFromXMPData(_ data: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return jsonFromXMP(source)
     }
 
     private static func readImageIO(_ data: Data) -> ProTuneCaptureMetadata? {
