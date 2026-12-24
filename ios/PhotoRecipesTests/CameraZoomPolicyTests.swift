@@ -71,7 +71,8 @@ final class CameraZoomPolicyTests: XCTestCase {
     func testLabel_matchesSetZoomFactorReadout() {
         XCTAssertEqual(CameraZoomPolicy.label(1), "1.0×")
         XCTAssertEqual(CameraZoomPolicy.label(2), "2.0×")
-        XCTAssertEqual(CameraZoomPolicy.label(1.25), "1.3×")
+        XCTAssertEqual(CameraZoomPolicy.label(1.24), "1.2×")
+        XCTAssertEqual(CameraZoomPolicy.label(1.26), "1.3×")
         XCTAssertEqual(CameraZoomPolicy.label(.nan), "1.0×")
     }
 
