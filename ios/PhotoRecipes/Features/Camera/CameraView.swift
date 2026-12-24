@@ -37,6 +37,9 @@ struct CameraView: View {
     /// Measured height of the top chrome (flash row + status + look chip) from the
     /// screen top, so the side drawer starts below the look chip.
     @State private var measuredTopChromeH: CGFloat = 0
+    /// Measured height of the bottom chrome (scene, banners, shutter, Photo/Video)
+    /// so tap-to-focus and the look rail stay out of those controls.
+    @State private var measuredBottomChromeH: CGFloat = 0
     // Last captured photo for the finder thumbnail.
     @State private var lastCaptureImage: UIImage?
     /// JPEG bytes of the latest still, kept so the post-capture editor can open the same photo.
@@ -422,8 +425,16 @@ struct CameraView: View {
             let safeTop = safe.top
             let safeBottom = safe.bottom
             let compact = isCompactChrome(width: geo.size.width, height: geo.size.height)
-            let bottomScrim: CGFloat = (compact ? 112 : 136) + safeBottom
-            let topChromeH: CGFloat = (compact ? 56 : 64) + safeTop
+            let bottomScrimFallback: CGFloat = (compact ? 112 : 136) + safeBottom
+            let topChromeFallback: CGFloat = (compact ? 56 : 64) + safeTop
+            let bottomScrim = FinderChromeLayout.bottomChromeHeight(
+                measured: measuredBottomChromeH,
+                fallback: bottomScrimFallback
+            )
+            let topChromeH = FinderChromeLayout.topChromeHeight(
+                measured: measuredTopChromeH,
+                fallback: topChromeFallback
+            )
             ZStack {
                 CameraPreviewView(
                     session: session.session,
@@ -512,7 +523,7 @@ struct CameraView: View {
                 }
 
                 VStack(spacing: 0) {
-                    topOverlay(compact: compact, topSafeInset: safeTop)
+                    topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop)
                         .background(
                             GeometryReader { g in
                                 Color.clear.preference(key: TopChromeHeightKey.self, value: g.size.height)
@@ -529,8 +540,12 @@ struct CameraView: View {
                     bottomOverlay(
                         compact: compact,
                         width: geo.size.width,
-                        scrimHeight: bottomScrim,
                         bottomSafeInset: safeBottom
+                    )
+                    .background(
+                        GeometryReader { g in
+                            Color.clear.preference(key: BottomChromeHeightKey.self, value: g.size.height)
+                        }
                     )
                     // Pad chrome above the software keyboard (finder ignoresSafeArea, so
                     // SwiftUI's default avoidance does not lift Scene / AO / shutter).
@@ -541,6 +556,9 @@ struct CameraView: View {
                 .onPreferenceChange(TopChromeHeightKey.self) { h in
                     // Ignore sub-point jitter so the drawer doesn't relayout every frame.
                     if abs(h - measuredTopChromeH) >= 1 { measuredTopChromeH = h }
+                }
+                .onPreferenceChange(BottomChromeHeightKey.self) { h in
+                    if abs(h - measuredBottomChromeH) >= 1 { measuredBottomChromeH = h }
                 }
 
                 // Side chrome: controls drawer (left) + filter rail (right),
@@ -635,20 +653,8 @@ struct CameraView: View {
                             }
                         )
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 132)
+                        .padding(.bottom, bottomScrim + 12 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
                     }
-                    .zIndex(90)
-                    .transition(.opacity)
-                }
-
-                if captureReadiness.isOptimizedCaptureReady,
-                   FeatureFlags().captureReadyUIEnabled {
-                    VStack {
-                        Spacer()
-                        CaptureReadyBanner()
-                            .padding(.bottom, 132)
-                    }
-                    .allowsHitTesting(false)
                     .zIndex(90)
                     .transition(.opacity)
                 }
@@ -801,10 +807,17 @@ struct CameraView: View {
         }
         // Dismiss Scene keyboard on finder tap (also sets AE/AF).
         if sceneFieldFocused { dismissSceneKeyboard() }
-        // Keep focus taps out of top/bottom chrome so flash / flip / ··· stay tappable.
+        // Keep focus taps out of the measured top/bottom chrome so Photo/Video,
+        // flash / flip / ···, and the scene field stay tappable.
         let y = location.y
         let kbPad = keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0
-        guard y > topChromeH, y < size.height - bottomScrim - kbPad else { return }
+        guard FinderChromeLayout.allowsFocusTap(
+            y: y,
+            viewHeight: size.height,
+            topChrome: topChromeH,
+            bottomChrome: bottomScrim,
+            keyboardPad: kbPad
+        ) else { return }
         let pt = CGPoint(
             x: location.x / size.width,
             y: location.y / size.height
@@ -842,7 +855,7 @@ struct CameraView: View {
         )
     }
 
-    private func topOverlay(compact: Bool, topSafeInset: CGFloat) -> some View {
+    private func topOverlay(compact: Bool, width: CGFloat, topSafeInset: CGFloat) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 4) {
                 floatingIcon(
@@ -937,7 +950,7 @@ struct CameraView: View {
 
             // Statuses live on top — the center of the finder stays clear.
             // Single status line, then the chip row.
-            statusSection(compact: compact)
+            statusSection(compact: compact, width: width)
         }
         .padding(.horizontal, compact ? 10 : 14)
         // Sit snug under status bar / Dynamic Island (inset + ~6pt clearance).
@@ -957,8 +970,18 @@ struct CameraView: View {
 
     /// Statuses on top: single status line + chip row. The center of the
     /// finder stays clear for the actual photography.
-    private func statusSection(compact: Bool) -> some View {
+    private func statusSection(compact: Bool, width: CGFloat) -> some View {
         let hPad: CGFloat = compact ? 10 : 14
+        let showsHSL: Bool = {
+            if case .ready = optimizer.phase { return true }
+            return false
+        }()
+        let showsLook = lookChipMode != nil
+        let stackChips = FinderChromeLayout.stacksHSLAndLook(
+            width: width,
+            hasHSL: showsHSL,
+            hasLook: showsLook
+        )
         return VStack(spacing: compact ? 6 : 8) {
             // Single primary status: the transient selfie pill *replaces* the status
             // for ~2 s (never stacks), then busy Recommend/AO, or ready warnings.
@@ -993,73 +1016,90 @@ struct CameraView: View {
                 )
             }
 
-            // One chip row: the look chip. The scene text field lives at the
-            // bottom — always visible, with its mic button.
-            HStack(spacing: 8) {
-                if case .ready = optimizer.phase {
-                    Button {
-                        openControlsDrawer(tab: .core)
-                    } label: {
-                        Text(session.colorGrade.finderLabel)
-                            .font(AppTheme.monoSm())
-                            .foregroundStyle(AppTheme.ink)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(AppTheme.agentStatusBg)
-                                    .overlay(Capsule().stroke(AppTheme.border.opacity(0.7), lineWidth: 1))
-                            )
+            // HSL and the look chip share a row only when they fit. On phones
+            // they stack so Apply / Dismiss stay on one line.
+            Group {
+                if stackChips {
+                    VStack(spacing: compact ? 6 : 8) {
+                        if showsHSL { hslReadoutChip }
+                        if showsLook { lookChipView.frame(maxWidth: .infinity) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hue saturation luminosity \(session.colorGrade.finderLabel)")
-                    .accessibilityHint("Opens color dials")
-                    .accessibilityIdentifier("camera.hslReadout")
-                }
-                if let mode = lookChipMode {
-                    LookChip(
-                        mode: mode,
-                        onApply: {
-                            if let look = optimizer.suggestedLook {
-                                Analytics.shared.track("look_applied", props: ["look_id": look.id, "source": "chip"])
-                            }
-                            optimizer.applySuggestedLook(session: session)
-                        },
-                        onDismiss: {
-                            if let look = optimizer.suggestedLook {
-                                Analytics.shared.track("look_dismissed", props: ["look_id": look.id, "source": "chip"])
-                            }
-                            optimizer.dismissSuggestedLook()
-                        },
-                        onClear: {
-                            if let look = session.activeCreativeLook {
-                                let auto = look.id == optimizer.autoAppliedLookId
-                                Analytics.shared.track("look_undone", props: [
-                                    "look_id": look.id,
-                                    "auto_applied": auto ? "1" : "0",
-                                    "rank": "1",
-                                    "source": "chip",
-                                ])
-                                if auto { optimizer.autoAppliedLookId = nil }
-                            }
-                            session.clearActiveLook()
-                        },
-                        onOpenLooks: {
-                            openControlsDrawer(tab: .looks)
-                        }
-                    )
+                } else {
+                    HStack(spacing: 8) {
+                        if showsHSL { hslReadoutChip }
+                        if showsLook { lookChipView }
+                    }
                 }
             }
             .padding(.horizontal, hPad)
         }
     }
 
-    private func bottomOverlay(compact: Bool, width: CGFloat, scrimHeight: CGFloat, bottomSafeInset: CGFloat) -> some View {
+    private var hslReadoutChip: some View {
+        Button {
+            openControlsDrawer(tab: .core)
+        } label: {
+            Text(session.colorGrade.finderLabel)
+                .font(AppTheme.monoSm())
+                .foregroundStyle(AppTheme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule()
+                        .fill(AppTheme.agentStatusBg)
+                        .overlay(Capsule().stroke(AppTheme.border.opacity(0.7), lineWidth: 1))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hue saturation luminosity \(session.colorGrade.finderLabel)")
+        .accessibilityHint("Opens color dials")
+        .accessibilityIdentifier("camera.hslReadout")
+    }
+
+    @ViewBuilder
+    private var lookChipView: some View {
+        if let mode = lookChipMode {
+            LookChip(
+                mode: mode,
+                onApply: {
+                    if let look = optimizer.suggestedLook {
+                        Analytics.shared.track("look_applied", props: ["look_id": look.id, "source": "chip"])
+                    }
+                    optimizer.applySuggestedLook(session: session)
+                },
+                onDismiss: {
+                    if let look = optimizer.suggestedLook {
+                        Analytics.shared.track("look_dismissed", props: ["look_id": look.id, "source": "chip"])
+                    }
+                    optimizer.dismissSuggestedLook()
+                },
+                onClear: {
+                    if let look = session.activeCreativeLook {
+                        let auto = look.id == optimizer.autoAppliedLookId
+                        Analytics.shared.track("look_undone", props: [
+                            "look_id": look.id,
+                            "auto_applied": auto ? "1" : "0",
+                            "rank": "1",
+                            "source": "chip",
+                        ])
+                        if auto { optimizer.autoAppliedLookId = nil }
+                    }
+                    session.clearActiveLook()
+                },
+                onOpenLooks: {
+                    openControlsDrawer(tab: .looks)
+                }
+            )
+        }
+    }
+
+    private func bottomOverlay(compact: Bool, width: CGFloat, bottomSafeInset: CGFloat) -> some View {
         let hPad: CGFloat = width <= 320 ? 8 : (compact ? 12 : 16)
 
         return VStack(spacing: compact ? 6 : 8) {
             // Bottom holds the controls: scene field + mic, then the shutter
-            // flanked by Auto Optimize. Statuses live on top; the center stays clear.
+            // flanked by Auto Optimize, then Photo/Video. Statuses live on top.
 
             // Scene text field — always visible, with the mic button inline.
             sceneFieldRow(compact: compact)
@@ -1083,6 +1123,7 @@ struct CameraView: View {
                         Image(systemName: "shuffle")
                         Text("Also try: \(optimizer.alsoTryRecipeTitle ?? alsoId)")
                             .font(AppTheme.caption())
+                            .lineLimit(1)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -1092,7 +1133,19 @@ struct CameraView: View {
                 .padding(.horizontal, hPad)
             }
 
+            if captureReadiness.isOptimizedCaptureReady,
+               FeatureFlags().captureReadyUIEnabled {
+                CaptureReadyBanner()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             shutterRow(compact: compact, hPad: hPad)
+
+            // Photo/Video sits on the bottom row, inside the chrome, with 44 pt
+            // targets so a tap cannot fall through to tap-to-focus.
+            mediaModePicker
+                .padding(.horizontal, hPad)
 
             if let captureError {
                 Text(captureError)
@@ -1104,14 +1157,15 @@ struct CameraView: View {
         .padding(.bottom, 10 + bottomSafeInset)
         .padding(.top, 8)
         .frame(maxWidth: .infinity)
+        // Absorb near-misses on chrome so they never reach the finder tap.
+        .contentShape(Rectangle())
+        .simultaneousGesture(finderPinchZoom)
         .background(
             LinearGradient(
-                colors: [.clear, AppTheme.cameraScrim],
+                colors: [.clear, AppTheme.cameraScrimStrong],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: scrimHeight)
-            .frame(maxHeight: .infinity, alignment: .bottom)
             .allowsHitTesting(false)
         )
     }
@@ -1203,7 +1257,6 @@ struct CameraView: View {
         let sideSlot: CGFloat = compact ? 108 : 124
 
         return VStack(spacing: 4) {
-            mediaModePicker
             // Mode announced once, small label above the shutter.
             if session.isRecording, let started = session.recordingStartedAt {
                 TimelineView(.periodic(from: started, by: 0.25)) { context in
@@ -2516,7 +2569,11 @@ struct CameraView: View {
     }
 
     private var mediaModePicker: some View {
-        HStack(spacing: 16) {
+        let canSwitch = VideoCapturePolicy.canSwitchMediaMode(
+            isRecording: session.isRecording,
+            isFinishing: session.isFinishingRecording
+        )
+        return HStack(spacing: 0) {
             ForEach(MediaMode.allCases) { mode in
                 Button {
                     Task { await session.setMediaMode(mode) }
@@ -2524,17 +2581,31 @@ struct CameraView: View {
                     Text(mode.label.uppercased())
                         .font(AppTheme.overline())
                         .foregroundStyle(session.mediaMode == mode ? AppTheme.ink : AppTheme.inkSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: FinderChromeLayout.mediaModeMinHit)
+                        .contentShape(Rectangle())
+                        .background(
+                            Capsule()
+                                .fill(session.mediaMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                        )
                 }
                 .buttonStyle(.plain)
-                .disabled(!VideoCapturePolicy.canSwitchMediaMode(
-                    isRecording: session.isRecording,
-                    isFinishing: session.isFinishingRecording
-                ))
+                .disabled(!canSwitch)
                 .accessibilityLabel(mode.label)
+                .accessibilityIdentifier("camera.mediaMode.\(mode.rawValue)")
                 .accessibilityAddTraits(session.mediaMode == mode ? .isSelected : [])
             }
         }
-        .padding(.bottom, 2)
+        .padding(3)
+        .frame(maxWidth: 240)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.45))
+                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        )
+        .opacity(canSwitch ? 1 : 0.55)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Photo or video")
     }
 
     private func handleShutter() async {
@@ -3169,6 +3240,14 @@ final class RecommendStreamStartFlag: @unchecked Sendable {
 
 /// Height of the camera top chrome (incl. the safe-area top padding).
 private struct TopChromeHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Height of the camera bottom chrome (scene, banners, shutter, Photo/Video).
+private struct BottomChromeHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())

@@ -1,0 +1,99 @@
+import CoreGraphics
+import XCTest
+@testable import PhotoRecipes
+
+/// Finder chrome: Photo/Video hit targets, tap-to-focus exclusion against the
+/// measured bottom overlay, and HSL / look chip stacking.
+final class FinderChromeLayoutTests: XCTestCase {
+
+    /// iPhone 15 / 16 portrait with a tall bottom overlay: scene field, Also try,
+    /// Settings applied, shutter, and the Photo/Video switch.
+    private let phoneHeight: CGFloat = 852
+    private let safeBottom: CGFloat = 34
+    /// Old shutter-only scrim that `handleFinderTap` used as the focus floor.
+    private var oldBottomScrim: CGFloat { 136 + safeBottom }
+    /// Measured chrome after the scene field, Also try, and banners stack up.
+    private let measuredBottomChrome: CGFloat = 280
+
+    func testMediaModeHitTargetMeetsHIGMinimum() {
+        XCTAssertGreaterThanOrEqual(FinderChromeLayout.mediaModeMinHit, 44)
+    }
+
+    func testBottomChromeHeight_prefersMeasuredOverlay() {
+        XCTAssertEqual(
+            FinderChromeLayout.bottomChromeHeight(measured: 280, fallback: oldBottomScrim),
+            280
+        )
+        XCTAssertEqual(
+            FinderChromeLayout.bottomChromeHeight(measured: 0, fallback: oldBottomScrim),
+            oldBottomScrim
+        )
+    }
+
+    func testFocusTap_oldScrimLetsPhotoVideoMissesThrough() {
+        // Photo/Video sat ~190 pt above the bottom of an 852 pt phone — above
+        // the old 170 pt shutter scrim, so a miss focused the finder.
+        let pickerY = phoneHeight - 190
+        XCTAssertGreaterThan(pickerY, 64 + 59, "still below the top chrome estimate")
+        XCTAssertLessThan(
+            pickerY,
+            phoneHeight - oldBottomScrim,
+            "the old shutter-only floor treated the Photo/Video row as finder"
+        )
+    }
+
+    func testFocusTap_measuredChromeIgnoresPhotoVideoRow() {
+        let pickerY = phoneHeight - 190
+        XCTAssertFalse(
+            FinderChromeLayout.allowsFocusTap(
+                y: pickerY,
+                viewHeight: phoneHeight,
+                topChrome: 160,
+                bottomChrome: measuredBottomChrome,
+                keyboardPad: 0
+            ),
+            "a miss on Photo/Video must not tap-to-focus"
+        )
+    }
+
+    func testFocusTap_centerFinderStillFocuses() {
+        XCTAssertTrue(
+            FinderChromeLayout.allowsFocusTap(
+                y: phoneHeight / 2,
+                viewHeight: phoneHeight,
+                topChrome: 160,
+                bottomChrome: measuredBottomChrome,
+                keyboardPad: 0
+            )
+        )
+    }
+
+    func testFocusTap_topChromeAndKeyboardPadAreExcluded() {
+        XCTAssertFalse(
+            FinderChromeLayout.allowsFocusTap(
+                y: 80,
+                viewHeight: phoneHeight,
+                topChrome: 160,
+                bottomChrome: measuredBottomChrome,
+                keyboardPad: 0
+            )
+        )
+        XCTAssertFalse(
+            FinderChromeLayout.allowsFocusTap(
+                y: phoneHeight - measuredBottomChrome - 120,
+                viewHeight: phoneHeight,
+                topChrome: 160,
+                bottomChrome: measuredBottomChrome,
+                keyboardPad: 300
+            )
+        )
+    }
+
+    func testHSLAndLookChip_stackOnPhoneWidths() {
+        XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: true))
+        XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 375, hasHSL: true, hasLook: true))
+        XCTAssertFalse(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: false))
+        XCTAssertFalse(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: false, hasLook: true))
+        XCTAssertFalse(FinderChromeLayout.stacksHSLAndLook(width: 744, hasHSL: true, hasLook: true))
+    }
+}
