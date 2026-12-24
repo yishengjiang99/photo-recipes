@@ -36,6 +36,10 @@ plus `idx_telemetry_created (created_at)` if missing (`ALGORITHM=INPLACE, LOCK=N
 - Web: `src/lib/analytics.ts` — `initAnalytics()` / `track(event, props)`
 - iOS: `Analytics.shared.track` → `APIClient.postTelemetry`
 
+## Auto Optimize analyses
+
+- [Build 91 first production feature vectors](./auto-optimize/build-91-telemetry.md) — 2026-12-23 dump, code-verified hygiene bugs, and how to use the new fields for scorer training, shadow mode, verify/AE, and latency.
+
 ## Funnels
 
 See [telemetry-funnels.md](./telemetry-funnels.md). Ops:
