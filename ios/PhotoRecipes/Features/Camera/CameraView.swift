@@ -89,6 +89,9 @@ struct CameraView: View {
     /// Scene TextField focus + keyboard avoidance (full-bleed finder ignores safe area).
     @FocusState private var sceneFieldFocused: Bool
     @State private var keyboardHeight: CGFloat = 0
+    /// True from keyboard show until hide. Combined with field focus so the look
+    /// rail stays hidden even if one of the two signals lags.
+    @State private var keyboardVisible = false
 
     /// Recommend state — the finder button is removed; /api/recommend stays wired
     /// for Ask (··· → Coach) and voice flows, which drive runRecommend() directly.
@@ -248,10 +251,26 @@ struct CameraView: View {
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let screen = UIScreen.main.bounds
             let overlap = max(0, screen.maxY - frame.origin.y)
-            withAnimation(.easeOut(duration: 0.22)) { keyboardHeight = overlap }
+            withAnimation(.easeOut(duration: 0.22)) {
+                keyboardHeight = overlap
+                keyboardVisible = overlap > 0
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let overlap = max(0, UIScreen.main.bounds.maxY - frame.origin.y)
+            keyboardHeight = overlap
+            keyboardVisible = overlap > 0
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(.easeOut(duration: 0.22)) { keyboardHeight = 0 }
+            withAnimation(.easeOut(duration: 0.22)) {
+                keyboardHeight = 0
+                keyboardVisible = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardHeight = 0
+            keyboardVisible = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             // Keep video-output frames upright for Vision when the interface rotates.
@@ -1480,17 +1499,17 @@ struct CameraView: View {
             .offset(x: showControlsDrawer ? 0 : -drawerW)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: showControlsDrawer)
 
-            // Filter rail pinned to the right edge.
-            filterRail(compact: compact)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .padding(.trailing, SideChromeLayout.railTrailingPad)
-                .opacity(showsRail ? 1 : 0)
-                .offset(x: showsRail ? 0 : SideChromeLayout.railWidth + SideChromeLayout.railTrailingPad)
-                .allowsHitTesting(showsRail)
-                .accessibilityHidden(!showsRail)
-                .animation(.spring(response: 0.32, dampingFraction: 0.82), value: showsRail)
+            // Filter rail pinned to the right edge. Removed from the hierarchy
+            // while the drawer or scene keyboard is up, so it cannot cover Optimize.
+            if showsRail {
+                filterRail(compact: compact)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.trailing, SideChromeLayout.railTrailingPad)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .animation(.easeOut(duration: 0.2), value: topInset)
+        .animation(.easeOut(duration: 0.22), value: showsRail)
         .padding(.top, topInset)
         .padding(.bottom, bottomInset + 12)
     }
@@ -2412,9 +2431,13 @@ struct CameraView: View {
     }
 
     /// Scene field focused or the software keyboard still covering the finder.
-    /// Either state hides the right-hand look rail.
+    /// Any of these signals hides the right-hand look rail.
     private var sceneKeyboardActive: Bool {
-        sceneFieldFocused || keyboardHeight > 0
+        FinderChromeLayout.sceneKeyboardActive(
+            fieldFocused: sceneFieldFocused,
+            keyboardVisible: keyboardVisible,
+            keyboardHeight: keyboardHeight
+        )
     }
 
     private func dismissSceneKeyboard() {
@@ -2587,7 +2610,14 @@ struct CameraView: View {
         return HStack(spacing: 0) {
             ForEach(MediaMode.allCases) { mode in
                 Button {
-                    Task { await session.setMediaMode(mode) }
+                    Task {
+                        await session.setMediaMode(mode)
+                        // A failed session reconfigure reverts the mode. Surface
+                        // that error so a Video tap does not look like a miss.
+                        if session.mediaMode != mode, let message = session.errorMessage {
+                            captureError = message
+                        }
+                    }
                 } label: {
                     Text(mode.label.uppercased())
                         .font(AppTheme.overline())

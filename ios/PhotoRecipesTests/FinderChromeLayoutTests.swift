@@ -89,6 +89,13 @@ final class FinderChromeLayoutTests: XCTestCase {
         )
     }
 
+    func testSceneKeyboardActive_hidesRailFromAnySignal() {
+        XCTAssertTrue(FinderChromeLayout.sceneKeyboardActive(fieldFocused: true, keyboardVisible: false, keyboardHeight: 0))
+        XCTAssertTrue(FinderChromeLayout.sceneKeyboardActive(fieldFocused: false, keyboardVisible: true, keyboardHeight: 0))
+        XCTAssertTrue(FinderChromeLayout.sceneKeyboardActive(fieldFocused: false, keyboardVisible: false, keyboardHeight: 320))
+        XCTAssertFalse(FinderChromeLayout.sceneKeyboardActive(fieldFocused: false, keyboardVisible: false, keyboardHeight: 0))
+    }
+
     func testHSLAndLookChip_stackOnPhoneWidths() {
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 393, hasHSL: true, hasLook: true))
         XCTAssertTrue(FinderChromeLayout.stacksHSLAndLook(width: 375, hasHSL: true, hasLook: true))

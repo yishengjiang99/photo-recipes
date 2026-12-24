@@ -46,4 +46,14 @@ enum FinderChromeLayout {
     static func stacksHSLAndLook(width: CGFloat, hasHSL: Bool, hasLook: Bool) -> Bool {
         hasHSL && hasLook && width < stackChipsBelowWidth
     }
+
+    /// Keyboard is active when the scene field is focused or the keyboard still
+    /// covers the finder. Used to hide the look rail and lift the bottom chrome.
+    static func sceneKeyboardActive(
+        fieldFocused: Bool,
+        keyboardVisible: Bool,
+        keyboardHeight: CGFloat
+    ) -> Bool {
+        fieldFocused || keyboardVisible || keyboardHeight > 0
+    }
 }
