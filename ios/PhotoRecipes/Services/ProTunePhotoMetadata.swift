@@ -53,10 +53,12 @@ enum ProTunePhotoMetadata {
     }
 
     static func read(from source: CGImageSource) -> ProTuneCaptureMetadata? {
-        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-            return nil
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let json = jsonFromProperties(props),
+           let decoded = decodeJSON(json) {
+            return decoded
         }
-        if let json = jsonFromProperties(props), let decoded = decodeJSON(json) {
+        if let json = jsonFromXMP(source), let decoded = decodeJSON(json) {
             return decoded
         }
         return nil
@@ -159,9 +161,13 @@ enum ProTunePhotoMetadata {
             props[kCGImagePropertyPNGDictionary] = png
         }
 
+        if let xmp = makeXMP(json: json, software: metadata.software) {
+            props[kCGImageDestinationMetadata] = xmp
+            props[kCGImageDestinationMergeMetadata] = kCFBooleanTrue
+        }
+
         let destData = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(destData, uti, 1, nil) else { return nil }
-        attachXMP(dest, json: json, software: metadata.software)
         CGImageDestinationAddImageFromSource(dest, source, 0, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return destData as Data
@@ -199,6 +205,19 @@ enum ProTunePhotoMetadata {
         return nil
     }
 
+    private static func jsonFromXMP(_ source: CGImageSource) -> String? {
+        guard let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return nil }
+        var found: String?
+        CGImageMetadataEnumerateTagsUsingBlock(metadata, "protune:Capture" as CFString, nil) { _, tag in
+            if let value = CGImageMetadataTagCopyValue(tag) as? String, looksLikeProTuneJSON(value) {
+                found = value
+                return false
+            }
+            return true
+        }
+        return found
+    }
+
     private static func looksLikeProTuneJSON(_ text: String) -> Bool {
         text.contains("\"app\"") && text.contains("ProTune") && text.contains("schemaVersion")
     }
@@ -220,7 +239,7 @@ enum ProTunePhotoMetadata {
         return merged
     }
 
-    private static func attachXMP(_ dest: CGImageDestination, json: String, software: String) {
+    private static func makeXMP(json: String, software: String) -> CGMutableImageMetadata? {
         let metadata = CGImageMetadataCreateMutable()
         CGImageMetadataRegisterNamespaceForPrefix(
             metadata,
@@ -231,7 +250,7 @@ enum ProTunePhotoMetadata {
         CGImageMetadataSetValueWithPath(metadata, nil, "protune:Capture" as CFString, json as CFString)
         CGImageMetadataSetValueWithPath(metadata, nil, "xmp:CreatorTool" as CFString, software as CFString)
         CGImageMetadataSetValueWithPath(metadata, nil, "dc:creator" as CFString, ProTuneCaptureMetadata.appName as CFString)
-        CGImageDestinationSetMetadata(dest, metadata)
+        return metadata
     }
 
     private static func isHEIC(_ data: Data) -> Bool {
