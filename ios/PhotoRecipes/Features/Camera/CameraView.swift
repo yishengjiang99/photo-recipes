@@ -39,7 +39,12 @@ struct CameraView: View {
     @State private var measuredTopChromeH: CGFloat = 0
     // Last captured photo for the finder thumbnail.
     @State private var lastCaptureImage: UIImage?
+    /// JPEG bytes of the latest capture, kept so the post-capture editor can open the same still.
+    @State private var lastCaptureJPEG: Data?
     @State private var showLastPhoto = false
+    @State private var showPhotoEditor = false
+    /// Set by the last-photo viewer so the editor opens after that cover finishes dismissing.
+    @State private var openEditorAfterViewer = false
     @State private var isCapturing = false
     /// In-flight video stop + Photos save. A second Stop / background waits
     /// on this task instead of starting another `stopRecording`.
@@ -378,9 +383,24 @@ struct CameraView: View {
             .environmentObject(router)
             .presentationDetents([.medium, .large])
         }
-        .fullScreenCover(isPresented: $showLastPhoto) {
+        .fullScreenCover(isPresented: $showLastPhoto, onDismiss: {
+            if openEditorAfterViewer {
+                openEditorAfterViewer = false
+                showPhotoEditor = true
+            }
+        }) {
             if let img = lastCaptureImage {
-                LastPhotoViewer(image: img)
+                LastPhotoViewer(image: img) {
+                    openEditorAfterViewer = true
+                    showLastPhoto = false
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showPhotoEditor) {
+            if let jpeg = lastCaptureJPEG {
+                FinalCapEditorView(jpeg: jpeg) { edited in
+                    lastCaptureImage = edited
+                }
             }
         }
     }
@@ -2147,6 +2167,7 @@ struct CameraView: View {
             let data = try await session.capturePhoto()
             // Refresh the finder last-photo thumbnail.
             if let img = UIImage(data: data) { lastCaptureImage = img }
+            lastCaptureJPEG = data
             // Unlock shutter ASAP — feedback overlays must not gate the next shot.
             isCapturing = false
             optimizer.isUserCaptureInFlight = false
@@ -3071,6 +3092,7 @@ struct ApplyBurstBanner: View {
 /// Full-screen view of the most recent capture (pinch to zoom, tap ✕ to return to the finder).
 private struct LastPhotoViewer: View {
     let image: UIImage
+    var onEdit: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -3091,15 +3113,28 @@ private struct LastPhotoViewer: View {
                 .onTapGesture(count: 2) {
                     withAnimation(.easeOut(duration: 0.2)) { zoom = zoom > 1 ? 1 : 2.5 }
                 }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .padding(12)
-                    .background(Circle().fill(Color.white.opacity(0.18)))
+            HStack {
+                Button(action: onEdit) {
+                    Text("Edit")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                }
+                .accessibilityLabel("Edit photo")
+                .accessibilityHint("Opens the chat editor for this photo")
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .background(Circle().fill(Color.white.opacity(0.18)))
+                }
+                .accessibilityLabel("Close")
             }
             .padding(16)
-            .accessibilityLabel("Close")
         }
     }
 }
