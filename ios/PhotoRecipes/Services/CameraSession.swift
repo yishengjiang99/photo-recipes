@@ -101,6 +101,11 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var clampMessages: [String] = []
     @Published var applyNotes: [String] = []
     @Published var lensLabel = "1×"
+    /// Live `videoZoomFactor` of the active camera. Pinch, recipe zoom, the
+    /// 1×/2×/3× chips, lens switches and Reset camera all write through here.
+    @Published var zoomFactor: Double = CameraDefaults.zoomFactor
+    @Published var minZoomFactor: Double = 1
+    @Published var maxZoomFactor: Double = 1
     @Published var lastThumb: UIImage?
     @Published var optimizeReason: String?
     /// Debounced subject-area changes (monitorSubjectAreaChange) — CameraView re-runs Auto Optimize.
@@ -380,6 +385,7 @@ final class CameraSession: NSObject, ObservableObject {
                         self.configured = true
                         self.updateCapabilities(device)
                         self.lensLabel = Self.label(for: device.deviceType)
+                        self.publishZoomState(from: device)
                     }
                     cont.resume()
                 } catch {
@@ -494,6 +500,7 @@ final class CameraSession: NSObject, ObservableObject {
                     self.isFront = wantFront
                     self.updateCapabilities(device)
                     self.lensLabel = Self.label(for: device.deviceType)
+                    self.publishZoomState(from: device)
                     self.exposureLocked = false
                     self.focusLocked = false
                     // The input swap recreated the video connection: re-apply
@@ -535,6 +542,20 @@ final class CameraSession: NSObject, ObservableObject {
             maxEV: device.maxExposureTargetBias,
             deviceTypeName: device.deviceType.rawValue
         ))
+        publishZoomState(from: device)
+    }
+
+    /// Mirror the active device's zoom range and current factor into published
+    /// state so the finder pinch and the zoom readout stay in sync after a
+    /// configure, flip, lens switch, recipe apply, or reset.
+    private func publishZoomState(from device: AVCaptureDevice) {
+        minZoomFactor = Double(device.minAvailableVideoZoomFactor)
+        maxZoomFactor = Double(device.maxAvailableVideoZoomFactor)
+        zoomFactor = CameraZoomPolicy.clamp(
+            Double(device.videoZoomFactor),
+            min: minZoomFactor,
+            max: maxZoomFactor
+        )
     }
 
     /// Writes the shutter and returns the completion handler's syncTime
@@ -989,18 +1010,48 @@ final class CameraSession: NSObject, ObservableObject {
         return wrote
     }
 
-    func setZoomFactor(_ factor: Double) {
+    /// Apply a zoom factor on the active camera. Recipe / dial writes announce
+    /// a clamp; live pinch updates pass `announceClamp: false` so holding past
+    /// min/max does not flood `clampMessages`.
+    func setZoomFactor(_ factor: Double, announceClamp: Bool = true) {
         guard let device = input?.device else { return }
         let minZ = Double(device.minAvailableVideoZoomFactor)
         let maxZ = Double(device.maxAvailableVideoZoomFactor)
-        let clamped = min(max(factor, minZ), maxZ)
-        if abs(clamped - factor) > 0.01 {
+        minZoomFactor = minZ
+        maxZoomFactor = maxZ
+        let clamped = CameraZoomPolicy.clamp(factor, min: minZ, max: maxZ)
+        if announceClamp, abs(clamped - factor) > 0.01 {
             clampMessages.append(String(format: "Zoom %.2f× clamped to %.2f×", factor, clamped))
         }
         configure(device) {
+            if device.isRampingVideoZoom {
+                device.cancelVideoZoomRamp()
+            }
             device.videoZoomFactor = CGFloat(clamped)
         }
-        lensLabel = String(format: "%.1f×", clamped)
+        zoomFactor = clamped
+        lensLabel = CameraZoomPolicy.label(clamped)
+    }
+
+    /// Live finder pinch. Scales from the zoom at gesture start and clamps to
+    /// the current camera — no clamp banner, no lens switch.
+    func applyPinchZoom(start: Double, magnification: Double) {
+        let minZ: Double
+        let maxZ: Double
+        if let device = input?.device {
+            minZ = Double(device.minAvailableVideoZoomFactor)
+            maxZ = Double(device.maxAvailableVideoZoomFactor)
+        } else {
+            minZ = minZoomFactor
+            maxZ = maxZoomFactor
+        }
+        let next = CameraZoomPolicy.factor(
+            start: start,
+            magnification: magnification,
+            min: minZ,
+            max: maxZ
+        )
+        setZoomFactor(next, announceClamp: false)
     }
 
     func clearRecipe() {
@@ -1334,6 +1385,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
         if input?.device.uniqueID == device.uniqueID {
             lensLabel = Self.label(for: device.deviceType)
+            publishZoomState(from: device)
             return true
         }
         do {
@@ -1351,6 +1403,7 @@ final class CameraSession: NSObject, ObservableObject {
             input = newIn
             updateCapabilities(device)
             lensLabel = Self.label(for: device.deviceType)
+            publishZoomState(from: device)
             exposureLocked = false
             focusLocked = false
             updateVideoOutputOrientation()
@@ -2155,8 +2208,11 @@ final class CameraSession: NSObject, ObservableObject {
                 if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     device.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
-                let z = min(max(CGFloat(CameraDefaults.zoomFactor), device.minAvailableVideoZoomFactor),
-                            device.maxAvailableVideoZoomFactor)
+                let z = CGFloat(CameraZoomPolicy.clamp(
+                    CameraDefaults.zoomFactor,
+                    min: Double(device.minAvailableVideoZoomFactor),
+                    max: Double(device.maxAvailableVideoZoomFactor)
+                ))
                 device.videoZoomFactor = z
                 if device.hasTorch, device.torchMode != .off, device.isTorchModeSupported(.off) {
                     device.torchMode = .off
@@ -2174,6 +2230,7 @@ final class CameraSession: NSObject, ObservableObject {
                 }
             }
             lensLabel = Self.label(for: device.deviceType)
+            publishZoomState(from: device)
         }
         setSubjectAreaMonitoring(false)
 
@@ -2185,6 +2242,12 @@ final class CameraSession: NSObject, ObservableObject {
         captureMode = target.captureMode
         focusPoint = target.focusPoint
         selectedLens = target.lens
+        zoomFactor = target.zoomFactor
+        if input?.device == nil {
+            lensLabel = "1×"
+            minZoomFactor = 1
+            maxZoomFactor = 1
+        }
         lensPosition = target.lensPosition
         flash = target.flash
         torchOn = target.torchOn

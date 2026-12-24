@@ -188,6 +188,7 @@ final class CameraResetTests: XCTestCase {
         session.captureMode = .manual
         session.focusPoint = CGPoint(x: 0.1, y: 0.9)
         session.selectedLens = .tele
+        session.zoomFactor = 2.5
         session.lensPosition = 0.2
         session.flash = .on
         session.torchOn = true
@@ -213,6 +214,8 @@ final class CameraResetTests: XCTestCase {
         XCTAssertEqual(session.captureMode, .auto)
         XCTAssertNil(session.focusPoint)
         XCTAssertEqual(session.selectedLens, .wide)
+        XCTAssertEqual(session.zoomFactor, 1)
+        XCTAssertEqual(session.lensLabel, "1×")
         XCTAssertEqual(session.lensPosition, 0.5)
         XCTAssertEqual(session.flash, .off)
         XCTAssertFalse(session.torchOn)
@@ -231,6 +234,8 @@ final class CameraResetTests: XCTestCase {
         XCTAssertNil(session.apertureGuidance)
         XCTAssertNil(session.simulatedApertureCoach)
         XCTAssertFalse(session.isModifiedFromDefaults)
+        XCTAssertEqual(session.minZoomFactor, 1)
+        XCTAssertEqual(session.maxZoomFactor, 1)
         // Kept.
         XCTAssertTrue(session.isFront)
         XCTAssertFalse(session.showGrid)
