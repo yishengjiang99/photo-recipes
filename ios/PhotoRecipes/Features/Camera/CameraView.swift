@@ -124,61 +124,7 @@ struct CameraView: View {
     @State private var captureReadyEmittedForRun: String?
 
     var body: some View {
-        ZStack {
-            AppTheme.bg.ignoresSafeArea()
-            KeyboardChromeObserver(
-                onKeyboard: { height, visible in
-                    NSLog("ProTune keyboard visible=%d height=%.0f", visible ? 1 : 0, height)
-                    withAnimation(.easeOut(duration: 0.22)) {
-                        keyboardHeight = height
-                        keyboardVisible = visible
-                    }
-                    if !visible && !sceneFieldFocused {
-                        sceneFieldEditing = false
-                    }
-                },
-                onEditing: { editing in
-                    NSLog("ProTune scene editing=%d", editing ? 1 : 0)
-                    sceneFieldEditing = editing
-                }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            switch session.auth {
-            case .authorized:
-                viewfinder
-            case .notDetermined:
-                permissionCover(
-                    title: "Camera access",
-                    body: "ProTune AI Camera needs the camera to apply field recipes to live capture.",
-                    primary: "Continue",
-                    primaryAction: {
-                        Task {
-                            await session.checkAuth()
-                            if session.auth == .authorized {
-                                await startCameraPipeline()
-                            }
-                        }
-                    },
-                    secondary: "Not now",
-                    secondaryAction: { router.selectedTab = .library }
-                )
-            case .denied, .restricted:
-                permissionCover(
-                    title: "Camera is off",
-                    body: "Enable camera in Settings to shoot with recipes.",
-                    primary: "Open Settings",
-                    primaryAction: {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    },
-                    secondary: "Browse recipes",
-                    secondaryAction: { router.selectedTab = .library }
-                )
-            }
-        }
+        cameraRoot
         .task {
             isCameraOnScreen = true
             await session.checkAuth()
@@ -437,10 +383,73 @@ struct CameraView: View {
         }
     }
 
+    private var cameraRoot: some View {
+        ZStack {
+            AppTheme.bg.ignoresSafeArea()
+            KeyboardChromeObserver(
+                onKeyboard: { height, visible in
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        keyboardHeight = height
+                        keyboardVisible = visible
+                    }
+                    if !visible && !sceneFieldFocused {
+                        sceneFieldEditing = false
+                    }
+                },
+                onEditing: { editing in
+                    sceneFieldEditing = editing
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            switch session.auth {
+            case .authorized:
+                viewfinder
+            case .notDetermined:
+                permissionCover(
+                    title: "Camera access",
+                    body: "ProTune AI Camera needs the camera to apply field recipes to live capture.",
+                    primary: "Continue",
+                    primaryAction: {
+                        Task {
+                            await session.checkAuth()
+                            if session.auth == .authorized {
+                                await startCameraPipeline()
+                            }
+                        }
+                    },
+                    secondary: "Not now",
+                    secondaryAction: { router.selectedTab = .library }
+                )
+            case .denied, .restricted:
+                permissionCover(
+                    title: "Camera is off",
+                    body: "Enable camera in Settings to shoot with recipes.",
+                    primary: "Open Settings",
+                    primaryAction: {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    },
+                    secondary: "Browse recipes",
+                    secondaryAction: { router.selectedTab = .library }
+                )
+            }
+        }
+    }
+
     // MARK: - Full-bleed viewfinder
 
     private var viewfinder: some View {
         GeometryReader { geo in
+            finderLayers(geo: geo)
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Split out of `viewfinder` so the compiler can type-check the finder stack.
+    private func finderLayers(geo: GeometryProxy) -> some View {
             // Preview ignores safe area (full-bleed). GeometryReader does too, so
             // geo.safeAreaInsets is typically zero — read the key window instead.
             let safe = Self.keyWindowSafeAreaInsets()
@@ -458,255 +467,9 @@ struct CameraView: View {
                 fallback: topChromeFallback
             )
             ZStack {
-                CameraPreviewView(
-                    session: session.session,
-                    previewLUTId: comparingOriginal ? nil : session.previewLUTId,
-                    creativeLook: comparingOriginal ? nil : session.activeCreativeLook,
-                    colorGrade: comparingOriginal ? .identity : session.colorGrade,
-                    gradedPreviewImage: comparingOriginal ? nil : session.gradedPreviewImage,
-                    onPreviewLayer: { layer in
-                        // UI → device point-of-interest conversion for tap-to-focus
-                        // and Auto Optimize's Vision → device path. Also re-applies
-                        // the video-output rotation now the session is streaming.
-                        session.devicePointConverter = PreviewLayerDevicePointConverter(layer: layer)
-                        session.updateVideoOutputOrientation()
-                    }
-                )
-                    .ignoresSafeArea()
-                    .simultaneousGesture(finderPinchZoom)
-                    .simultaneousGesture(
-                        SpatialTapGesture().onEnded { value in
-                            handleFinderTap(
-                                at: value.location,
-                                size: geo.size,
-                                topChromeH: topChromeH,
-                                bottomScrim: bottomScrim,
-                                safeBottom: safeBottom
-                            )
-                        }
-                    )
-                    .accessibilityHint("Pinch to zoom the live camera")
-
-                if session.showGrid {
-                    ruleOfThirds.allowsHitTesting(false)
-                }
-
-                if let pt = session.focusPoint {
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(session.focusLocked ? AppTheme.aeLock : Color.white, lineWidth: 1.5)
-                        .frame(width: 64, height: 64)
-                        .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
-                        .allowsHitTesting(false)
-                }
-
-                if CameraZoomPolicy.showsReadout(zoom: session.zoomFactor, isPinching: isPinchingZoom) {
-                    zoomReadout(bottomInset: bottomScrim)
-                        .allowsHitTesting(false)
-                        .zIndex(8)
-                }
-
-                if showsPanCues, let cue = activePanCue {
-                    ViewfinderPanCuesView(
-                        cue: cue,
-                        bottomInset: bottomScrim + 24,
-                        topInset: (compact ? 52 : 64) + safeTop
-                    )
-                    .allowsHitTesting(false)
-                }
-
-                // Transient applied moment: warm edge glow (+ face bracket on a selfie
-                // AO). Under the chrome, never hit-testable, gone in ≤ 2 s.
-                if let feedback = appliedFeedback {
-                    AppliedFeedbackOverlay(
-                        state: feedback,
-                        bracketRect: AppliedFeedbackState.bracketRect(
-                            faceBox: feedback.showsBracket ? feedback.faceBox : nil,
-                            in: geo.size,
-                            // Below the measured top chrome (status + look chip), like the drawer.
-                            topInset: SideChromeLayout.topInset(
-                                fixedTopChrome: topChromeH,
-                                measuredTopChrome: measuredTopChromeH
-                            ),
-                            bottomInset: bottomScrim,
-                            drawerOpen: showControlsDrawer
-                        )
-                    )
-                    .transition(.opacity)
-                    .zIndex(9)
-                }
-
-                // Mid-finder AO apply burst — impossible to miss dial writes.
-                if showApplyBurst, !optimizer.coreDiffs.isEmpty {
-                    ApplyBurstBanner(diffs: optimizer.coreDiffs)
-                        .padding(.horizontal, 20)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .allowsHitTesting(false)
-                        .zIndex(15)
-                }
-
-                VStack(spacing: 0) {
-                    topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop)
-                        .background(
-                            GeometryReader { g in
-                                Color.clear.preference(key: TopChromeHeightKey.self, value: g.size.height)
-                            }
-                        )
-                        .zIndex(12)
-                    Spacer(minLength: 0)
-                        // Tap empty finder to dismiss Scene keyboard. Pinch
-                        // lives here too: this spacer sits above the preview,
-                        // so a two-finger zoom on the open finder lands on it.
-                        .contentShape(Rectangle())
-                        .onTapGesture { dismissSceneKeyboard() }
-                        .simultaneousGesture(finderPinchZoom)
-                }
-                .zIndex(10)
-                .onPreferenceChange(TopChromeHeightKey.self) { h in
-                    // Ignore sub-point jitter so the drawer doesn't relayout every frame.
-                    if abs(h - measuredTopChromeH) >= 1 { measuredTopChromeH = h }
-                }
-
-                // Side chrome: controls drawer (left) + filter rail (right),
-                // between the top/bottom chrome and the capture feedback.
-                sideChrome(
-                    compact: compact,
-                    screenWidth: geo.size.width,
-                    topInset: SideChromeLayout.topInset(
-                        fixedTopChrome: topChromeH,
-                        measuredTopChrome: measuredTopChromeH
-                    ),
-                    bottomInset: bottomScrim
-                )
-                .zIndex(11)
-
-                // Bottom chrome sits above the look rail so a rail button cannot
-                // steal the Video tap. Photo/Video stays in this stack, above
-                // any capture-error line, so the error is never covered.
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                        .allowsHitTesting(false)
-                    bottomOverlay(
-                        compact: compact,
-                        width: geo.size.width,
-                        bottomSafeInset: safeBottom
-                    )
-                    .background(
-                        GeometryReader { g in
-                            Color.clear.preference(key: BottomChromeHeightKey.self, value: g.size.height)
-                        }
-                    )
-                    // Pad chrome above the software keyboard (finder ignoresSafeArea, so
-                    // SwiftUI's default avoidance does not lift Scene / AO / shutter).
-                    Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
-                }
-                .zIndex(12)
-                .animation(.easeOut(duration: 0.22), value: keyboardHeight)
-                .onPreferenceChange(BottomChromeHeightKey.self) { h in
-                    if abs(h - measuredBottomChromeH) >= 1 { measuredBottomChromeH = h }
-                }
-
-                // Capture feedback ABOVE chrome + preview (B20 sat at zIndex 8–9 under chrome 10;
-                // ~80ms flash was also easy to miss; heavy haptic was gated on Photos save).
-                if let freeze = captureFreezeImage {
-                    Image(uiImage: freeze)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .zIndex(90)
-                }
-                if showCaptureFlash {
-                    Color.white
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .zIndex(91)
-                }
-                if showSavedChip {
-                    VStack {
-                        Spacer(minLength: 0)
-                        Text("Saved")
-                            .font(AppTheme.caption())
-                            .foregroundStyle(AppTheme.ink)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule()
-                                    .fill(AppTheme.agentStatusBg)
-                                    .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
-                            )
-                            .padding(.bottom, bottomScrim + 4 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
-                    }
-                    .allowsHitTesting(false)
-                    .zIndex(92)
-                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                }
-                // Section D: opt-in bracket capture progress — small,
-                // non-modal, above the saved chip while it runs.
-                if bracketCapture.isSavingBracketData {
-                    VStack {
-                        Spacer(minLength: 0)
-                        Text("Saving improvement data…")
-                            .font(AppTheme.caption())
-                            .foregroundStyle(AppTheme.ink)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule()
-                                    .fill(AppTheme.agentStatusBg)
-                                    .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
-                            )
-                            .padding(.bottom, bottomScrim + 48 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
-                    }
-                    .allowsHitTesting(false)
-                    .zIndex(92)
-                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                }
-
-                if showCoachMarks {
-                    CameraCoachMarksView(step: $coachStep) {
-                        showCoachMarks = false
-                        CameraCoachMarksStore.markSeen()
-                    }
-                    .transition(.opacity)
-                    .zIndex(20)
-                }
-
-                if showFirstPhotoGuidance {
-                    VStack {
-                        Spacer()
-                        FirstPhotoGuidanceCard(
-                            onTry: { startGuidedPreoptimize() },
-                            onSkip: {
-                                FirstPhotoExperiment.live().markSkipped()
-                                showFirstPhotoGuidance = false
-                            }
-                        )
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, bottomScrim + 12 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
-                    }
-                    .zIndex(90)
-                    .transition(.opacity)
-                }
-
-                if let card = postSaveCard {
-                    ZStack {
-                        Color.black.opacity(0.55)
-                            .ignoresSafeArea()
-                            .onTapGesture { dismissPostSaveCard(action: "backdrop") }
-                        PostSaveCard(
-                            model: card,
-                            onNext: { dismissPostSaveCard(action: "try_another") },
-                            onRemind: {
-                                dismissPostSaveCard(action: "remind")
-                                Task { await PushNotificationManager.shared.requestReminderPermission(source: "post_save_card") }
-                            }
-                        )
-                    }
-                    .transition(.opacity)
-                    .zIndex(95)
-                }
+                finderPreviewLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
+                finderChromeLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
+                finderTransientLayer(geo: geo, bottomScrim: bottomScrim, safeBottom: safeBottom)
             }
             .onChange(of: optimizer.applyFeedbackToken) { _, token in
                 guard token > 0 else { return }
@@ -733,8 +496,272 @@ struct CameraView: View {
                     presentChromeToast("Ready · \(title)")
                 }
             }
+    }
+
+
+    private func finderPreviewLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool) -> some View {
+        ZStack {
+
+        CameraPreviewView(
+            session: session.session,
+            previewLUTId: comparingOriginal ? nil : session.previewLUTId,
+            creativeLook: comparingOriginal ? nil : session.activeCreativeLook,
+            colorGrade: comparingOriginal ? .identity : session.colorGrade,
+            gradedPreviewImage: comparingOriginal ? nil : session.gradedPreviewImage,
+            onPreviewLayer: { layer in
+                // UI → device point-of-interest conversion for tap-to-focus
+                // and Auto Optimize's Vision → device path. Also re-applies
+                // the video-output rotation now the session is streaming.
+                session.devicePointConverter = PreviewLayerDevicePointConverter(layer: layer)
+                session.updateVideoOutputOrientation()
+            }
+        )
+            .ignoresSafeArea()
+            .simultaneousGesture(finderPinchZoom)
+            .simultaneousGesture(
+                SpatialTapGesture().onEnded { value in
+                    handleFinderTap(
+                        at: value.location,
+                        size: geo.size,
+                        topChromeH: topChromeH,
+                        bottomScrim: bottomScrim,
+                        safeBottom: safeBottom
+                    )
+                }
+            )
+            .accessibilityHint("Pinch to zoom the live camera")
+
+        if session.showGrid {
+            ruleOfThirds.allowsHitTesting(false)
         }
-        .ignoresSafeArea()
+
+        if let pt = session.focusPoint {
+            RoundedRectangle(cornerRadius: 4)
+                .stroke(session.focusLocked ? AppTheme.aeLock : Color.white, lineWidth: 1.5)
+                .frame(width: 64, height: 64)
+                .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
+                .allowsHitTesting(false)
+        }
+
+        if CameraZoomPolicy.showsReadout(zoom: session.zoomFactor, isPinching: isPinchingZoom) {
+            zoomReadout(bottomInset: bottomScrim)
+                .allowsHitTesting(false)
+                .zIndex(8)
+        }
+
+        if showsPanCues, let cue = activePanCue {
+            ViewfinderPanCuesView(
+                cue: cue,
+                bottomInset: bottomScrim + 24,
+                topInset: (compact ? 52 : 64) + safeTop
+            )
+            .allowsHitTesting(false)
+        }
+
+        // Transient applied moment: warm edge glow (+ face bracket on a selfie
+        // AO). Under the chrome, never hit-testable, gone in ≤ 2 s.
+        if let feedback = appliedFeedback {
+            AppliedFeedbackOverlay(
+                state: feedback,
+                bracketRect: AppliedFeedbackState.bracketRect(
+                    faceBox: feedback.showsBracket ? feedback.faceBox : nil,
+                    in: geo.size,
+                    // Below the measured top chrome (status + look chip), like the drawer.
+                    topInset: SideChromeLayout.topInset(
+                        fixedTopChrome: topChromeH,
+                        measuredTopChrome: measuredTopChromeH
+                    ),
+                    bottomInset: bottomScrim,
+                    drawerOpen: showControlsDrawer
+                )
+            )
+            .transition(.opacity)
+            .zIndex(9)
+        }
+
+        // Mid-finder AO apply burst — impossible to miss dial writes.
+        if showApplyBurst, !optimizer.coreDiffs.isEmpty {
+            ApplyBurstBanner(diffs: optimizer.coreDiffs)
+                .padding(.horizontal, 20)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .allowsHitTesting(false)
+                .zIndex(15)
+        }
+
+        }
+    }
+
+    private func finderChromeLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool) -> some View {
+        ZStack {
+        VStack(spacing: 0) {
+            topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop)
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(key: TopChromeHeightKey.self, value: g.size.height)
+                    }
+                )
+                .zIndex(12)
+            Spacer(minLength: 0)
+                // Tap empty finder to dismiss Scene keyboard. Pinch
+                // lives here too: this spacer sits above the preview,
+                // so a two-finger zoom on the open finder lands on it.
+                .contentShape(Rectangle())
+                .onTapGesture { dismissSceneKeyboard() }
+                .simultaneousGesture(finderPinchZoom)
+        }
+        .zIndex(10)
+        .onPreferenceChange(TopChromeHeightKey.self) { h in
+            // Ignore sub-point jitter so the drawer doesn't relayout every frame.
+            if abs(h - measuredTopChromeH) >= 1 { measuredTopChromeH = h }
+        }
+
+        // Side chrome: controls drawer (left) + filter rail (right),
+        // between the top/bottom chrome and the capture feedback.
+        sideChrome(
+            compact: compact,
+            screenWidth: geo.size.width,
+            topInset: SideChromeLayout.topInset(
+                fixedTopChrome: topChromeH,
+                measuredTopChrome: measuredTopChromeH
+            ),
+            bottomInset: bottomScrim
+        )
+        .zIndex(11)
+
+        // Bottom chrome sits above the look rail so a rail button cannot
+        // steal the Video tap. Photo/Video stays in this stack, above
+        // any capture-error line, so the error is never covered.
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+                .allowsHitTesting(false)
+            bottomOverlay(
+                compact: compact,
+                width: geo.size.width,
+                bottomSafeInset: safeBottom
+            )
+            .background(
+                GeometryReader { g in
+                    Color.clear.preference(key: BottomChromeHeightKey.self, value: g.size.height)
+                }
+            )
+            // Pad chrome above the software keyboard (finder ignoresSafeArea, so
+            // SwiftUI's default avoidance does not lift Scene / AO / shutter).
+            Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
+        }
+        .zIndex(12)
+        .animation(.easeOut(duration: 0.22), value: keyboardHeight)
+        .onPreferenceChange(BottomChromeHeightKey.self) { h in
+            if abs(h - measuredBottomChromeH) >= 1 { measuredBottomChromeH = h }
+        }
+
+        }
+    }
+
+    private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat) -> some View {
+        ZStack {
+        // Capture feedback ABOVE chrome + preview (B20 sat at zIndex 8–9 under chrome 10;
+        // ~80ms flash was also easy to miss; heavy haptic was gated on Photos save).
+        if let freeze = captureFreezeImage {
+            Image(uiImage: freeze)
+                .resizable()
+                .scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .zIndex(90)
+        }
+        if showCaptureFlash {
+            Color.white
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .zIndex(91)
+        }
+        if showSavedChip {
+            VStack {
+                Spacer(minLength: 0)
+                Text("Saved")
+                    .font(AppTheme.caption())
+                    .foregroundStyle(AppTheme.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule()
+                            .fill(AppTheme.agentStatusBg)
+                            .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
+                    )
+                    .padding(.bottom, bottomScrim + 4 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+            }
+            .allowsHitTesting(false)
+            .zIndex(92)
+            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+        }
+        // Section D: opt-in bracket capture progress — small,
+        // non-modal, above the saved chip while it runs.
+        if bracketCapture.isSavingBracketData {
+            VStack {
+                Spacer(minLength: 0)
+                Text("Saving improvement data…")
+                    .font(AppTheme.caption())
+                    .foregroundStyle(AppTheme.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule()
+                            .fill(AppTheme.agentStatusBg)
+                            .overlay(Capsule().stroke(AppTheme.border.opacity(0.5), lineWidth: 1))
+                    )
+                    .padding(.bottom, bottomScrim + 48 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+            }
+            .allowsHitTesting(false)
+            .zIndex(92)
+            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+        }
+
+        if showCoachMarks {
+            CameraCoachMarksView(step: $coachStep) {
+                showCoachMarks = false
+                CameraCoachMarksStore.markSeen()
+            }
+            .transition(.opacity)
+            .zIndex(20)
+        }
+
+        if showFirstPhotoGuidance {
+            VStack {
+                Spacer()
+                FirstPhotoGuidanceCard(
+                    onTry: { startGuidedPreoptimize() },
+                    onSkip: {
+                        FirstPhotoExperiment.live().markSkipped()
+                        showFirstPhotoGuidance = false
+                    }
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, bottomScrim + 12 + (keyboardHeight > 0 ? max(0, keyboardHeight - safeBottom) : 0))
+            }
+            .zIndex(90)
+            .transition(.opacity)
+        }
+
+        if let card = postSaveCard {
+            ZStack {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { dismissPostSaveCard(action: "backdrop") }
+                PostSaveCard(
+                    model: card,
+                    onNext: { dismissPostSaveCard(action: "try_another") },
+                    onRemind: {
+                        dismissPostSaveCard(action: "remind")
+                        Task { await PushNotificationManager.shared.requestReminderPermission(source: "post_save_card") }
+                    }
+                )
+            }
+            .transition(.opacity)
+            .zIndex(95)
+        }
+                    }
     }
 
     /// Window safe-area insets for full-bleed viewfinders (GeometryProxy insets are zero after ignoresSafeArea).
@@ -2470,10 +2497,8 @@ struct CameraView: View {
     }
 
     private func switchMediaMode(_ mode: MediaMode) {
-        NSLog("ProTune media mode tap %@", mode.rawValue)
         Task {
             await session.setMediaMode(mode)
-            NSLog("ProTune media mode now %@", session.mediaMode.rawValue)
             // A failed session reconfigure reverts the mode. Surface
             // that error so a Video tap does not look like a miss.
             if session.mediaMode != mode {
