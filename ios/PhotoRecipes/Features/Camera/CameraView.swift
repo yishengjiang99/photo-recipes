@@ -466,7 +466,7 @@ struct CameraView: View {
                 measured: measuredTopChromeH,
                 fallback: topChromeFallback
             )
-            ZStack {
+            return ZStack {
                 finderPreviewLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
                 finderChromeLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
                 finderTransientLayer(geo: geo, bottomScrim: bottomScrim, safeBottom: safeBottom)
