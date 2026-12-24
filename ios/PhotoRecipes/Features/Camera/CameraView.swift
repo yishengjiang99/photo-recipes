@@ -261,10 +261,12 @@ struct CameraView: View {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") {
-                    sceneFieldFocused = false
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    dismissSceneKeyboard()
                 }
                 .fontWeight(.semibold)
+                .accessibilityLabel("Done")
+                .accessibilityHint("Dismisses the keyboard and shows the look buttons")
+                .accessibilityIdentifier("camera.sceneKeyboard.done")
             }
         }
         .sheet(isPresented: $showTeach) {
@@ -1460,7 +1462,10 @@ struct CameraView: View {
     /// never sits under it (see `SideChromeLayout`).
     private func sideChrome(compact: Bool, screenWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> some View {
         let drawerW = SideChromeLayout.drawerWidth(compact: compact, screenWidth: screenWidth)
-        let showsRail = SideChromeLayout.showsRail(drawerOpen: showControlsDrawer)
+        let showsRail = SideChromeLayout.showsRail(
+            drawerOpen: showControlsDrawer,
+            keyboardActive: sceneKeyboardActive
+        )
         return ZStack(alignment: .leading) {
             // Drawer panel + attached handle — one sliding unit. Closed, only
             // the handle peeks out at the left edge.
@@ -2404,6 +2409,12 @@ struct CameraView: View {
         // Query applied — clear the box for the next one.
         sceneNote = ""
         return true
+    }
+
+    /// Scene field focused or the software keyboard still covering the finder.
+    /// Either state hides the right-hand look rail.
+    private var sceneKeyboardActive: Bool {
+        sceneFieldFocused || keyboardHeight > 0
     }
 
     private func dismissSceneKeyboard() {

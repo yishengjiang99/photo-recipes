@@ -65,6 +65,18 @@ final class LooksDrawerLayoutTests: XCTestCase {
         XCTAssertTrue(SideChromeLayout.showsRail(drawerOpen: false))
     }
 
+    func testRailHidesWhileSceneKeyboardIsActive() {
+        XCTAssertFalse(
+            SideChromeLayout.showsRail(drawerOpen: false, keyboardActive: true),
+            "the look rail must leave the shutter row while the scene keyboard is up"
+        )
+        XCTAssertFalse(SideChromeLayout.showsRail(drawerOpen: true, keyboardActive: true))
+        XCTAssertTrue(
+            SideChromeLayout.showsRail(drawerOpen: false, keyboardActive: false),
+            "dismissing the keyboard by any route brings the rail back"
+        )
+    }
+
     func testTopInset_startsBelowMeasuredChrome() {
         // Look chip row pushes the measured chrome below the fixed estimate.
         XCTAssertEqual(SideChromeLayout.topInset(fixedTopChrome: 123, measuredTopChrome: 150), 150 + SideChromeLayout.topGap)

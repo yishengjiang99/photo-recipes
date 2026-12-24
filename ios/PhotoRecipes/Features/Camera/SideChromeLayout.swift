@@ -43,7 +43,11 @@ enum SideChromeLayout {
 
     /// The rail hides while the drawer is open: the Looks tab covers the same
     /// looks, and the handle never ends up under it on any width.
-    static func showsRail(drawerOpen: Bool) -> Bool { !drawerOpen }
+    /// It also hides while the scene keyboard is up, so the look buttons never
+    /// cover Optimize or the shutter row.
+    static func showsRail(drawerOpen: Bool, keyboardActive: Bool = false) -> Bool {
+        !drawerOpen && !keyboardActive
+    }
 
     /// Top inset for the side chrome: below the *measured* top chrome (flash row,
     /// status pill, look chip) so the drawer never covers the look chip — the one
