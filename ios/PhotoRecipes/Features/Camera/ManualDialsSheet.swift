@@ -46,6 +46,12 @@ struct ManualDialsSheet: View {
                     shutterRow
                     isoRow
                     evRow
+                    ColorGradeDialsView(
+                        session: session,
+                        optimizer: optimizer,
+                        canApplyDials: canApplyDials,
+                        onLocked: { entitlements.presentHardPaywall(trigger: "dials_locked") }
+                    )
 
                     if let guidance = session.apertureGuidance {
                         VStack(alignment: .leading, spacing: 4) {
@@ -77,7 +83,7 @@ struct ManualDialsSheet: View {
                 }
             }
         }
-        .presentationDetents([.fraction(0.45), .large])
+        .presentationDetents([.fraction(0.55), .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.45)))
     }
 

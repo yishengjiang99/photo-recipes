@@ -75,7 +75,7 @@ Outcome events on the same `run_id` (verified against the iOS emitters):
 |---|---|---|
 | `optimize_photo_captured` | `CameraView.playCaptureFeedback` | `run_id`, `recipe_id`, `seconds_after_ready` (≤ 30) |
 | `optimize_undone` | `AutoOptimizeController.undo` | `run_id`, `recipe_id` |
-| `optimize_dial_override` | `AutoOptimizeController.recordPendingOverrideLabel` | `run_id`, `recipe_id`, `recipe_unchanged`, `exposure_delta_stops`, `ev_delta`, `shutter_delta_stops`, `iso_delta_stops`, `wb_kelvin_delta` |
+| `optimize_dial_override` | `AutoOptimizeController.recordPendingOverrideLabel` | `run_id`, `recipe_id`, `recipe_unchanged`, `exposure_delta_stops`, `ev_delta`, `shutter_delta_stops`, `iso_delta_stops`, `wb_kelvin_delta`, `hue_delta`, `saturation_delta`, `luminosity_delta` |
 | `optimize_recipe_switched` | `CameraView.applyStagingIfNeeded` | `run_id`, `from_recipe_id`, `to_recipe_id`, `source` |
 | `also_try_tap` | also-try chip in `CameraView` | `run_id` (parent), `recipe_id` (runner-up), `from_recipe_id` |
 | `optimize_capture_abandoned` | capture-window timer | `run_id`, `recipe_id` — join-rate only |

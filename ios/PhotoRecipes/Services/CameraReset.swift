@@ -58,6 +58,8 @@ struct CameraResetState: Equatable {
     var activeLookId: String?
     var activeLookOwner: LookOwner?
     var lookIntensity: Double
+    /// Explicit HSL grade. Reset returns this to identity.
+    var colorGrade: ColorGrade
     var previewLUTId: String?
     var hasPendingBracket: Bool
     var appliedRecipeId: String?
@@ -118,6 +120,7 @@ enum CameraResetPlan {
         r.activeLookId = nil
         r.activeLookOwner = nil // AO / selfie policy may choose a look again
         r.lookIntensity = CameraDefaults.lookIntensity
+        r.colorGrade = .identity
         r.previewLUTId = nil
         r.hasPendingBracket = false
         r.appliedRecipeId = nil

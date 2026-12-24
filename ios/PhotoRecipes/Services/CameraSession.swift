@@ -114,6 +114,13 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var previewLUTId: String?
     /// Active Creative Look (user-applied). Baked into preview + still when intensity > 0.
     @Published var activeCreativeLook: CreativeLook?
+    /// Explicit hue / saturation / luminosity. Auto Optimize writes this; the
+    /// user dials it afterwards. Identity leaves preview and still unchanged.
+    @Published var colorGrade: ColorGrade = .identity
+    /// Live graded finder frame. Nil when the grade is identity (raw preview).
+    @Published var gradedPreviewImage: UIImage?
+    /// Who last wrote `colorGrade`. Nil when identity / never set.
+    @Published private(set) var colorGradeOwner: LookOwner?
     /// Who set `activeCreativeLook` (nil when none). Selfie-aware Auto Optimize
     /// never replaces a `.user` / `.forced` look.
     @Published private(set) var activeLookOwner: LookOwner?
@@ -166,6 +173,9 @@ final class CameraSession: NSObject, ObservableObject {
     private(set) var resetEpoch: UInt64 = 0
     /// Selfie look → capture-light apply started by `setActiveLook`.
     private var selfieLightTask: Task<Void, Never>?
+    /// Last live HSL preview render (throttle ~15 fps).
+    private var lastGradedPreviewAt: CFTimeInterval = 0
+    private var gradedPreviewInFlight = false
     /// Reset epoch the running verify loop belongs to (nil when idle).
     private var verifyResetEpoch: UInt64?
     private var interruptionObserver: NSObjectProtocol?
@@ -1064,6 +1074,7 @@ final class CameraSession: NSObject, ObservableObject {
         previewLUTId = nil
         activeCreativeLook = nil
         activeLookOwner = nil
+        clearColorGrade()
         pendingBracket = nil
         preferredFrameRate = nil
         simulatedApertureCoach = nil
@@ -1668,6 +1679,60 @@ final class CameraSession: NSObject, ObservableObject {
         activeLookOwner = nil
     }
 
+    /// Write the HSL grade. Clamps to the user-dial range. Identity clears the
+    /// live graded preview so the raw finder returns.
+    func setColorGrade(_ grade: ColorGrade, owner: LookOwner = .user) {
+        let next = grade.clamped()
+        colorGrade = next
+        colorGradeOwner = next.isIdentity ? nil : owner
+        if next.isIdentity { gradedPreviewImage = nil }
+    }
+
+    /// Slider write for one channel. Keeps the other two.
+    func setColorGradeChannel(
+        hueDegrees: Double? = nil,
+        saturation: Double? = nil,
+        luminosity: Double? = nil
+    ) {
+        var next = colorGrade
+        if let hueDegrees { next.hueDegrees = hueDegrees }
+        if let saturation { next.saturation = saturation }
+        if let luminosity { next.luminosity = luminosity }
+        setColorGrade(next, owner: .user)
+    }
+
+    func clearColorGrade() {
+        colorGrade = .identity
+        colorGradeOwner = nil
+        gradedPreviewImage = nil
+    }
+
+    /// Render a downsampled graded finder frame when HSL is not identity.
+    /// Video frames are already upright and mirrored, matching the preview layer.
+    private func refreshGradedPreview(_ pixelBuffer: CVPixelBuffer) {
+        let grade = colorGrade
+        guard !grade.isIdentity else {
+            if gradedPreviewImage != nil { gradedPreviewImage = nil }
+            return
+        }
+        let now = CACurrentMediaTime()
+        guard !gradedPreviewInFlight, now - lastGradedPreviewAt >= 1.0 / 15.0 else { return }
+        lastGradedPreviewAt = now
+        gradedPreviewInFlight = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let image = ColorGradeEngine.shared.previewImage(from: pixelBuffer, grade: grade)
+            await MainActor.run {
+                guard let self else { return }
+                self.gradedPreviewInFlight = false
+                if self.colorGrade.isIdentity {
+                    self.gradedPreviewImage = nil
+                } else if let image {
+                    self.gradedPreviewImage = image
+                }
+            }
+        }
+    }
+
     /// Re-labels who owns the active look (e.g. a Recommend apply whose look was
     /// forced by the utterance). No-op when no look is active.
     func markActiveLookOwner(_ owner: LookOwner) {
@@ -2145,6 +2210,7 @@ final class CameraSession: NSObject, ObservableObject {
             activeLookId: activeCreativeLook?.id,
             activeLookOwner: activeLookOwner,
             lookIntensity: activeCreativeLook?.resolvedIntensity ?? CameraDefaults.lookIntensity,
+            colorGrade: colorGrade,
             previewLUTId: previewLUTId,
             hasPendingBracket: pendingBracket != nil,
             appliedRecipeId: appliedRecipeId,
@@ -2257,6 +2323,9 @@ final class CameraSession: NSObject, ObservableObject {
         monitorSubjectArea = target.subjectAreaMonitoring
         activeCreativeLook = nil
         activeLookOwner = target.activeLookOwner
+        colorGrade = target.colorGrade
+        colorGradeOwner = nil
+        gradedPreviewImage = nil
         previewLUTId = target.previewLUTId
         pendingBracket = nil
         appliedRecipeId = target.appliedRecipeId
@@ -2394,9 +2463,20 @@ struct DeviceReadback: Equatable {
 
 extension CameraSession {
     /// Still look bake on a background task (never the main thread).
-    nonisolated static func bakeOffMain(_ data: Data, look: CreativeLook) async -> Data {
+    nonisolated static func bakeOffMain(
+        _ data: Data,
+        look: CreativeLook?,
+        grade: ColorGrade = .identity
+    ) async -> Data {
         await Task.detached(priority: .userInitiated) {
-            CreativeLookEngine.shared.bakeJPEG(data, look: look)
+            var out = data
+            if let look, look.resolvedIntensity > 0 {
+                out = CreativeLookEngine.shared.bakeJPEG(out, look: look)
+            }
+            if !grade.isIdentity {
+                out = ColorGradeEngine.shared.bakeJPEG(out, grade: grade)
+            }
+            return out
         }.value
     }
 
@@ -2433,24 +2513,27 @@ extension CameraSession: AVCapturePhotoCaptureDelegate {
             // Snapshot the look and camera before any await, so a look change or camera flip
             // mid-bake can't leak in.
             let look = self.bakeLookOnNextCapture ? self.activeCreativeLook : nil
+            let grade = self.colorGrade
             let front = self.isFront
             self.bakeLookOnNextCapture = true
+            let shouldBakeLook = look.map { $0.resolvedIntensity > 0 } ?? false
+            let shouldBakeGrade = !grade.isIdentity
             let out: Data
-            if let look, look.resolvedIntensity > 0,
+            if (shouldBakeLook || shouldBakeGrade),
                CameraLifecyclePolicy.shouldStartStillBake(
                    appPhase: CameraLifecyclePolicy.Phase(UIApplication.shared.applicationState)) {
                 // Bake off the main thread: selfie looks run Vision + a full-resolution render
                 // and a JPEG re-encode, which used to freeze the camera UI on every shot.
                 let watch = BackgroundEntryWatch()
                 let started = CFAbsoluteTimeGetCurrent()
-                let baked = await Self.bakeOffMain(data, look: look)
+                let baked = await Self.bakeOffMain(data, look: shouldBakeLook ? look : nil, grade: grade)
                 let seconds = CFAbsoluteTimeGetCurrent() - started
                 // GPU work isn't allowed in the background: drop a bake that ran into it.
                 let keep = CameraLifecyclePolicy.keepsStillBake(
                     enteredBackgroundDuringBake: watch.finish(),
                     appPhaseAfter: CameraLifecyclePolicy.Phase(UIApplication.shared.applicationState))
                 out = keep ? baked : data
-                if CreativeLookCatalog.isSelfie(look.id) {
+                if let look, CreativeLookCatalog.isSelfie(look.id) {
                     Self.trackSelfieBake(look: look, data: out, seconds: seconds,
                                          front: front, baked: out != data)
                 }
@@ -2478,6 +2561,7 @@ extension CameraSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         // Hop to the consumer off the capture path — Vision never blocks frames.
         Task { @MainActor [weak self] in
             self?.frameConsumer?(pixelBuffer, timestamp)
+            self?.refreshGradedPreview(pixelBuffer)
         }
     }
 }
