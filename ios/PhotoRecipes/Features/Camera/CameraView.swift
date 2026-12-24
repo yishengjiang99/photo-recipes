@@ -101,6 +101,9 @@ struct CameraView: View {
     /// Latched while the scene keyboard is up. A zero-overlap frame change must
     /// not clear this while the keys are still on screen.
     @State private var sceneKeyboardLatched = false
+    /// Finder size from the preview reader. Chrome is laid out from this so it
+    /// can redraw when mode or keyboard state changes.
+    @State private var finderSize: CGSize = .zero
 
     /// Recommend state — the finder button is removed; /api/recommend stays wired
     /// for Ask (··· → Coach) and voice flows, which drive runRecommend() directly.
@@ -428,7 +431,10 @@ struct CameraView: View {
             .accessibilityHidden(true)
             switch session.auth {
             case .authorized:
-                viewfinder
+                ZStack {
+                    viewfinder
+                    viewfinderChromeHost
+                }
             case .notDetermined:
                 permissionCover(
                     title: "Camera access",
@@ -467,19 +473,42 @@ struct CameraView: View {
 
     private var viewfinder: some View {
         GeometryReader { geo in
-            finderLayers(geo: geo)
+            finderLayers(size: geo.size)
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Preview stays in the reader. Chrome is a sibling so Photo/Video and the
+    /// keyboard can redraw the shutter and rail without rebuilding the preview.
+    private var viewfinderChromeHost: some View {
+        let size = finderSize.width > 0 ? finderSize : UIScreen.main.bounds.size
+        let safe = Self.keyWindowSafeAreaInsets()
+        let safeTop = safe.top
+        let safeBottom = safe.bottom
+        let compact = isCompactChrome(width: size.width, height: size.height)
+        let bottomScrim = FinderChromeLayout.bottomChromeHeight(
+            measured: measuredBottomChromeH,
+            fallback: (compact ? 112 : 136) + safeBottom
+        )
+        let topChromeH = FinderChromeLayout.topChromeHeight(
+            measured: measuredTopChromeH,
+            fallback: (compact ? 56 : 64) + safeTop
+        )
+        return ZStack {
+            finderChromeLayer(size: size, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
+            finderTransientLayer(size: size, bottomScrim: bottomScrim, safeBottom: safeBottom, keyboardHeight: keyboardHeight)
         }
         .ignoresSafeArea()
     }
 
     /// Split out of `viewfinder` so the compiler can type-check the finder stack.
-    private func finderLayers(geo: GeometryProxy) -> some View {
+    private func finderLayers(size: CGSize) -> some View {
             // Preview ignores safe area (full-bleed). GeometryReader does too, so
             // geo.safeAreaInsets is typically zero — read the key window instead.
             let safe = Self.keyWindowSafeAreaInsets()
             let safeTop = safe.top
             let safeBottom = safe.bottom
-            let compact = isCompactChrome(width: geo.size.width, height: geo.size.height)
+            let compact = isCompactChrome(width: size.width, height: size.height)
             let bottomScrimFallback: CGFloat = (compact ? 112 : 136) + safeBottom
             let topChromeFallback: CGFloat = (compact ? 56 : 64) + safeTop
             let bottomScrim = FinderChromeLayout.bottomChromeHeight(
@@ -491,9 +520,9 @@ struct CameraView: View {
                 fallback: topChromeFallback
             )
             return ZStack {
-                finderPreviewLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
-                finderChromeLayer(geo: geo, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
-                finderTransientLayer(geo: geo, bottomScrim: bottomScrim, safeBottom: safeBottom, keyboardHeight: keyboardHeight)
+                finderPreviewLayer(size: size, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact)
+                    .onAppear { finderSize = size }
+                    .onChange(of: size) { _, newSize in finderSize = newSize }
             }
             .onChange(of: optimizer.applyFeedbackToken) { _, token in
                 guard token > 0 else { return }
@@ -523,7 +552,7 @@ struct CameraView: View {
     }
 
 
-    private func finderPreviewLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool) -> some View {
+    private func finderPreviewLayer(size: CGSize, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool) -> some View {
         ZStack {
 
         CameraPreviewView(
@@ -546,7 +575,7 @@ struct CameraView: View {
                 SpatialTapGesture().onEnded { value in
                     handleFinderTap(
                         at: value.location,
-                        size: geo.size,
+                        size: size,
                         topChromeH: topChromeH,
                         bottomScrim: bottomScrim,
                         safeBottom: safeBottom
@@ -563,7 +592,7 @@ struct CameraView: View {
             RoundedRectangle(cornerRadius: 4)
                 .stroke(session.focusLocked ? AppTheme.aeLock : Color.white, lineWidth: 1.5)
                 .frame(width: 64, height: 64)
-                .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
+                .position(x: pt.x * size.width, y: pt.y * size.height)
                 .allowsHitTesting(false)
         }
 
@@ -589,7 +618,7 @@ struct CameraView: View {
                 state: feedback,
                 bracketRect: AppliedFeedbackState.bracketRect(
                     faceBox: feedback.showsBracket ? feedback.faceBox : nil,
-                    in: geo.size,
+                    in: size,
                     // Below the measured top chrome (status + look chip), like the drawer.
                     topInset: SideChromeLayout.topInset(
                         fixedTopChrome: topChromeH,
@@ -606,10 +635,10 @@ struct CameraView: View {
         }
     }
 
-    private func finderChromeLayer(geo: GeometryProxy, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool, mediaMode: MediaMode, keyboardLatched: Bool, keyboardHeight: CGFloat) -> some View {
+    private func finderChromeLayer(size: CGSize, topChromeH: CGFloat, bottomScrim: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, compact: Bool, mediaMode: MediaMode, keyboardLatched: Bool, keyboardHeight: CGFloat) -> some View {
         ZStack {
         VStack(spacing: 0) {
-            topOverlay(compact: compact, width: geo.size.width, topSafeInset: safeTop, mediaMode: mediaMode)
+            topOverlay(compact: compact, width: size.width, topSafeInset: safeTop, mediaMode: mediaMode)
                 .background(
                     GeometryReader { g in
                         Color.clear.preference(key: TopChromeHeightKey.self, value: g.size.height)
@@ -634,7 +663,7 @@ struct CameraView: View {
         // between the top/bottom chrome and the capture feedback.
         sideChrome(
             compact: compact,
-            screenWidth: geo.size.width,
+            screenWidth: size.width,
             topInset: SideChromeLayout.topInset(
                 fixedTopChrome: topChromeH,
                 measuredTopChrome: measuredTopChromeH
@@ -652,7 +681,7 @@ struct CameraView: View {
                 .allowsHitTesting(false)
             bottomOverlay(
                 compact: compact,
-                width: geo.size.width,
+                width: size.width,
                 bottomSafeInset: safeBottom,
                 mediaMode: mediaMode
             )
@@ -674,7 +703,7 @@ struct CameraView: View {
         }
     }
 
-    private func finderTransientLayer(geo: GeometryProxy, bottomScrim: CGFloat, safeBottom: CGFloat, keyboardHeight: CGFloat) -> some View {
+    private func finderTransientLayer(size: CGSize, bottomScrim: CGFloat, safeBottom: CGFloat, keyboardHeight: CGFloat) -> some View {
         ZStack {
         if let captureError {
             VStack {
@@ -707,7 +736,7 @@ struct CameraView: View {
             Image(uiImage: freeze)
                 .resizable()
                 .scaledToFill()
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(width: size.width, height: size.height)
                 .clipped()
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
