@@ -469,6 +469,10 @@ struct CameraView: View {
         GeometryReader { geo in
             finderLayers(geo: geo)
         }
+        // GeometryReader can keep stale finder chrome after mode or keyboard
+        // state changes. Tie its identity to those values so the shutter,
+        // look rail, and keyboard lift redraw.
+        .id("\(finderMediaMode.rawValue)-\(sceneKeyboardLatched)-\(Int(keyboardHeight))")
         .ignoresSafeArea()
     }
 
