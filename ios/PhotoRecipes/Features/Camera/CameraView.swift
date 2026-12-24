@@ -577,28 +577,11 @@ struct CameraView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { dismissSceneKeyboard() }
                         .simultaneousGesture(finderPinchZoom)
-                    bottomOverlay(
-                        compact: compact,
-                        width: geo.size.width,
-                        bottomSafeInset: safeBottom
-                    )
-                    .background(
-                        GeometryReader { g in
-                            Color.clear.preference(key: BottomChromeHeightKey.self, value: g.size.height)
-                        }
-                    )
-                    // Pad chrome above the software keyboard (finder ignoresSafeArea, so
-                    // SwiftUI's default avoidance does not lift Scene / AO / shutter).
-                    Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
                 }
                 .zIndex(10)
-                .animation(.easeOut(duration: 0.22), value: keyboardHeight)
                 .onPreferenceChange(TopChromeHeightKey.self) { h in
                     // Ignore sub-point jitter so the drawer doesn't relayout every frame.
                     if abs(h - measuredTopChromeH) >= 1 { measuredTopChromeH = h }
-                }
-                .onPreferenceChange(BottomChromeHeightKey.self) { h in
-                    if abs(h - measuredBottomChromeH) >= 1 { measuredBottomChromeH = h }
                 }
 
                 // Side chrome: controls drawer (left) + filter rail (right),
@@ -614,15 +597,31 @@ struct CameraView: View {
                 )
                 .zIndex(11)
 
-                // Photo/Video sits above the look rail so a rail button cannot
-                // steal the Video tap.
-                VStack {
+                // Bottom chrome sits above the look rail so a rail button cannot
+                // steal the Video tap. Photo/Video stays in this stack, above
+                // any capture-error line, so the error is never covered.
+                VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    mediaModePicker
-                        .padding(.bottom, 10 + safeBottom + keyboardLift(safeBottom: safeBottom))
+                        .allowsHitTesting(false)
+                    bottomOverlay(
+                        compact: compact,
+                        width: geo.size.width,
+                        bottomSafeInset: safeBottom
+                    )
+                    .background(
+                        GeometryReader { g in
+                            Color.clear.preference(key: BottomChromeHeightKey.self, value: g.size.height)
+                        }
+                    )
+                    // Pad chrome above the software keyboard (finder ignoresSafeArea, so
+                    // SwiftUI's default avoidance does not lift Scene / AO / shutter).
+                    Color.clear.frame(height: keyboardLift(safeBottom: safeBottom))
                 }
-                .zIndex(13)
-                .allowsHitTesting(!sceneKeyboardActive)
+                .zIndex(12)
+                .animation(.easeOut(duration: 0.22), value: keyboardHeight)
+                .onPreferenceChange(BottomChromeHeightKey.self) { h in
+                    if abs(h - measuredBottomChromeH) >= 1 { measuredBottomChromeH = h }
+                }
 
                 // Capture feedback ABOVE chrome + preview (B20 sat at zIndex 8–9 under chrome 10;
                 // ~80ms flash was also easy to miss; heavy haptic was gated on Photos save).
@@ -1194,12 +1193,8 @@ struct CameraView: View {
 
             // Photo/Video sits on the bottom row, inside the chrome, with 44 pt
             // targets so a tap cannot fall through to tap-to-focus.
-            // Layout placeholder: the tappable Photo/Video control is overlaid
-            // above the look rail so those taps cannot be stolen.
             mediaModePicker
                 .padding(.horizontal, hPad)
-                .hidden()
-                .allowsHitTesting(false)
 
             if let captureError {
                 Text(captureError)
