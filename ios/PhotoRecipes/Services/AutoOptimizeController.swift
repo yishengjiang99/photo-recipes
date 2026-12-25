@@ -1552,6 +1552,13 @@ final class AutoOptimizeController: ObservableObject {
         var coreMLTopProb: Double
         var agreed: Bool?
         var fallbackReason: String
+        /// JSON top pick's contributing features (same list the capture
+        /// metadata embeds as `topFeatures`), so the shadow event can be
+        /// debugged without a saved photo.
+        var jsonTopFeatures: [String] = []
+        /// JSON top-1 minus top-2 probability (same value the capture
+        /// metadata embeds as `top2Margin`); 0 when there is no runner-up.
+        var jsonTop2Margin: Double = 0
     }
 
     /// Why Core ML did not run. Empty when it did.
@@ -1592,6 +1599,7 @@ final class AutoOptimizeController: ObservableObject {
             guard shadowRan, let jsonTop, let mlTop else { return nil }
             return jsonTop.recipeId == mlTop.recipeId
         }()
+        let jsonSecond = jsonScores.dropFirst().first
         return ShadowComparison(
             served: served,
             shadowEnabled: shadowEnabled,
@@ -1601,7 +1609,9 @@ final class AutoOptimizeController: ObservableObject {
             coreMLTopId: mlTop?.recipeId ?? "",
             coreMLTopProb: mlTop?.probability ?? 0,
             agreed: agreed,
-            fallbackReason: fallbackReason)
+            fallbackReason: fallbackReason,
+            jsonTopFeatures: jsonTop?.topFeatures ?? [],
+            jsonTop2Margin: (jsonTop?.probability ?? 0) - (jsonSecond?.probability ?? 0))
     }
 
     /// Dedicated `recipe_scorer_shadow` payload — same `run_id` as start/success.
@@ -1618,6 +1628,8 @@ final class AutoOptimizeController: ObservableObject {
             "shadow_ran": comparison.shadowRan ? "1" : "0",
             "json_top_id": comparison.jsonTopId,
             "json_top_p": String(format: "%.2f", comparison.jsonTopProb),
+            "json_top_features": comparison.jsonTopFeatures.joined(separator: ","),
+            "json_top2_margin": String(format: "%.2f", comparison.jsonTop2Margin),
             "coreml_top_id": comparison.coreMLTopId,
             "coreml_top_p": comparison.shadowRan
                 ? String(format: "%.2f", comparison.coreMLTopProb) : "",

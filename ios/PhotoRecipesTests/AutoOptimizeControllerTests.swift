@@ -323,7 +323,8 @@ final class AutoOptimizeControllerTests: XCTestCase {
 
     func testShadowCompare_agreementAndDisagreement() {
         let json = [
-            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.62, topFeatures: []),
+            RecipeScore(recipeId: "hdr-brights-darks", probability: 0.62,
+                        topFeatures: ["light.spreadStopsN", "light.highlightClip"]),
             RecipeScore(recipeId: "panning-sharp-subject", probability: 0.21, topFeatures: []),
         ]
         let agreeML = [
@@ -339,6 +340,8 @@ final class AutoOptimizeControllerTests: XCTestCase {
         XCTAssertEqual(agreed.jsonTopId, "hdr-brights-darks")
         XCTAssertEqual(agreed.coreMLTopId, "hdr-brights-darks")
         XCTAssertEqual(agreed.served, "json")
+        XCTAssertEqual(agreed.jsonTopFeatures, ["light.spreadStopsN", "light.highlightClip"])
+        XCTAssertEqual(agreed.jsonTop2Margin, 0.41, accuracy: 1e-9)
 
         let disagreed = AutoOptimizeController.compareShadow(
             jsonScores: json, coreMLScores: disagreeML, served: "json",
@@ -353,12 +356,16 @@ final class AutoOptimizeControllerTests: XCTestCase {
             served: "json", shadowEnabled: true, shadowRan: true,
             jsonTopId: "hdr-brights-darks", jsonTopProb: 0.62,
             coreMLTopId: "panning-sharp-subject", coreMLTopProb: 0.71,
-            agreed: false, fallbackReason: "")
+            agreed: false, fallbackReason: "",
+            jsonTopFeatures: ["light.spreadStopsN", "light.highlightClip"],
+            jsonTop2Margin: 0.41)
         let props = AutoOptimizeController.shadowTelemetryProps(
             runId: "run-shadow", trigger: "manual", comparison: comparison)
         XCTAssertEqual(props["run_id"], "run-shadow")
         XCTAssertEqual(props["json_top_id"], "hdr-brights-darks")
         XCTAssertEqual(props["json_top_p"], "0.62")
+        XCTAssertEqual(props["json_top_features"], "light.spreadStopsN,light.highlightClip")
+        XCTAssertEqual(props["json_top2_margin"], "0.41")
         XCTAssertEqual(props["coreml_top_id"], "panning-sharp-subject")
         XCTAssertEqual(props["coreml_top_p"], "0.71")
         XCTAssertEqual(props["shadow_agree"], "0")
