@@ -239,6 +239,16 @@ final class AutoOptimizeController: ObservableObject {
     /// Last closed-loop verify outcome, copied onto `optimize_dial_override`
     /// so a later override can be classified as exposure miss vs recipe miss.
     private var lastVerifyTelemetry: [String: String] = [:]
+    /// Scene note used by the last Auto Optimize run. Camera clears the field
+    /// after a manual/voice run, so capture metadata reads this snapshot.
+    private(set) var lastSceneNote: String = ""
+    /// `"json"` or `"coreml"` — the scorer whose pick was served.
+    private(set) var lastServedScorer: String?
+    private(set) var lastScorerConfidence: Double?
+    private(set) var lastTopFeatures: [String] = []
+    private(set) var lastTop2Margin: Double?
+    /// Structured verify summary for saved-photo metadata.
+    private(set) var lastVerifySnapshot: ProTuneCaptureMetadata.ExposureVerify?
 
     /// The scorer whose pick is served to the user. JSON unless the
     /// experimental Core ML toggle is on and the device is not thermal-critical.
@@ -603,6 +613,12 @@ final class AutoOptimizeController: ObservableObject {
         sceneChangedSuggestion = nil
         applyFeedbackToken = 0
         lastVerifyTelemetry = [:]
+        lastSceneNote = ""
+        lastServedScorer = nil
+        lastScorerConfidence = nil
+        lastTopFeatures = []
+        lastTop2Margin = nil
+        lastVerifySnapshot = nil
     }
 
     // MARK: - Staged recipe pinning
@@ -766,6 +782,7 @@ final class AutoOptimizeController: ObservableObject {
         runGeneration &+= 1
         let generation = runGeneration
         lastTrigger = trigger
+        lastSceneNote = sceneNote
         let startedAt = Date()
         let runId = UUID().uuidString
         lastRunId = runId
@@ -916,6 +933,7 @@ final class AutoOptimizeController: ObservableObject {
         // the device is not thermal-critical. The user still sees JSON's
         // pick unless they opted into serving Core ML.
         let scored = scoreRecipes(features: features, thermalCritical: thermalCritical)
+        lastServedScorer = scored.comparison.served
         let scores = scored.servedScores
         Analytics.shared.track(
             "recipe_scorer_shadow",
@@ -1058,6 +1076,10 @@ final class AutoOptimizeController: ObservableObject {
                 verified: false, ran: false)
             successProps.merge(skippedVerify) { _, new in new }
             lastVerifyTelemetry = skippedVerify
+            lastVerifySnapshot = ProTuneCaptureMetadata.ExposureVerify(
+                ran: false, converged: false, residualEV: nil, iterations: 0,
+                status: "skipped", clamped: false
+            )
             Analytics.shared.track("auto_optimize_success", props: successProps)
             stageTimer.endStage(.apply)
             stageTimer.finish(outcome: "ready_coach_only")
@@ -1264,6 +1286,26 @@ final class AutoOptimizeController: ObservableObject {
             reverted: exposureReverted)
         successProps.merge(verifyTelemetry) { _, new in new }
         lastVerifyTelemetry = verifyTelemetry
+        lastVerifySnapshot = ProTuneCaptureMetadata.ExposureVerify(
+            ran: verifyRan,
+            converged: ExposureVerifyLoop.convergenceStatus(
+                verified: verifyVerified,
+                residualEV: verifyResidualForTelemetry ?? 0,
+                clamped: verifyClamped,
+                ran: verifyRan,
+                reverted: exposureReverted
+            ) == "converged",
+            residualEV: verifyResidualForTelemetry,
+            iterations: verifyIterations,
+            status: ExposureVerifyLoop.convergenceStatus(
+                verified: verifyVerified,
+                residualEV: verifyResidualForTelemetry ?? 0,
+                clamped: verifyClamped,
+                ran: verifyRan,
+                reverted: exposureReverted
+            ),
+            clamped: verifyClamped
+        )
         // Part 0.3: verify-loop wall time ("" when no verify ran).
         successProps["t_verify_ms"] = verifyDurationMs.map { "\($0)" } ?? ""
         Analytics.shared.track("auto_optimize_success", props: successProps)
@@ -1346,6 +1388,13 @@ final class AutoOptimizeController: ObservableObject {
     ) {
         chosenRecipeId = decision.recipeId
         chosenRecipeTitle = decision.recipeTitle
+        lastScorerConfidence = decision.probability
+        lastTopFeatures = decision.scores.first(where: { $0.recipeId == decision.recipeId })?.topFeatures
+            ?? decision.scores.first?.topFeatures
+            ?? []
+        let topP = decision.scores.first?.probability ?? decision.probability
+        let secondP = decision.scores.dropFirst().first?.probability ?? 0
+        lastTop2Margin = topP - secondP
         reasonNote = decision.reason
         teachWhy = decision.teachWhy
         senseSummary = decision.senseSummary
