@@ -58,9 +58,11 @@ enum ExposureVerifyLoop {
         }
     }
 
-    /// Deadband the loop treats as settled, in stops. Matches the `|error| > 0.3`
-    /// correction threshold in `run`.
-    static let convergenceToleranceEV = 0.3
+    /// Deadband the loop treats as settled, in stops. Matches the `|error| >
+    /// convergenceToleranceEV` correction threshold in `run`. Tightened from
+    /// 0.3 to 0.15 EV at the user's word (Dec 25, 2026): a build-97 capture
+    /// had passed as "converged" with a +0.293 EV residual and no correction.
+    static let convergenceToleranceEV = 0.15
 
     /// Structured verify outcome. `ran` is false when Pass 1 never entered the
     /// loop (coach-only, system auto, thermal fallback). `reverted` is true
@@ -149,7 +151,7 @@ enum ExposureVerifyLoop {
         var clamped = false
         var error = readStableError(targetEV: targetEV, clock: clock)
         let initialError = error ?? 0
-        while let e = error, abs(e) > 0.3, iterations < maxIterations, !Task.isCancelled {
+        while let e = error, abs(e) > convergenceToleranceEV, iterations < maxIterations, !Task.isCancelled {
             let current = clock.currentExposure()
             let target = correctionTarget(
                 error: e, priority: priority, shutterCapSeconds: shutterCapSeconds,

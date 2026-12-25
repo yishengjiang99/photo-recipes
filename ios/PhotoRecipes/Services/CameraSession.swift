@@ -2108,7 +2108,7 @@ final class CameraSession: NSObject, ObservableObject {
     /// `issueExposureWrite` — never a timestamp left over from an earlier
     /// write), settles `2 × max(activeVideoMaxFrameDuration, exposureDuration)`
     /// (≤ 1.2 s) for the meter to catch up, then reads `exposureTargetOffset`.
-    /// While |offset − targetEV| > 0.3 EV it corrects per the recipe's
+    /// While |offset − targetEV| > 0.15 EV it corrects per the recipe's
     /// `priority` (A6), with at most `maxIterations` correction writes.
     /// The loop itself lives in `ExposureVerifyLoop` (unit-testable via the
     /// `ExposureWriteClock` seam); this is the thin device-backed entry point.

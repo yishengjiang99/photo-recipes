@@ -745,7 +745,7 @@ final class AutoOptimizeController: ObservableObject {
     ///    features into dial targets from the converged E_auto.
     /// 4. Apply: `applyPhoneTargets` — never `setEV` after custom exposure.
     /// 5. Verify: closed-loop settle + read-back; ≤2 ISO corrections while
-    ///    |offset − targetEV| > 0.3 EV; diff chips show read-back values.
+    ///    |offset − targetEV| > 0.15 EV; diff chips show read-back values.
     func run(
         session: CameraSession,
         entitlements: EntitlementsStore,
@@ -1100,7 +1100,7 @@ final class AutoOptimizeController: ObservableObject {
 
         // Closed-loop correction against the planner's targetEV: wait for the
         // write to land (completion + ~2 frames), compare exposureTargetOffset,
-        // correct ISO while |offset − targetEV| > 0.3 EV (≤2 iterations).
+        // correct ISO while |offset − targetEV| > 0.15 EV (≤2 iterations).
         // Replaces the old single >1-stop nudge.
         // The residual is hoisted into the AO Ready telemetry (Phase 3).
         var verifyResidualEV: Double? = nil

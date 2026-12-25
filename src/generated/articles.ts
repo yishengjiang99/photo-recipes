@@ -24,6 +24,18 @@ export const ARTICLES: ArticleSummary[] = [
     "imageAlt": "Frame from the ProTune Photo School explainer: the shutter vs. ISO scene, with motion blur on one side and sensor noise on the other.",
     "date": "2026-10-10",
     "featured": true
+  },
+  {
+    "slug": "protune-scenesensor-perception",
+    "url": "/articles/protune-scenesensor-perception",
+    "title": "Multi-rate perception in ProTune: how SceneSensor keeps Auto Optimize fresh at tap time",
+    "cardTitle": "Multi-rate perception in SceneSensor",
+    "cardSummary": "How Auto Optimize reads a 45-feature scene vector that is fresh at the moment you tap, without running Vision faster while the viewfinder is idle.",
+    "navLabel": "",
+    "image": "/articles/protune-scenesensor-perception/card.webp",
+    "imageAlt": "Timeline of ProTune's SceneSensor: optical flow about 5 times a second, Vision classification, subjects and GPU stats about once a second, with tap-time overlay, moving-subject refresh and shared hysteresis.",
+    "date": "2026-12-21",
+    "featured": false
   }
 ]
 

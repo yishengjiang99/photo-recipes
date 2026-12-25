@@ -118,7 +118,7 @@ final class ExposureVerifyLoopTests: XCTestCase {
         XCTAssertEqual(result.shutterCorrections, 0)
         XCTAssertEqual(result.convergenceStatus, "converged")
         XCTAssertFalse(result.clamped)
-        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.3)
+        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.15)
         XCTAssertEqual(device.programmedISO, 800, accuracy: 0.5)
         XCTAssertEqual(device.programmedShutter, 1 / 8, accuracy: 1e-9)
         // No overshoot: ISO approached 800 monotonically, never dipped below it.
@@ -160,7 +160,7 @@ final class ExposureVerifyLoopTests: XCTestCase {
     }
 
     func testNoCorrectionWhenWithinTolerance() async {
-        // ~0.09 EV off — inside the 0.3 EV deadband.
+        // ~0.09 EV off — inside the 0.15 EV deadband.
         let device = makeDevice(initialISO: 853)
         let result = await ExposureVerifyLoop.run(
             targetEV: 0, priority: nil, shutterCapSeconds: nil,
@@ -172,7 +172,27 @@ final class ExposureVerifyLoopTests: XCTestCase {
         XCTAssertEqual(result.shutterCorrections, 0)
         XCTAssertEqual(result.convergenceStatus, "converged")
         XCTAssertEqual(device.writeCount, 0, "no write when already within tolerance")
-        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.3)
+        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.15)
+    }
+
+    func testCorrectionWhenOutsideTightenedTolerance() async {
+        // ~0.29 EV off — inside the old 0.3 EV deadband (a build-97 capture
+        // passed as converged at +0.293 EV), outside the tightened 0.15 EV
+        // deadband: the loop must issue one exact correction.
+        let device = makeDevice(initialISO: 978)
+        let result = await ExposureVerifyLoop.run(
+            targetEV: 0, priority: nil, shutterCapSeconds: nil,
+            maxIterations: 2, clock: device)
+
+        XCTAssertTrue(result.verified)
+        XCTAssertEqual(result.initialError, 0.29, accuracy: 0.01)
+        XCTAssertEqual(result.iterations, 1)
+        XCTAssertEqual(result.isoCorrections, 1)
+        XCTAssertEqual(result.shutterCorrections, 0)
+        XCTAssertEqual(result.convergenceStatus, "converged")
+        XCTAssertEqual(device.writeCount, 1, "one write when outside the tightened tolerance")
+        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.15)
+        XCTAssertEqual(device.programmedISO, 800, accuracy: 0.5)
     }
 
     func testVerifiedFalseWhenCustomExposureNotHeld() async {
@@ -201,7 +221,7 @@ final class ExposureVerifyLoopTests: XCTestCase {
 
         XCTAssertEqual(result.initialError, 2.5, accuracy: 1e-6)
         XCTAssertTrue(result.verified)
-        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.3)
+        XCTAssertLessThanOrEqual(abs(result.residualEV), 0.15)
     }
 
     func testStabilityGate_agreementAcceptsAverage() async {
