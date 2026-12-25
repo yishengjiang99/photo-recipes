@@ -25,17 +25,23 @@ struct LookChip: View {
                     .font(AppTheme.caption())
                     .foregroundStyle(AppTheme.ink)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
                 Button("Apply") { onApply?() }
                     .font(AppTheme.bodySmMedium())
                     .foregroundStyle(AppTheme.accent)
+                    .fixedSize()
+                    .frame(minHeight: 32)
                 Button("Dismiss") { onDismiss?() }
                     .font(AppTheme.caption())
                     .foregroundStyle(AppTheme.inkSecondary)
+                    .fixedSize()
+                    .frame(minHeight: 32)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(chipBackground(stroke: AppTheme.tip.opacity(0.55)))
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Suggested look \(look.displayName)")
 
         case .active(let look):
