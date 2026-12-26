@@ -66,9 +66,11 @@ enum ExposurePlanner {
         /// One exception, in the dark: when cap × max ISO cannot reach
         /// `E_target`, the cap yields — the shutter lengthens by the least
         /// amount that exposes correctly (see
-        /// `underexposureYieldToleranceEV`). The cap is a soft objective
-        /// (blur risk); exposure is the hard constraint, the same priority
-        /// the `.shutter` case applies in the overexposure direction.
+        /// `underexposureYieldToleranceEV`). The handheld cap is a soft
+        /// objective (blur risk); exposure is the hard constraint, the same
+        /// priority the `.shutter` case applies in the overexposure
+        /// direction. Tripod-steady never yields: there the cap is the
+        /// recipe's subject-motion objective, not a shake limit.
         case auto(shutterCapSeconds: Double? = nil)
         /// Keep system auto exposure (HDR): no custom shutter/ISO is written;
         /// brackets are relative to the converged `E_auto`.
@@ -106,12 +108,14 @@ enum ExposurePlanner {
     /// Underexposure (in EV) tolerated at max ISO before the `.auto` split
     /// lengthens the shutter past the motion-safe cap to reach the target.
     /// The mirror of `overexposureToleranceEV`: correct exposure is the
-    /// hard constraint, the shutter objective (creative or motion-safe) is
-    /// soft. Before this yield existed, a dark scene whose target product
+    /// hard constraint, the handheld motion cap is the soft objective.
+    /// Before this yield existed, a dark scene whose target product
     /// exceeded cap × max ISO got a plan that was knowingly dark by the
     /// full shortfall (1–2+ stops in night telemetry, Dec 25 2026): the
     /// verify loop inherits the same cap, so its corrections could not
     /// recover either, and the darkening guard discarded the run.
+    /// Handheld only — on a tripod the cap is the recipe's subject-motion
+    /// objective and never yields (see the `.auto` case in `plan`).
     static let underexposureYieldToleranceEV = 0.3
 
     // MARK: - Safe-shutter limits
@@ -264,7 +268,7 @@ enum ExposurePlanner {
             var iso = clamp(
                 Float(eTarget / shutter), min: limits.minISO, max: limits.maxISO)
             var yieldedPastCap = false
-            if iso >= limits.maxISO {
+            if iso >= limits.maxISO, !motion.isTripodSteady {
                 // ISO is exhausted and the shutter sits at the motion cap:
                 // if the achieved product still falls short of E_target by
                 // more than the yield tolerance, the cap — a soft objective
@@ -273,6 +277,15 @@ enum ExposurePlanner {
                 // the shortest correctly-exposed shutter), bounded by the
                 // device max; when even that cannot reach, the residual
                 // stands and `finish` reports it truthfully.
+                //
+                // Tripod-steady is excluded: with the shake-derived limits
+                // dropped, the remaining cap is purely the recipe's
+                // subject-motion objective (freeze the subject) — a
+                // creative objective the planner does not override, the
+                // same respect `.shutter` gets in this direction. The
+                // yield exists for the handheld shake model, whose
+                // conservatism (no OIS, no frame stacking) the system's
+                // own AE — the guard's fallback — does not share.
                 let shortfallEV = log2(eTarget / max(shutter * Double(iso), 1e-12))
                 if shortfallEV > underexposureYieldToleranceEV {
                     let needed = clamp(

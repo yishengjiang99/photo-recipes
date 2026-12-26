@@ -327,6 +327,26 @@ final class ExposurePlannerTests: XCTestCase {
             "got: \(plan.clampMessages)")
     }
 
+    func testAuto_tripodSteady_darkShortfall_capStillBounds() {
+        // Tripod + dark: the cap is the recipe's subject-motion objective
+        // (freeze at 1/125 s), not a shake limit — it does not yield even
+        // when cap × maxISO falls ~2 stops short. The residual is reported
+        // truthfully instead of smearing the subject the recipe exists to
+        // freeze.
+        var tripod = motion!
+        tripod.isTripodSteady = true
+        let plan = ExposurePlanner.plan(
+            eAuto: 100, targetEV: 0,
+            priority: .auto(shutterCapSeconds: 1.0 / 125),
+            motion: tripod, limits: limits)
+        XCTAssertEqual(plan.shutterSeconds, 1.0 / 125, accuracy: 1e-9)
+        XCTAssertEqual(plan.iso, 3200, accuracy: 1)
+        XCTAssertEqual(plan.residualEV, -1.97, accuracy: 0.02)
+        XCTAssertFalse(
+            plan.clampMessages.contains { $0.contains("lengthened") },
+            "got: \(plan.clampMessages)")
+    }
+
     // MARK: - priorities
 
     func testIsoPriority_pinsISO_solvesShutter() {
