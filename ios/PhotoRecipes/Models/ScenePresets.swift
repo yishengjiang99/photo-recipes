@@ -84,7 +84,6 @@ enum ScenePresets {
             recipeId: "everyday-pets-kids",
             pack: .everyday,
             targets: PhoneTargets(
-                shutter: "1/500",
                 focusMode: "continuous"
             ),
             shutterFloorSeconds: 1.0 / 500.0,
@@ -95,11 +94,10 @@ enum ScenePresets {
             recipeId: "everyday-macro-detail",
             pack: .everyday,
             targets: PhoneTargets(
-                focusMode: "continuous",
-                lensPosition: 0.85
+                focusMode: "continuous"
             ),
             shutterFloorSeconds: 1.0 / 125.0,
-            applyNote: "Close-focus bias plus a 1/125s shutter floor to counter hand shake at close range."
+            applyNote: "Continuous AF for close-ups plus a 1/125s shutter floor to counter hand shake at close range."
         ),
         Preset(
             recipeId: "everyday-architecture",
@@ -164,7 +162,6 @@ enum ScenePresets {
             recipeId: "look-street-bw",
             pack: .colorLooks,
             targets: PhoneTargets(
-                shutter: "1/250",
                 ev: "-0.3",
                 focusMode: "continuous"
             ),
@@ -205,7 +202,7 @@ enum ScenePresets {
             pack: .video,
             targets: PhoneTargets(
                 shutter: "1/48",
-                whiteBalance: .mode("locked"),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous",
                 frameRate: 24
             ),
@@ -219,7 +216,7 @@ enum ScenePresets {
             pack: .video,
             targets: PhoneTargets(
                 ev: "-1.0",
-                whiteBalance: .mode("locked"),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous",
                 frameRate: 30
             ),
@@ -232,7 +229,7 @@ enum ScenePresets {
             recipeId: "video-talking-head",
             pack: .video,
             targets: PhoneTargets(
-                whiteBalance: .mode("locked"),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous",
                 frameRate: 30
             ),

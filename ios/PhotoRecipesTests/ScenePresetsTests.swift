@@ -119,13 +119,14 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertGreaterThan(food.colorGrade.luminosity, 0)
 
         let pets = ScenePresets.preset(recipeId: "everyday-pets-kids")!
-        XCTAssertEqual(pets.targets.shutter, "1/500")
+        XCTAssertNil(pets.targets.shutter, "floor, not a locked shutter")
         XCTAssertEqual(pets.shutterFloorSeconds ?? 0, 1.0 / 500.0, accuracy: 1e-9)
-        XCTAssertEqual(RecipeCameraMapper.parseShutter(pets.targets.shutter!) ?? 0, 1.0 / 500.0, accuracy: 1e-9)
+        XCTAssertEqual(pets.targets.focusMode, "continuous")
 
         let macro = ScenePresets.preset(recipeId: "everyday-macro-detail")!
         XCTAssertEqual(macro.shutterFloorSeconds ?? 0, 1.0 / 125.0, accuracy: 1e-9)
-        XCTAssertEqual(macro.targets.lensPosition ?? 0, 0.85, accuracy: 1e-9)
+        XCTAssertNil(macro.targets.lensPosition, "locking lensPosition skips continuous AF")
+        XCTAssertEqual(macro.targets.focusMode, "continuous")
 
         let arch = ScenePresets.preset(recipeId: "everyday-architecture")!
         XCTAssertEqual(arch.targets.ev, "-0.3")
@@ -165,7 +166,7 @@ final class ScenePresetsTests: XCTestCase {
         let bw = ScenePresets.preset(recipeId: "look-street-bw")!
         XCTAssertEqual(bw.pack, .colorLooks)
         XCTAssertEqual(bw.lookId, "monoInk")
-        XCTAssertEqual(bw.targets.shutter, "1/250")
+        XCTAssertNil(bw.targets.shutter, "locked shutter would skip EV via ExposureApplyPolicy")
         XCTAssertEqual(bw.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
         XCTAssertEqual(bw.targets.ev, "-0.3")
         XCTAssertLessThan(bw.colorGrade.saturation, 1)
@@ -219,10 +220,11 @@ final class ScenePresetsTests: XCTestCase {
         for preset in ScenePresets.video {
             XCTAssertEqual(preset.mediaMode, .video, preset.recipeId)
             if case .mode(let mode) = preset.targets.whiteBalance {
-                XCTAssertEqual(mode, "locked", preset.recipeId)
+                XCTAssertEqual(mode, "auto", "\(preset.recipeId) must restore AWB before lockWhiteBalanceAfterAE")
             } else {
-                XCTFail("video presets lock WB, \(preset.recipeId)")
+                XCTFail("video presets restore auto WB, then hold after AE: \(preset.recipeId)")
             }
+            XCTAssertTrue(preset.lockWhiteBalanceAfterAE, preset.recipeId)
         }
     }
 

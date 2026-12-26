@@ -778,7 +778,7 @@ enum BundledPresets {
         ),
         steps: [
             "Move in until the subject fills the frame; if the lens hunts, back off a centimeter and try again.",
-            "Apply this preset: close-focus bias and a 1/125s shutter floor.",
+            "Apply this preset: continuous AF for close-ups and a 1/125s shutter floor.",
             "Brace your elbows. At close range, small shake is magnified.",
         ],
         tips: [
@@ -786,7 +786,7 @@ enum BundledPresets {
             "Side light shows texture better than on-camera flash.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies close-focus lens bias and a 1/125s shutter floor."
+        phoneTip: "Applies continuous AF and a 1/125s shutter floor."
     )
 
     static let everydayArchitecture = Recipe(
