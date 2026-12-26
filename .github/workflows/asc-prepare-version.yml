@@ -12,7 +12,7 @@ on:
         description: App Store version to create / update
         required: true
         type: string
-        default: "1.2"
+        default: "2.0"
       dry_run:
         description: Print writes instead of doing them
         type: boolean

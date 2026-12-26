@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the App Store listing of ProTune AI Camera (com.ragnus.mvp, version 1.0, en-US).
+"""Prepare the App Store listing of ProTune AI Camera (com.ragnus.mvp, version 2.0, en-US).
 
 Listing prep only. This script NEVER creates a review submission and never submits for review
 (that is .github/workflows/asc-submit-app-store.yml, run by hand by the owner).
@@ -18,7 +18,7 @@ version + (UPLOAD_SCREENSHOTS=true) replace screenshots, then a read-only verifi
 1 if anything is off. VERIFY_ONLY=true skips every write.
 
 Env: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_P8,
-     BUNDLE_ID (com.ragnus.mvp), VERSION_STRING (1.0), BUILD_NUMBER (15),
+     BUNDLE_ID (com.ragnus.mvp), VERSION_STRING (2.0), BUILD_NUMBER (15),
      UPLOAD_SCREENSHOTS (true/false), VERIFY_ONLY (true/false), SKIP_IF_NOT_EDITABLE (true/false)
 Used by asc-photo-recipes-upload.yml and, before submitting, by asc-submit-app-store.yml (sync_listing).
 """

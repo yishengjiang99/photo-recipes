@@ -12,7 +12,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 META = HERE / "metadata" / "en-US"
 FIELDS = [("name", "Name", 30), ("subtitle", "Subtitle", 30), ("keywords", "Keywords", 100),
-          ("promotional_text", "Promotional text", 170), ("description", "Description", 4000)]
+          ("promotional_text", "Promotional text", 170), ("description", "Description", 4000),
+          ("whatsnew", "What's New", 4000)]
 # Phrases that describe unshipped features; must never reach the upload-ready files.
 PENDING = [r"coming soon", r"unreleased", r"beta feature", r"raw capture"]
 # Banned anywhere in the upload-ready listing (Apple rejected "Grok" on the sister app).

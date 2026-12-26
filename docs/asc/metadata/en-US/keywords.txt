@@ -1,1 +1,1 @@
-photography,exposure,hdr,manual,night,raw,dslr,panning,landscape,portrait,bracketing,aperture,macro
+manual,dslr,exposure,night,preset,selfie,editor,grading,shutter,iso,white,balance,film,portrait,zoom
