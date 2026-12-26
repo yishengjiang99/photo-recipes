@@ -59,6 +59,34 @@ final class SettingsSolverTests: XCTestCase {
         XCTAssertEqual(sol.shutterCapSeconds ?? -1, handheld, accuracy: 0.002)
     }
 
+    func testSharpFrontToBack_nightShortfall_lengthensPastShakeCap() {
+        // Dec 25 2026, Excalibur (build 98, sample 10): metered product
+        // 21.26, handshake 0.128 rad/s, format ceiling ISO 3584. The old
+        // solve wrote ~1/385 s × 3584 — plan residual −1.19 EV — verify
+        // could not recover inside the same cap and the guard reverted
+        // ("Custom exposure came out ~2 stops dark"). The split now
+        // lengthens past the shake cap to reach exposure.
+        var nightCaps = caps!
+        nightCaps.maxISO = 3584
+        var f = baseFeatures()
+        f.meteredExposureSeconds = 21.26 / 3584
+        f.meteredISO = 3584
+        f.sceneEV100 = 3.4
+        f.handShakeRadPerSec = 0.128
+        var ctx = ctx1150!
+        ctx.frameWidthPx = 4032
+        let sol = SettingsSolver.solve(
+            recipeId: "sharp-front-to-back", features: f,
+            capabilities: nightCaps, context: ctx)
+        XCTAssertEqual(sol.residualEV ?? 99, 0, accuracy: 0.02)
+        XCTAssertEqual(sol.phoneTargets.iso, "3584")
+        XCTAssertEqual(
+            sol.phoneTargets.exposureDurationSec ?? -1, 21.26 / 3584, accuracy: 0.0005)
+        XCTAssertTrue(
+            sol.clampMessages.contains { $0.contains("lengthened the shutter") },
+            "got: \(sol.clampMessages)")
+    }
+
     func testSharpFrontToBack_highlightClip_appliesMinusEV() {
         var f = baseFeatures()
         f.highlightClipFraction = 0.05

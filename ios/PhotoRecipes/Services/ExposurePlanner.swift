@@ -62,6 +62,13 @@ enum ExposurePlanner {
         /// Tripod-steady (`MotionContext.isTripodSteady`) drops the
         /// shake-derived limits: the shutter may run to the device max,
         /// bounded only by the recipe cap.
+        ///
+        /// One exception, in the dark: when cap × max ISO cannot reach
+        /// `E_target`, the cap yields — the shutter lengthens by the least
+        /// amount that exposes correctly (see
+        /// `underexposureYieldToleranceEV`). The cap is a soft objective
+        /// (blur risk); exposure is the hard constraint, the same priority
+        /// the `.shutter` case applies in the overexposure direction.
         case auto(shutterCapSeconds: Double? = nil)
         /// Keep system auto exposure (HDR): no custom shutter/ISO is written;
         /// brackets are relative to the converged `E_auto`.
@@ -95,6 +102,17 @@ enum ExposurePlanner {
     /// Overexposure (in EV) tolerated at min ISO before a creative shutter
     /// yields to correct exposure.
     static let overexposureToleranceEV = 0.3
+
+    /// Underexposure (in EV) tolerated at max ISO before the `.auto` split
+    /// lengthens the shutter past the motion-safe cap to reach the target.
+    /// The mirror of `overexposureToleranceEV`: correct exposure is the
+    /// hard constraint, the shutter objective (creative or motion-safe) is
+    /// soft. Before this yield existed, a dark scene whose target product
+    /// exceeded cap × max ISO got a plan that was knowingly dark by the
+    /// full shortfall (1–2+ stops in night telemetry, Dec 25 2026): the
+    /// verify loop inherits the same cap, so its corrections could not
+    /// recover either, and the darkening guard discarded the run.
+    static let underexposureYieldToleranceEV = 0.3
 
     // MARK: - Safe-shutter limits
 
@@ -243,11 +261,39 @@ enum ExposurePlanner {
                 safeCap, max(eTarget / Double(limits.minISO), limits.minShutterSeconds))
             shutter = clamp(
                 shutter, min: limits.minShutterSeconds, max: limits.maxShutterSeconds)
-            let iso = clamp(
+            var iso = clamp(
                 Float(eTarget / shutter), min: limits.minISO, max: limits.maxISO)
+            var yieldedPastCap = false
+            if iso >= limits.maxISO {
+                // ISO is exhausted and the shutter sits at the motion cap:
+                // if the achieved product still falls short of E_target by
+                // more than the yield tolerance, the cap — a soft objective
+                // — gives way to exposure. Lengthen by the least amount
+                // that reaches the target (ISO stays at max, so this is
+                // the shortest correctly-exposed shutter), bounded by the
+                // device max; when even that cannot reach, the residual
+                // stands and `finish` reports it truthfully.
+                let shortfallEV = log2(eTarget / max(shutter * Double(iso), 1e-12))
+                if shortfallEV > underexposureYieldToleranceEV {
+                    let needed = clamp(
+                        eTarget / Double(limits.maxISO),
+                        min: limits.minShutterSeconds, max: limits.maxShutterSeconds)
+                    if needed > shutter {
+                        shutter = needed
+                        iso = clamp(
+                            Float(eTarget / shutter), min: limits.minISO, max: limits.maxISO)
+                        yieldedPastCap = true
+                    }
+                }
+            }
             var plan = finish(
                 shutter: shutter, iso: iso, eTarget: eTarget,
                 targetEV: targetEV, limits: limits, shutterCapSeconds: safeCap)
+            if yieldedPastCap, plan.residualEV > -underexposureYieldToleranceEV {
+                plan.clampMessages.append(
+                    "Low light: lengthened the shutter past the shake-safe limit" +
+                    " to reach exposure — brace for sharpness.")
+            }
             if let note = tripodNote { plan.clampMessages.append(note) }
             return plan
         }

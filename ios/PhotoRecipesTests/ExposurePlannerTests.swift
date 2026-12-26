@@ -245,6 +245,88 @@ final class ExposurePlannerTests: XCTestCase {
             plan.shutterSeconds * Double(plan.iso), eAuto, accuracy: 0.05)
     }
 
+    // MARK: - .auto dark-scene yield (Dec 25 2026 night telemetry)
+
+    func testAuto_nightShortfallOverOneStop_lengthensPastCapToReachTarget() {
+        // Tonight's failure shape (Las Vegas, build 97/98): the metered
+        // product 19.01 needs ~1/188 s at the format's ISO 3584 ceiling,
+        // but handshake 0.284 rad/s caps the shutter at ~1/545 s. The old
+        // split wrote the plan anyway — 1/545 s × 3584, ~1.5 stops under
+        // target (telemetry: plan_residual_ev −0.6…−2.2, verify initial
+        // error matching, guard reverted). The cap now yields.
+        var nightLimits = limits!
+        nightLimits.maxISO = 3584
+        let nightMotion = ExposurePlanner.MotionContext(
+            handShakeRadPerSec: 0.284,
+            frameWidthPx: 4032,
+            fieldOfViewDegrees: 70)
+        let plan = ExposurePlanner.plan(
+            eAuto: 19.01, targetEV: 0,
+            priority: .auto(),
+            motion: nightMotion, limits: nightLimits)
+        // The shutter lengthens to exactly E_target / maxISO — the least
+        // cap exceedance that exposes correctly.
+        XCTAssertEqual(plan.shutterSeconds, 19.01 / 3584, accuracy: 1e-4)
+        XCTAssertEqual(plan.iso, 3584, accuracy: 1)
+        XCTAssertEqual(plan.residualEV, 0, accuracy: 0.02)
+        XCTAssertFalse(plan.clamped)
+        // The reported cap is still the motion cap (verify / bracket
+        // semantics unchanged) — the planned shutter now exceeds it.
+        let gyroCap = ExposurePlanner.motionLimitSeconds(
+            handShakeRadPerSec: 0.284, frameWidthPx: 4032, fieldOfViewDegrees: 70)
+        XCTAssertEqual(plan.shutterCapSeconds ?? -1, gyroCap, accuracy: 1e-4)
+        XCTAssertGreaterThan(plan.shutterSeconds, plan.shutterCapSeconds ?? 0)
+        XCTAssertTrue(
+            plan.clampMessages.contains { $0.contains("lengthened the shutter") },
+            "got: \(plan.clampMessages)")
+    }
+
+    func testAuto_smallShortfall_staysAtMotionCap() {
+        // A ≤ 0.3 EV shortfall is within tolerance: the cap holds and the
+        // residual is reported, exactly as before the yield existed.
+        // Gyro cap at 0.1 rad/s ≈ 0.00521 s; E chosen so cap × maxISO
+        // lands 0.2 EV under target.
+        let cap = ExposurePlanner.motionLimitSeconds(
+            handShakeRadPerSec: 0.1, frameWidthPx: 4032, fieldOfViewDegrees: 70)
+        let eAuto = cap * 3200 * pow(2.0, 0.2)
+        let plan = ExposurePlanner.plan(
+            eAuto: eAuto, targetEV: 0,
+            priority: .auto(),
+            motion: ExposurePlanner.MotionContext(
+                handShakeRadPerSec: 0.1, frameWidthPx: 4032, fieldOfViewDegrees: 70),
+            limits: limits)
+        XCTAssertEqual(plan.shutterSeconds, cap, accuracy: 1e-4)
+        XCTAssertEqual(plan.iso, 3200, accuracy: 1)
+        XCTAssertEqual(plan.residualEV, -0.2, accuracy: 0.02)
+        XCTAssertFalse(
+            plan.clampMessages.contains { $0.contains("lengthened") },
+            "got: \(plan.clampMessages)")
+    }
+
+    func testAuto_shortfallBeyondDeviceMaxShutter_reportsResidual() {
+        // Even the yield cannot reach: the device max shutter binds. The
+        // plan lengthens to the device max and reports the rest truthfully.
+        var cappedLimits = limits!
+        cappedLimits.maxISO = 3584
+        cappedLimits.maxShutterSeconds = 1.0 / 300
+        let plan = ExposurePlanner.plan(
+            eAuto: 19.01, targetEV: 0,
+            priority: .auto(),
+            motion: ExposurePlanner.MotionContext(
+                handShakeRadPerSec: 0.284, frameWidthPx: 4032, fieldOfViewDegrees: 70),
+            limits: cappedLimits)
+        XCTAssertEqual(plan.shutterSeconds, 1.0 / 300, accuracy: 1e-9)
+        XCTAssertEqual(plan.iso, 3584, accuracy: 1)
+        XCTAssertEqual(plan.residualEV, -0.67, accuracy: 0.02)
+        XCTAssertTrue(plan.clamped)
+        XCTAssertTrue(
+            plan.clampMessages.contains { $0.contains("Max shutter") },
+            "got: \(plan.clampMessages)")
+        XCTAssertFalse(
+            plan.clampMessages.contains { $0.contains("lengthened") },
+            "got: \(plan.clampMessages)")
+    }
+
     // MARK: - priorities
 
     func testIsoPriority_pinsISO_solvesShutter() {
