@@ -2639,6 +2639,11 @@ struct CameraView: View {
         }
         await SceneSensor.shared.start()
         await SceneSensor.shared.setVisible(true)
+        // Pay Vision's one-time model load now, in the background, so the
+        // first Auto Optimize tap doesn't eat it inside its inference stage
+        // (measured 6.3 s cold vs ~20 ms warm). Once per process: no-op on
+        // camera re-entry and when thermal state skips classification.
+        VisionWarmup.warmUpIfNeeded()
         // Phase 2: probe-JPEG fallback for refreshNow when no video
         // frames have arrived (session interruption / lens switch).
         await SceneSensor.shared.setProbeProvider { [weak session] in
