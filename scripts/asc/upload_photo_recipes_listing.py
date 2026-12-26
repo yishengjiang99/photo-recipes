@@ -9,7 +9,8 @@ Sources (fastlane deliver layout):
                            support_url,marketing_url,privacy_url}.txt
   docs/asc/metadata/{copyright,primary_category,secondary_category}.txt
   docs/asc/metadata/review_information/{first_name,last_name,phone_number,email_address,demo_required}.txt
-  docs/asc/screenshots/en-US/iphone-69-*.png  -> APP_IPHONE_67          (1320x2868)
+  docs/asc/screenshots/en-US/iphone-67-*.png  -> APP_IPHONE_67          (1290x2796)
+  docs/asc/screenshots/en-US/iphone-65-*.png  -> APP_IPHONE_65          (1242x2688)
   docs/asc/screenshots/en-US/ipad-13-*.png    -> APP_IPAD_PRO_3GEN_129  (2064x2752)
 
 Steps: metadata + URLs + categories + copyright + App Review contact + age rating (only fields
@@ -32,7 +33,11 @@ META = ROOT / "docs/asc/metadata"
 LOC_DIR = META / "en-US"
 SHOTS = ROOT / "docs/asc/screenshots/en-US"
 LOCALE = "en-US"
-SHOT_TYPES = {"iphone-69": ("APP_IPHONE_67", (1320, 2868)), "ipad-13": ("APP_IPAD_PRO_3GEN_129", (2064, 2752))}
+SHOT_TYPES = {
+    "iphone-67": ("APP_IPHONE_67", (1290, 2796)),
+    "iphone-65": ("APP_IPHONE_65", (1242, 2688)),
+    "ipad-13": ("APP_IPAD_PRO_3GEN_129", (2064, 2752)),
+}
 BASE = "https://api.appstoreconnect.apple.com"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 

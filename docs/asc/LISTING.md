@@ -12,9 +12,9 @@ Check: `python3 docs/asc/check_copy.py`.
 Status: ProTune 2.0 listing copy, grounded in `main`. **Not uploaded and not submitted.**
 Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
 (`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
-separate manual step (`asc-submit-app-store.yml`), run by the owner only. Wait until the 2.0
-screenshot PNGs land in `docs/asc/screenshots/en-US/v2/` before any listing upload that
-replaces screenshots.
+separate manual step (`asc-submit-app-store.yml`), run by the owner only. The 2.0 iPhone
+screenshots are in `docs/asc/screenshots/en-US/`. Do not run a listing upload or submit
+until the owner is ready.
 
 PR #195 (everyday / night / color-look / video preset packs) is not on `main`. This copy does
 not mention those packs.
@@ -146,19 +146,16 @@ Camera and photo library access are used for capture and Auto Optimize. Confirm 
 nutrition label in the App Store Connect web UI (the public ASC API has no endpoint for it).
 
 ## Screenshots
-The current listing frames in `screenshots/en-US/` (`iphone-69-*`, `ipad-13-*`) are the
-previous store set. ProTune 2.0 frames are **not in the repo yet**. Drop the rendered PNGs
-into the slots below; a follow-up on this branch will add them.
+ProTune 2.0 iPhone frames live in `screenshots/en-US/` and are the files
+`scripts/asc/upload_photo_recipes_listing.py` reads. Order: 01 hero, 02 scene prompt,
+03 video mode, 04 Edit tab, 05 edit tools. The previous iPad frames stay until a 2.0 iPad
+set is added. Do not run a listing upload or App Store submit until the owner is ready.
 
-| Slot | Size | Directory |
+| ASC display type | Size | Files |
 |---|---|---|
-| 6.9" iPhone | 1320 × 2868 | `screenshots/en-US/v2/iphone-69/` |
-| 6.7" iPhone | 1290 × 2796 | `screenshots/en-US/v2/iphone-67/` |
-| 6.5" iPhone | 1284 × 2778 | `screenshots/en-US/v2/iphone-65/` |
-
-See `screenshots/en-US/v2/README.md`. Do not run a screenshot-replacing listing upload until
-those PNGs are in place and copied into the paths the upload script reads
-(`iphone-69-*.png` for `APP_IPHONE_67`).
+| `APP_IPHONE_67` (6.7" / 6.9" iPhone) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
+| `APP_IPHONE_65` (6.5" iPhone) | 1242 × 2688 | `screenshots/en-US/iphone-65-0{1-5}-*.png` |
+| `APP_IPAD_PRO_3GEN_129` (13" iPad) | 2064 × 2752 | `screenshots/en-US/ipad-13-0{1-5}-*.png` |
 
 The older sets under `assets/app-store/screenshots/` (build16 HTML mocks, 6.7"/6.1") are
 superseded for ASC upload. Keep them for reference until after upload.

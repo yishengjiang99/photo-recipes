@@ -1,10 +1,11 @@
 name: iOS App Store screenshots
 
 # Two jobs:
-#   1. store-shots — validate listing v2 frames in docs/asc/screenshots/en-US
-#      (iphone-69 1320x2868, ipad-13 2064x2752) and publish them as an artifact.
-#      These are the files ASC upload uses. Optional regenerate via
-#      docs/asc/screenshots/en-US/make_store_screenshots.py (does not commit).
+#   1. store-shots — validate listing frames in docs/asc/screenshots/en-US
+#      (iphone-67 1290x2796, iphone-65 1242x2688, ipad-13 2064x2752) and publish
+#      them as an artifact. These are the files ASC upload uses. Optional
+#      regenerate via docs/asc/screenshots/en-US/make_store_screenshots.py
+#      writes the older iphone-69 mock set and does not commit.
 #   2. sim-shots — build PhotoRecipes for the simulator and capture a real
 #      launch screenshot at App Store sizes. Artifacts only; listing frames
 #      stay the generated set unless you copy them in by hand.
@@ -41,7 +42,8 @@ jobs:
           from pathlib import Path
           root = Path("docs/asc/screenshots/en-US")
           expect = {
-              "iphone-69": (1320, 2868),
+              "iphone-67": (1290, 2796),
+              "iphone-65": (1242, 2688),
               "ipad-13": (2064, 2752),
           }
           missing = []
@@ -62,7 +64,8 @@ jobs:
         with:
           name: store-screenshots-en-US
           path: |
-            docs/asc/screenshots/en-US/iphone-69-*.png
+            docs/asc/screenshots/en-US/iphone-67-*.png
+            docs/asc/screenshots/en-US/iphone-65-*.png
             docs/asc/screenshots/en-US/ipad-13-*.png
 
   sim-shots:
