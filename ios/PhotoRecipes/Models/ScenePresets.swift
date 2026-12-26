@@ -1,0 +1,279 @@
+import Foundation
+
+/// iOS-only rear-camera / video library packs. Like `SelfiePresets`, these
+/// recipes are not in `src/data/presets.ts`, the server recommender, or the
+/// Auto Optimize scorer. `CameraSession.apply(recipe:)` routes them here so
+/// Library / picker Apply writes real camera dials.
+enum ScenePresets {
+
+    enum Pack: String, CaseIterable, Identifiable {
+        case everyday
+        case night
+        case colorLooks
+        case video
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .everyday: return "Everyday"
+            case .night: return "Night"
+            case .colorLooks: return "Color looks"
+            case .video: return "Video"
+            }
+        }
+    }
+
+    struct Preset: Equatable {
+        var recipeId: String
+        var pack: Pack
+        /// Capture targets written through `CameraSession.applyPhoneTargets`.
+        var targets: PhoneTargets
+        /// Creative Look id from `CreativeLookCatalog.v1Ids`. Nil leaves the look unchanged
+        /// except that apply still writes HSL / dials.
+        var lookId: String? = nil
+        var lookIntensity: Double = CreativeLookCatalog.defaultIntensity
+        /// HSL grade written with `setColorGrade`. Identity clears a previous pack grade.
+        var colorGrade: ColorGrade = .identity
+        var mediaMode: MediaMode = .photo
+        /// Slowest allowed shutter (seconds). Applied after targets: if the live
+        /// shutter is slower, it is raised to this floor.
+        var shutterFloorSeconds: Double? = nil
+        /// Highest allowed ISO. Applied after targets when live ISO is above the cap.
+        var isoCap: Float? = nil
+        /// Flip to the rear camera before writing dials.
+        var switchToRear: Bool = true
+        /// Meter + focus on a detected face (talking-head / pets).
+        var meterOnFace: Bool = false
+        /// Hold the current white balance once AE settles (video looks).
+        var lockWhiteBalanceAfterAE: Bool = false
+        /// Turn the rule-of-thirds grid on (architecture).
+        var showGrid: Bool = false
+        /// Coach note appended after apply (tripod, freeze, etc.).
+        var applyNote: String? = nil
+    }
+
+    static let all: [Preset] = everyday + night + colorLooks + video
+
+    static let everyday: [Preset] = [
+        Preset(
+            recipeId: "everyday-golden-hour",
+            pack: .everyday,
+            targets: PhoneTargets(
+                ev: "-1.0",
+                whiteBalance: .temperatureTint(temperature: 6000, tint: 8),
+                focusMode: "continuous"
+            ),
+            lookId: "goldenHour",
+            colorGrade: ColorGrade(hueDegrees: 6, saturation: 1.10, luminosity: 0.02),
+            applyNote: "WB locked near 6000K so auto-WB does not neutralize sunset color. −1.0 EV protects sky highlights."
+        ),
+        Preset(
+            recipeId: "everyday-food-cafe",
+            pack: .everyday,
+            targets: PhoneTargets(
+                ev: "+0.3",
+                whiteBalance: .temperatureTint(temperature: 5200, tint: 6),
+                focusMode: "continuous"
+            ),
+            lookId: "warmGlow",
+            colorGrade: ColorGrade(hueDegrees: 4, saturation: 1.12, luminosity: 0.04),
+            applyNote: "+0.3 EV, warm WB, and a light orange/red HSL lift for plates and café light."
+        ),
+        Preset(
+            recipeId: "everyday-pets-kids",
+            pack: .everyday,
+            targets: PhoneTargets(
+                focusMode: "continuous"
+            ),
+            shutterFloorSeconds: 1.0 / 500.0,
+            meterOnFace: true,
+            applyNote: "Shutter floor 1/500s to freeze pets and kids indoors or out."
+        ),
+        Preset(
+            recipeId: "everyday-macro-detail",
+            pack: .everyday,
+            targets: PhoneTargets(
+                focusMode: "continuous"
+            ),
+            shutterFloorSeconds: 1.0 / 125.0,
+            applyNote: "Continuous AF for close-ups plus a 1/125s shutter floor to counter hand shake at close range."
+        ),
+        Preset(
+            recipeId: "everyday-architecture",
+            pack: .everyday,
+            targets: PhoneTargets(
+                ev: "-0.3",
+                whiteBalance: .temperatureTint(temperature: 5600, tint: 0),
+                focusMode: "continuous",
+                cameraDevice: "wide"
+            ),
+            lookId: "crispCool",
+            showGrid: true,
+            applyNote: "1× wide lens, thirds grid, −0.3 EV for windows, neutral 5600K WB."
+        ),
+    ]
+
+    static let night: [Preset] = [
+        Preset(
+            recipeId: "night-neon-street",
+            pack: .night,
+            targets: PhoneTargets(
+                ev: "-0.7",
+                whiteBalance: .temperatureTint(temperature: 4500, tint: 10),
+                focusMode: "continuous",
+                lowLightBoost: true
+            ),
+            lookId: "loFiPunch",
+            colorGrade: ColorGrade(hueDegrees: -8, saturation: 1.18, luminosity: -0.02),
+            isoCap: 1600,
+            applyNote: "−0.7 EV holds neon and streetlights. Blues and magentas lifted in HSL."
+        ),
+        Preset(
+            recipeId: "night-candlelight",
+            pack: .night,
+            targets: PhoneTargets(
+                whiteBalance: .temperatureTint(temperature: 3200, tint: 12),
+                focusMode: "continuous",
+                lowLightBoost: true
+            ),
+            lookId: "warmGlow",
+            colorGrade: ColorGrade(hueDegrees: 5, saturation: 1.06, luminosity: 0.02),
+            shutterFloorSeconds: 1.0 / 30.0,
+            isoCap: 1600,
+            applyNote: "Handheld floor 1/30s and tungsten WB so candlelight stays warm, not muddy gray."
+        ),
+        Preset(
+            recipeId: "night-light-trails",
+            pack: .night,
+            targets: PhoneTargets(
+                shutter: "2",
+                iso: "100",
+                whiteBalance: .temperatureTint(temperature: 4000, tint: 0),
+                focusMode: "continuous"
+            ),
+            isoCap: 200,
+            applyNote: "Tripod, ~2s shutter (1–4s range), ISO 100. Distinct from daytime motion blur."
+        ),
+    ]
+
+    static let colorLooks: [Preset] = [
+        Preset(
+            recipeId: "look-street-bw",
+            pack: .colorLooks,
+            targets: PhoneTargets(
+                ev: "-0.3",
+                focusMode: "continuous"
+            ),
+            lookId: "monoInk",
+            lookIntensity: 0.85,
+            colorGrade: ColorGrade(hueDegrees: 0, saturation: 0.50, luminosity: -0.04),
+            shutterFloorSeconds: 1.0 / 250.0,
+            applyNote: "Mono Ink look, 1/250s+ shutter, deeper shadows."
+        ),
+        Preset(
+            recipeId: "look-moody-overcast",
+            pack: .colorLooks,
+            targets: PhoneTargets(
+                ev: "-0.5",
+                whiteBalance: .temperatureTint(temperature: 7000, tint: -4),
+                focusMode: "continuous"
+            ),
+            lookId: "moodyFilm",
+            colorGrade: ColorGrade(hueDegrees: -6, saturation: 0.88, luminosity: -0.04),
+            applyNote: "−0.5 EV, cool WB, muted greens/yellows and deeper blues."
+        ),
+        Preset(
+            recipeId: "look-warm-film",
+            pack: .colorLooks,
+            targets: PhoneTargets(
+                whiteBalance: .temperatureTint(temperature: 6000, tint: 10),
+                focusMode: "continuous"
+            ),
+            lookId: "filmGrain",
+            colorGrade: ColorGrade(hueDegrees: 8, saturation: 1.08, luminosity: 0.02),
+            applyNote: "Warm tint, rolled highlights via Film Grain, golden-green HSL shift."
+        ),
+    ]
+
+    static let video: [Preset] = [
+        Preset(
+            recipeId: "video-cinematic",
+            pack: .video,
+            targets: PhoneTargets(
+                shutter: "1/48",
+                whiteBalance: .mode("auto"),
+                focusMode: "continuous",
+                frameRate: 24
+            ),
+            lookId: "blockbuster",
+            mediaMode: .video,
+            lockWhiteBalanceAfterAE: true,
+            applyNote: "Video mode, 24 fps, 1/48s (180° shutter), WB held after exposure settles."
+        ),
+        Preset(
+            recipeId: "video-concert-stage",
+            pack: .video,
+            targets: PhoneTargets(
+                ev: "-1.0",
+                whiteBalance: .mode("auto"),
+                focusMode: "continuous",
+                frameRate: 30
+            ),
+            lookId: "loFiPunch",
+            mediaMode: .video,
+            lockWhiteBalanceAfterAE: true,
+            applyNote: "Video mode, −1.0 EV for stage LEDs, WB locked so auto-WB does not chase the lights."
+        ),
+        Preset(
+            recipeId: "video-talking-head",
+            pack: .video,
+            targets: PhoneTargets(
+                whiteBalance: .mode("auto"),
+                focusMode: "continuous",
+                frameRate: 30
+            ),
+            lookId: "warmGlow",
+            lookIntensity: 0.40,
+            mediaMode: .video,
+            switchToRear: false,
+            meterOnFace: true,
+            lockWhiteBalanceAfterAE: true,
+            applyNote: "Video mode, face-weighted exposure, WB held for steady skin tones."
+        ),
+    ]
+
+    static func preset(recipeId: String) -> Preset? {
+        all.first { $0.recipeId == recipeId }
+    }
+
+    static func contains(recipeId: String) -> Bool {
+        preset(recipeId: recipeId) != nil
+    }
+
+    static func pack(for recipeId: String) -> Pack? {
+        preset(recipeId: recipeId)?.pack
+    }
+}
+
+/// Pure shutter-floor / ISO-cap / 180° rules used when applying a scene preset.
+/// No AVFoundation types — unit-tested on CI.
+enum ScenePresetExposurePolicy {
+    /// 180° shutter: duration = 1 / (2 × fps). Non-finite fps falls back to 24.
+    static func cinematicShutterSeconds(fps: Double) -> Double {
+        let safe = (fps.isFinite && fps > 0) ? fps : 24
+        return 1.0 / (2.0 * safe)
+    }
+
+    /// When `current` is slower than `floorSeconds`, return the floor; else nil (no write).
+    static func shutterAfterFloor(current: Double, floorSeconds: Double) -> Double? {
+        guard current.isFinite, current > 0, floorSeconds.isFinite, floorSeconds > 0 else { return nil }
+        return current > floorSeconds + 1e-9 ? floorSeconds : nil
+    }
+
+    /// When `current` is above `cap`, return the cap; else nil (no write).
+    static func isoAfterCap(current: Float, cap: Float) -> Float? {
+        guard current.isFinite, current > 0, cap.isFinite, cap > 0 else { return nil }
+        return current > cap ? cap : nil
+    }
+}

@@ -3,13 +3,21 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var entitlements: EntitlementsStore
     @State private var selectedTag: TechniqueTag?
+    @State private var selectedPackId: String?
     @State private var showFavoritesOnly = false
 
-    private var filtered: [Recipe] {
-        BundledPresets.all.filter { recipe in
-            if showFavoritesOnly && !entitlements.isFavorite(recipe.id) { return false }
-            if let tag = selectedTag, !recipe.tags.contains(tag) { return false }
-            return true
+    private func matchesFilters(_ recipe: Recipe) -> Bool {
+        if showFavoritesOnly && !entitlements.isFavorite(recipe.id) { return false }
+        if let tag = selectedTag, !recipe.tags.contains(tag) { return false }
+        return true
+    }
+
+    private var visibleSections: [BundledPresets.LibrarySection] {
+        BundledPresets.librarySections.compactMap { section in
+            if let pack = selectedPackId, section.id != pack { return nil }
+            let recipes = section.recipes.filter(matchesFilters)
+            guard !recipes.isEmpty else { return nil }
+            return BundledPresets.LibrarySection(id: section.id, title: section.title, recipes: recipes)
         }
     }
 
@@ -23,12 +31,23 @@ struct LibraryView: View {
                         titleBlock
                         FieldCoachPanel(compact: true)
                         filterRow
-                        LazyVStack(spacing: AppTheme.space4) {
-                            ForEach(filtered) { recipe in
-                                NavigationLink(value: recipe) {
-                                    RecipeCard(recipe: recipe)
+                        packFilterRow
+                        LazyVStack(alignment: .leading, spacing: AppTheme.space5) {
+                            ForEach(visibleSections) { section in
+                                VStack(alignment: .leading, spacing: AppTheme.space3) {
+                                    Text(section.title.uppercased())
+                                        .font(AppTheme.overline())
+                                        .tracking(0.8)
+                                        .foregroundStyle(AppTheme.inkTertiary)
+                                    LazyVStack(spacing: AppTheme.space4) {
+                                        ForEach(section.recipes) { recipe in
+                                            NavigationLink(value: recipe) {
+                                                RecipeCard(recipe: recipe)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                         Text("Educational dials · not a camera controller. Shoot safely.")
@@ -107,8 +126,10 @@ struct LibraryView: View {
     private var filterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: AppTheme.space2) {
-                FilterChip(title: "All", selected: selectedTag == nil && !showFavoritesOnly) {
+                FilterChip(title: "All", selected: selectedTag == nil && selectedPackId == nil && !showFavoritesOnly) {
                     selectedTag = nil
+                    selectedPackId = nil
+                    showFavoritesOnly = false
                 }
                 ForEach(BundledPresets.allTags) { tag in
                     FilterChip(title: tag.label, selected: selectedTag == tag) {
@@ -119,6 +140,24 @@ struct LibraryView: View {
                 FilterChip(title: "Favorites", selected: showFavoritesOnly) {
                     showFavoritesOnly = true
                     selectedTag = nil
+                    selectedPackId = nil
+                }
+            }
+        }
+    }
+
+    private var packFilterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: AppTheme.space2) {
+                ForEach(BundledPresets.librarySections) { section in
+                    FilterChip(title: section.title, selected: selectedPackId == section.id) {
+                        if selectedPackId == section.id {
+                            selectedPackId = nil
+                        } else {
+                            selectedPackId = section.id
+                            showFavoritesOnly = false
+                        }
+                    }
                 }
             }
         }

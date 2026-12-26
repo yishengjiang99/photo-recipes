@@ -647,21 +647,21 @@ final class AutoOptimizeController: ObservableObject {
     /// the next Auto Optimize scores again. A Library-staged recipe still
     /// pins later runs. A recipe the user applied (picker / Apply) pins
     /// while it differs from AO's last pick.
-    /// Selfie-pack recipes never pin: they are iOS-only library presets (not in the server
-    /// recommender catalog or the scorer), so AO scores normally and the selfie look stays active.
+    /// Selfie-pack and other iOS-only library recipes never pin: they are not in the
+    /// server recommender catalog or the scorer, so AO scores normally and the look stays active.
     nonisolated static func recipePin(
         alsoTry: String?,
         staged: String?,
         applied: String?,
         aoChosen: String?
     ) -> RecipePin? {
-        if let alsoTry, !isSelfieRecipe(alsoTry) {
+        if let alsoTry, !isIOSOnlyLibraryRecipe(alsoTry) {
             return RecipePin(recipeId: alsoTry, reason: .alsoTry)
         }
-        if let staged, !isSelfieRecipe(staged) {
+        if let staged, !isIOSOnlyLibraryRecipe(staged) {
             return RecipePin(recipeId: staged, reason: .staged)
         }
-        guard let applied, !isSelfieRecipe(applied) else { return nil }
+        guard let applied, !isIOSOnlyLibraryRecipe(applied) else { return nil }
         guard applied != aoChosen else { return nil }
         return RecipePin(recipeId: applied, reason: .userApplied)
     }
@@ -689,6 +689,11 @@ final class AutoOptimizeController: ObservableObject {
 
     nonisolated static func isSelfieRecipe(_ id: String) -> Bool {
         id.hasPrefix("selfie-")
+    }
+
+    /// Selfie pack plus everyday / night / color-look / video packs.
+    nonisolated static func isIOSOnlyLibraryRecipe(_ id: String) -> Bool {
+        BundledPresets.isIOSOnlyLibraryRecipe(id)
     }
 
     /// Pure verify-note copy: the yield note (if any) first, then what the

@@ -760,11 +760,20 @@ final class CameraSession: NSObject, ObservableObject {
     /// Coach-only levers (aperture / ND / tripod) stay guidance via mapper notes — never forced as phone settings.
     @discardableResult
     func apply(recipe: Recipe, dials: DialSettings? = nil) async -> Bool {
-        let dials = dials ?? recipe.dials
         appliedRecipeId = recipe.id
         appliedRecipeTitle = recipe.title
         clampMessages = []
         applyNotes = []
+
+        // iOS-only scene / video packs write PhoneTargets, looks, HSL, shutter
+        // floors and media mode — skip the book-recipe dial mapper so EV and
+        // shutter floors are not overwritten by parsed dial strings.
+        if let preset = ScenePresets.preset(recipeId: recipe.id) {
+            await applyScenePreset(preset)
+            return true
+        }
+
+        let dials = dials ?? recipe.dials
         let mapped = RecipeCameraMapper.map(dials: dials, capabilities: capabilities)
         apertureGuidance = mapped.apertureGuidance
         applyNotes = mapped.notes + mapped.unsupported
@@ -843,6 +852,84 @@ final class CameraSession: NSObject, ObservableObject {
         for _ in 0..<40 where !isFront {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+    }
+
+    /// Flips to the rear camera and waits (≤ 2 s) for the input swap to land.
+    private func ensureRearCamera() async {
+        guard isFront else { return }
+        flipCamera()
+        for _ in 0..<40 where isFront {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    // MARK: - Scene / video packs (iOS-only library presets)
+
+    /// Applies an everyday / night / color-look / video pack preset: media mode,
+    /// PhoneTargets (EV, WB, shutter, ISO, lens, fps), Creative Look, HSL,
+    /// shutter floor, ISO cap, optional face metering, and WB hold.
+    func applyScenePreset(_ preset: ScenePresets.Preset) async {
+        let epoch = resetEpoch
+        if preset.switchToRear, isFront {
+            await ensureRearCamera()
+        }
+        guard resetEpoch == epoch else { return }
+
+        if mediaMode != preset.mediaMode {
+            await setMediaMode(preset.mediaMode)
+        }
+        guard resetEpoch == epoch else { return }
+
+        if let lookId = preset.lookId, CreativeLookCatalog.isKnown(lookId) {
+            let current = activeCreativeLook?.id == lookId ? activeCreativeLook?.intensity : nil
+            let look = CreativeLook(id: lookId, intensity: current ?? preset.lookIntensity)
+            setActiveLook(look, owner: .user, applySelfieLight: false)
+        }
+
+        var targets = preset.targets
+        targets.creativeLook = nil
+        _ = await applyPhoneTargets(targets, autoApplyLook: true)
+        guard resetEpoch == epoch else { return }
+
+        setColorGrade(preset.colorGrade, owner: .user)
+
+        if preset.showGrid {
+            showGrid = true
+        }
+
+        if let floor = preset.shutterFloorSeconds {
+            let live = currentExposure()
+            if let next = ScenePresetExposurePolicy.shutterAfterFloor(
+                current: live.shutterSeconds, floorSeconds: floor
+            ) {
+                await setShutter(next)
+                applyNotes.append("Shutter floor \(RecipeCameraMapper.formatShutter(floor)).")
+            }
+        }
+        guard resetEpoch == epoch else { return }
+
+        if let cap = preset.isoCap {
+            let live = currentExposure()
+            if let next = ScenePresetExposurePolicy.isoAfterCap(current: live.iso, cap: cap) {
+                await setISO(next)
+                applyNotes.append("ISO cap \(RecipeCameraMapper.formatISO(cap)).")
+            }
+        }
+        guard resetEpoch == epoch else { return }
+
+        if preset.meterOnFace {
+            _ = await meterOnDetectedFace()
+        }
+        guard resetEpoch == epoch else { return }
+
+        if preset.lockWhiteBalanceAfterAE {
+            await lockWhiteBalanceAfterExposureSettles()
+        }
+
+        if let note = preset.applyNote {
+            applyNotes.append(note)
+        }
+        apertureGuidance = nil
     }
 
     /// Face-weighted continuous AF/AE at the face the scene sensor last saw.

@@ -3149,14 +3149,20 @@ struct RecipePickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(BundledPresets.all) { recipe in
-                Button { onPick(recipe) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(recipe.title).font(AppTheme.bodyMedium()).foregroundStyle(AppTheme.ink)
-                        Text(recipe.keySetting).font(AppTheme.monoSm()).foregroundStyle(AppTheme.inkSecondary)
+            List {
+                ForEach(BundledPresets.librarySections) { section in
+                    Section(section.title) {
+                        ForEach(section.recipes) { recipe in
+                            Button { onPick(recipe) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(recipe.title).font(AppTheme.bodyMedium()).foregroundStyle(AppTheme.ink)
+                                    Text(recipe.keySetting).font(AppTheme.monoSm()).foregroundStyle(AppTheme.inkSecondary)
+                                }
+                            }
+                            .listRowBackground(AppTheme.surface)
+                        }
                     }
                 }
-                .listRowBackground(AppTheme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.bg)
