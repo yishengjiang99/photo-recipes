@@ -308,9 +308,10 @@ final class ExposurePlannerTests: XCTestCase {
             motion: noGyro, limits: limits)
         let handheld = ExposurePlanner.handheldLimitSeconds(fieldOfViewDegrees: 70)
         XCTAssertLessThanOrEqual(plan.shutterSeconds, handheld + 1e-9)
-        // 0.03 rad/s at 4032 px / 70° → 1/(0.03 × 2879 px) ≈ 0.0116 s.
-        XCTAssertEqual(plan.shutterSeconds, 0.0116, accuracy: 0.001)
-        XCTAssertEqual(plan.shutterCapSeconds ?? -1, 0.0116, accuracy: 0.001)
+        // 0.03 rad/s at 4032 px / 70° with the 1.5 px budget →
+        // 1.5/(0.03 × 2879 px) ≈ 0.0174 s.
+        XCTAssertEqual(plan.shutterSeconds, 0.0174, accuracy: 0.001)
+        XCTAssertEqual(plan.shutterCapSeconds ?? -1, 0.0174, accuracy: 0.001)
     }
 
     func testAuto_tripodSteady_allowsLongShutter() {
