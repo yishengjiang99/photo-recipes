@@ -40,7 +40,7 @@ jobs:
           import struct
           from pathlib import Path
           root = Path("docs/asc/screenshots/en-US")
-          expect = {"iphone-69": (1320, 2868), "ipad-13": (2064, 2752)}
+          expect = {"iphone-67": (1290, 2796), "iphone-65": (1242, 2688), "ipad-13": (2064, 2752)}
           for prefix, size in expect.items():
               files = sorted(root.glob(f"{prefix}-*.png"))
               assert len(files) >= 5, f"{prefix}: expected >=5 frames, got {len(files)}"
