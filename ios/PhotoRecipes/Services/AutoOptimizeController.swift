@@ -1188,7 +1188,10 @@ final class AutoOptimizeController: ObservableObject {
         // --- 5b. P0 darkening guard (b) ---------------------------------------
         // Whatever the loop claims, measure: if the frame came out > ~1 stop
         // darker than auto gave before (beyond the plan's own intent), or near
-        // black, revert to continuous AE/AF, unlock, and say so honestly.
+        // black, revert the exposure to continuous AE and say so honestly.
+        // The revert is exposure-only: the run's focus decision (e.g. Sharp
+        // and in Focus's locked single point) is not what the guard measured
+        // and stays applied.
         let wroteCustom = selfieTargets.targets.exposureDurationSec != nil || selfieTargets.targets.iso != nil
         var exposureReverted = false
         if entitlements.canApplyDials {
@@ -1204,7 +1207,7 @@ final class AutoOptimizeController: ObservableObject {
             let verdict = ExposureSafetyGuard.evaluate(measurement)
             if case .revert(let stops, let nearBlack) = verdict {
                 exposureReverted = true
-                session.resetToContinuousAuto(reason: "ao_darkening_guard")
+                session.resetToContinuousAuto(reason: "ao_darkening_guard", preservingFocus: true)
                 session.refreshReadouts()
                 verifyNotes = [ExposureSafetyGuard.revertMessage(verdict) ?? "Kept auto exposure"]
                 verifyResidualEV = nil

@@ -255,6 +255,22 @@ final class SettingsSolverTests: XCTestCase {
         XCTAssertEqual(t.lowLightBoost, true)
     }
 
+    func testSharpAndInFocus_lockedSinglePointFocusOnEyes() {
+        var f = baseFeatures()
+        f.subjectKind = .face
+        f.subjectBox = NormalizedBox(x: 0.3, y: 0.2, width: 0.4, height: 0.45)
+        let sol = SettingsSolver.solve(
+            recipeId: "sharp-and-in-focus", features: f,
+            capabilities: caps, context: ctx1150)
+        let t = sol.phoneTargets
+        // The recipe's defining setting: single-point focus locked on the
+        // eyes. The darkening guard reverts exposure only and must not
+        // discard this (see FrontCamAOSafetyTests' guard-revert tests).
+        XCTAssertEqual(t.focusMode, "locked")
+        XCTAssertEqual(t.focusPoint?.x ?? -1, 0.5, accuracy: 0.001)
+        XCTAssertLessThan(t.focusPoint?.y ?? 1, 0.425 + 0.001)
+    }
+
     func testPortraitPop_frontCameraSelfieAdjustments() {
         var f = baseFeatures()
         f.subjectKind = .face

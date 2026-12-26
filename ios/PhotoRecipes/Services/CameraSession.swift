@@ -2228,9 +2228,14 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     /// (b)/(c) Back to continuous auto exposure + continuous auto focus, zero
-    /// bias, nothing locked. Used on every session (re)start and when the AO
-    /// darkening guard reverts a run.
-    func resetToContinuousAuto(reason: String) {
+    /// bias, nothing locked. Used on every session (re)start.
+    ///
+    /// The AO darkening guard passes `preservingFocus: true`: it reverts the
+    /// run's *exposure* only (see `SessionRestartPolicy.stateAfterGuardRevert`).
+    /// The focus mode, lock and point the run applied stay in effect — the
+    /// guard never measured focus, and wiping it silently dropped the applied
+    /// recipe's focus decision (Sharp and in Focus's locked single point).
+    func resetToContinuousAuto(reason: String, preservingFocus: Bool = false) {
         guard let device = input?.device else { return }
         let prevExposure: SessionRestartPolicy.ExposureMode
         switch device.exposureMode {
@@ -2240,11 +2245,14 @@ final class CameraSession: NSObject, ObservableObject {
         default: prevExposure = .continuousAuto
         }
         let prevFocus: SessionRestartPolicy.FocusMode = device.focusMode == .locked ? .locked : .continuousAuto
-        let target = SessionRestartPolicy.stateAfterRestart(previous: SessionRestartPolicy.State(
+        let previous = SessionRestartPolicy.State(
             exposureMode: prevExposure,
             focusMode: prevFocus,
             exposureBias: device.exposureTargetBias,
-            exposureLocked: exposureLocked, focusLocked: focusLocked))
+            exposureLocked: exposureLocked, focusLocked: focusLocked)
+        let target = preservingFocus
+            ? SessionRestartPolicy.stateAfterGuardRevert(previous: previous)
+            : SessionRestartPolicy.stateAfterRestart(previous: previous)
         configure(device) {
             if device.isExposureModeSupported(.continuousAutoExposure) {
                 if device.isExposurePointOfInterestSupported {
@@ -2254,16 +2262,20 @@ final class CameraSession: NSObject, ObservableObject {
             }
             let bias = min(max(target.exposureBias, device.minExposureTargetBias), device.maxExposureTargetBias)
             device.setExposureTargetBias(bias, completionHandler: nil)
-            if device.isFocusModeSupported(.continuousAutoFocus) {
+            if !preservingFocus, device.isFocusModeSupported(.continuousAutoFocus) {
                 device.focusMode = .continuousAutoFocus
             }
         }
         exposureLocked = target.exposureLocked
         focusLocked = target.focusLocked
-        focusPoint = nil
+        if !preservingFocus { focusPoint = nil }
         evBias = target.exposureBias
         if captureMode != .auto { captureMode = .auto }
-        Analytics.shared.track("camera_exposure_reset", props: ["reason": reason, "front": isFront ? "1" : "0"])
+        Analytics.shared.track("camera_exposure_reset", props: [
+            "reason": reason,
+            "front": isFront ? "1" : "0",
+            "focus_preserved": preservingFocus ? "1" : "0",
+        ])
     }
 
     // MARK: - Reset camera (user)

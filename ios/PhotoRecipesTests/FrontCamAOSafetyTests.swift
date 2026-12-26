@@ -210,6 +210,38 @@ final class FrontCamAOSafetyTests: XCTestCase {
         }
     }
 
+    // MARK: - (c) Darkening-guard revert: exposure only, focus survives
+
+    func testGuardRevert_resetsExposureButKeepsLockedFocus() {
+        // A Sharp and in Focus run wrote custom exposure and locked focus on
+        // a single point. The guard measured a too-dark frame and reverts:
+        // exposure returns to continuous auto with zero bias, but the focus
+        // lock — the recipe's defining setting — survives the revert.
+        let previous = SessionRestartPolicy.State(
+            exposureMode: .custom, focusMode: .locked,
+            exposureBias: 0.7, exposureLocked: true, focusLocked: true)
+        let s = SessionRestartPolicy.stateAfterGuardRevert(previous: previous)
+        XCTAssertEqual(s.exposureMode, .continuousAuto)
+        XCTAssertEqual(s.exposureBias, 0)
+        XCTAssertFalse(s.exposureLocked)
+        XCTAssertEqual(s.focusMode, .locked)
+        XCTAssertTrue(s.focusLocked)
+    }
+
+    func testGuardRevert_keepsContinuousFocusAsItWas() {
+        // A run that never locked focus: the guard revert changes exposure
+        // only and leaves the (continuous, unlocked) focus state untouched.
+        let previous = SessionRestartPolicy.State(
+            exposureMode: .custom, focusMode: .continuousAuto,
+            exposureBias: -1, exposureLocked: false, focusLocked: false)
+        let s = SessionRestartPolicy.stateAfterGuardRevert(previous: previous)
+        XCTAssertEqual(s.exposureMode, .continuousAuto)
+        XCTAssertEqual(s.exposureBias, 0)
+        XCTAssertFalse(s.exposureLocked)
+        XCTAssertEqual(s.focusMode, .continuousAuto)
+        XCTAssertFalse(s.focusLocked)
+    }
+
     // MARK: - (e) Front flash
 
     func testFrontFlash_nonSelfieLookNeverTurnsFlashOn() {

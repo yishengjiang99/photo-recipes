@@ -175,6 +175,18 @@ enum SessionRestartPolicy {
         State(exposureMode: .continuousAuto, focusMode: .continuousAuto,
               exposureBias: 0, exposureLocked: false, focusLocked: false)
     }
+
+    /// The state after the AO darkening guard reverts a run. The guard judges
+    /// exposure only — the frame came out too dark — so exposure returns to
+    /// continuous auto with zero bias, exactly as on a restart. Focus is not
+    /// part of what the guard measured, so the run's focus decision (mode and
+    /// lock) survives: resetting it silently discarded the applied recipe's
+    /// defining setting (Sharp and in Focus's locked single point) and left
+    /// the finder offering that recipe as if it had never been applied.
+    static func stateAfterGuardRevert(previous: State) -> State {
+        State(exposureMode: .continuousAuto, focusMode: previous.focusMode,
+              exposureBias: 0, exposureLocked: false, focusLocked: previous.focusLocked)
+    }
 }
 
 // MARK: - (e) Front flash
