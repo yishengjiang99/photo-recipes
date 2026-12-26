@@ -111,6 +111,13 @@ enum ExposurePlanner {
     /// `blurBudgetPx / (|ω| × focalLengthPx)` with
     /// `focalLengthPx = (width/2) / tan(fov/2)`.
     ///
+    /// The default budget is 1.5 px — the same budget `SettingsSolver`
+    /// uses for the recipe shutter caps (`tShake` / `tMotion`). It used to
+    /// default to 1.0 px, which silently re-tightened every `.auto` plan
+    /// below the recipe's own cap (the cap could never govern) and cost
+    /// ~0.6 EV of extra ISO in the dark, where the shutter is the cheap
+    /// axis and gain is the noisy one.
+    ///
     /// A zero/negative gyro reading means the sensor was unavailable — it is
     /// NOT "perfectly still" (that would balloon the cap to many seconds).
     /// `effectiveShakeRadPerSec` substitutes 0.03 rad/s typical handheld.
@@ -118,7 +125,7 @@ enum ExposurePlanner {
         handShakeRadPerSec: Double,
         frameWidthPx: Double,
         fieldOfViewDegrees: Double,
-        blurBudgetPx: Double = 1.0
+        blurBudgetPx: Double = 1.5
     ) -> Double {
         let fovRad = max(fieldOfViewDegrees, 1) * .pi / 180
         let focalPx = (frameWidthPx / 2) / max(tan(fovRad / 2), 1e-6)

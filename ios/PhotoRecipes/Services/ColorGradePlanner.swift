@@ -65,11 +65,34 @@ enum ColorGradePlanner {
             luminosity *= 0.5
             saturation = 1 + (saturation - 1) * 0.5
         }
+        // CI brightness is additive: a positive luminosity raises the black
+        // point itself, so in a dark scene the lift turns true blacks gray —
+        // the washed-out, hazy look that made ProTune night shots compare
+        // badly with the stock camera (Dec 25, 2026, Las Vegas Strip:
+        // every night capture carried +0.03…+0.07). Fade the positive lift
+        // out as the scene darkens: full at EV100 ≥ 7, gone by EV100 ≤ 5,
+        // and always gone when the scene reads as night. The negative
+        // (highlight-clip) correction is untouched — it protects blown
+        // highlights and does not lift blacks.
+        if luminosity > 0 {
+            luminosity *= positiveLiftScale(night: night, ev: ev)
+        }
 
         return ColorGrade(
             hueDegrees: hue,
             saturation: saturation,
             luminosity: luminosity
         ).clamped(toAuto: true)
+    }
+
+    /// How much of a positive luminosity lift survives at a given scene
+    /// brightness. Unknown EV (nil) keeps the lift — the metering that feeds
+    /// the planner normally supplies one, and daylight behavior is unchanged.
+    static func positiveLiftScale(night: Bool, ev: Double?) -> Double {
+        if night { return 0 }
+        guard let ev else { return 1 }
+        if ev <= 5 { return 0 }
+        if ev >= 7 { return 1 }
+        return (ev - 5) / 2
     }
 }

@@ -94,6 +94,58 @@ final class ColorGradeTests: XCTestCase {
         XCTAssertLessThan(grade.luminosity, 0)
     }
 
+    func testPlanner_night_crushedShadows_noLuminosityLift() {
+        // The Dec 25 Strip failure: a night scene with crushed shadows used
+        // to stack +0.04 (crush) + 0.03 (low EV) of additive brightness,
+        // lifting the black point to gray. Night must get no positive lift.
+        var features = SceneFeatures()
+        features.semanticGroups = [.nightOrLights: 0.8]
+        features.shadowCrushFraction = 0.2
+        features.highlightClipFraction = 0.01
+        features.sceneEV100 = 3
+        let grade = ColorGradePlanner.plan(features: features)
+        XCTAssertEqual(grade.luminosity, 0, accuracy: 0.001)
+    }
+
+    func testPlanner_darkScene_noLuminosityLift() {
+        var features = SceneFeatures()
+        features.shadowCrushFraction = 0.2
+        features.highlightClipFraction = 0.01
+        features.sceneEV100 = 4
+        let grade = ColorGradePlanner.plan(features: features)
+        XCTAssertEqual(grade.luminosity, 0, accuracy: 0.001)
+    }
+
+    func testPlanner_duskScene_partialLuminosityLift() {
+        // EV100 6 sits halfway through the 5…7 fade: half the daylight lift.
+        var features = SceneFeatures()
+        features.shadowCrushFraction = 0.2
+        features.highlightClipFraction = 0.01
+        features.sceneEV100 = 6
+        let grade = ColorGradePlanner.plan(features: features)
+        XCTAssertEqual(grade.luminosity, 0.02, accuracy: 0.001)
+    }
+
+    func testPlanner_brightScene_keepsLuminosityLift() {
+        var features = SceneFeatures()
+        features.shadowCrushFraction = 0.2
+        features.highlightClipFraction = 0.01
+        features.sceneEV100 = 9
+        let grade = ColorGradePlanner.plan(features: features)
+        XCTAssertEqual(grade.luminosity, 0.04, accuracy: 0.001)
+    }
+
+    func testPlanner_night_clippedHighlights_stillLowersLuminosity() {
+        // The fade gates only the positive lift; the highlight protection
+        // (blown neon) must survive at night.
+        var features = SceneFeatures()
+        features.semanticGroups = [.nightOrLights: 0.8]
+        features.highlightClipFraction = 0.12
+        features.sceneEV100 = 3
+        let grade = ColorGradePlanner.plan(features: features)
+        XCTAssertLessThan(grade.luminosity, 0)
+    }
+
     // MARK: - Engine
 
     func testEngine_identityBake_returnsOriginalBytes() {

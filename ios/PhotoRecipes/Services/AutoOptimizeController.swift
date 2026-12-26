@@ -1229,7 +1229,7 @@ final class AutoOptimizeController: ObservableObject {
         diffs = buildDiffs(beforeSnapshot, afterSnapshot, session.clampMessages)
         advancedDiffs = buildAdvancedDiffs(session: session)
 
-        publishDecision(decision, recipe: recipe, features: features, solution: solution, session: session, runId: runId, selfie: selfieDecision, trigger: trigger)
+        publishDecision(decision, recipe: recipe, features: features, solution: solution, session: session, runId: runId, selfie: selfieDecision, trigger: trigger, exposureReverted: exposureReverted)
         diffs.append(contentsOf: colorGradeDiffs(session.colorGrade))
 
         // A look suggestion may replace a minor note, never a real miss: the
@@ -1384,7 +1384,8 @@ final class AutoOptimizeController: ObservableObject {
         session: CameraSession,
         runId: String,
         selfie: SelfieAutoPolicy.Decision = .unchanged(.backCamera),
-        trigger: String = "manual"
+        trigger: String = "manual",
+        exposureReverted: Bool = false
     ) {
         chosenRecipeId = decision.recipeId
         chosenRecipeTitle = decision.recipeTitle
@@ -1414,7 +1415,16 @@ final class AutoOptimizeController: ObservableObject {
 
         autoAppliedLookId = nil
         selfieAutoApplied = nil
-        let grade = ColorGradePlanner.plan(features: features)
+        var grade = ColorGradePlanner.plan(features: features)
+        if exposureReverted, grade.luminosity > 0 {
+            // The darkening guard discarded the planned exposure and the
+            // camera fell back to system AE, which already meters the scene
+            // to its own target. A positive luminosity lift was planned
+            // against the discarded exposure — baked on top of the fallback
+            // it double-brightens and lifts the blacks. Drop the lift; the
+            // hue/saturation correction is exposure-independent and stays.
+            grade.luminosity = 0
+        }
         session.setColorGrade(grade, owner: .auto)
         agentColorGrade = grade
         if let props = SelfieAutoPolicy.telemetryProps(selfie, trigger: trigger, runId: runId) {

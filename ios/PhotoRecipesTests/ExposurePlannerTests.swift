@@ -217,10 +217,32 @@ final class ExposurePlannerTests: XCTestCase {
     }
 
     func testMotionLimit_blurBudgetOverOmegaFocalPx() {
-        // 1 px budget / (0.01 rad/s × 2879 px) ≈ 0.0347 s at 4032 px / 70°.
+        // Default 1.5 px budget / (0.01 rad/s × 2879 px) ≈ 0.0521 s at
+        // 4032 px / 70°. The default matches SettingsSolver's tShake/tMotion
+        // budget so the planner cannot silently re-tighten a recipe cap.
         let ml = ExposurePlanner.motionLimitSeconds(
             handShakeRadPerSec: 0.01, frameWidthPx: 4032, fieldOfViewDegrees: 70)
-        XCTAssertEqual(ml, 0.0347, accuracy: 0.002)
+        XCTAssertEqual(ml, 0.0521, accuracy: 0.002)
+    }
+
+    func testAutoPlan_gyroLimit_usesSolverBlurBudget() {
+        // Standing on the Strip at night: gyro 0.1 rad/s, recipe cap 1/30 s.
+        // With the aligned 1.5 px budget the gyro limit is ~1/192 s, so the
+        // plan runs a longer shutter and ~0.6 EV less ISO than the old 1.0 px
+        // budget (~1/288 s) allowed for the same metered product.
+        let nightMotion = ExposurePlanner.MotionContext(
+            handShakeRadPerSec: 0.1,
+            frameWidthPx: 4032,
+            fieldOfViewDegrees: 70)
+        let eAuto = (1.0 / 300) * 2555.0 // ≈ what system AE metered
+        let plan = ExposurePlanner.plan(
+            eAuto: eAuto, targetEV: 0,
+            priority: .auto(shutterCapSeconds: 1.0 / 30),
+            motion: nightMotion, limits: limits)
+        XCTAssertEqual(plan.shutterSeconds, 1.5 / (0.1 * 2879), accuracy: 0.001)
+        XCTAssertLessThan(plan.iso, 2000)
+        XCTAssertEqual(
+            plan.shutterSeconds * Double(plan.iso), eAuto, accuracy: 0.05)
     }
 
     // MARK: - priorities
