@@ -9,7 +9,9 @@ The fenced Subtitle / Promotional text / Keywords / Description / What's New blo
 **upload-ready** copy and must equal `metadata/en-US/*.txt` (fastlane deliver layout).
 Check: `python3 docs/asc/check_copy.py`.
 
-Status: ProTune 2.0 listing copy, grounded in `main`. **Not uploaded and not submitted.**
+Status: ProTune 2.0 listing copy, grounded in `main`, with competitor-benchmarked
+subtitle / keywords / promotional text and the on-device claim moved into the opening
+description paragraph. **Not uploaded and not submitted.**
 Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
 (`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
 separate manual step (`asc-submit-app-store.yml`), run by the owner only. The 2.0 iPhone
@@ -29,28 +31,29 @@ trademark rejection (Sep 2026).
 
 ## Subtitle (30)
 ```
-Auto Optimize: Photo & Video
+Auto Sets Shutter, ISO & Color
 ```
 
 ## Promotional text (170)
 ```
-ProTune 2.0: Auto Optimize sets exposure, shutter, ISO, white balance and color grading on your iPhone. Now with Video mode, a cleaner camera, and a built-in Edit tab.
+One tap sets your iPhone camera for the scene: shutter, ISO, white balance and color. ProTune 2.0 adds Video mode, a cleaner camera, and a built-in Edit tab.
 ```
 
 ## Keywords (100, comma-separated, no spaces after commas)
 ```
-manual,dslr,exposure,night,preset,selfie,editor,grading,shutter,iso,white,balance,film,portrait,zoom
+manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings
 ```
 
 No keyword repeats a word already in the name or subtitle. `film` replaces `raw` so the
-listing does not claim RAW capture, which ProTune does not do. `video` and `photo` live in
-the subtitle; `camera` lives in the name.
+listing does not claim RAW capture, which ProTune does not do. `shutter`, `iso` and `color`
+live in the subtitle; `camera` lives in the name. `video` is a keyword now that the subtitle
+no longer carries it.
 
 ## Description (4000)
 ```
-Better photos and video from your iPhone, with real camera settings instead of filters.
+Better photos and video from your iPhone, with real camera settings instead of filters — all tuned on-device with no cloud upload required.
 
-ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too. Auto Optimize runs on your iPhone, and no cloud upload is required.
+ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too.
 
 AUTO OPTIMIZE, ON YOUR IPHONE
 • Shutter and exposure
