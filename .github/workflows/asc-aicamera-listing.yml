@@ -56,7 +56,7 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           BUNDLE_ID: com.ragnus.mvp
-          VERSION_STRING: "1.0"
+          VERSION_STRING: "2.0"
           BUILD_NUMBER: ${{ inputs.build_number }}
           UPLOAD_SCREENSHOTS: ${{ inputs.screenshots }}
           VERIFY_ONLY: ${{ inputs.verify_only }}

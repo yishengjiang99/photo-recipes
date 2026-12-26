@@ -12,7 +12,7 @@ on:
         default: status
       version_string:
         description: App Store versionString
-        default: "1.4"
+        default: "2.0"
       build_number:
         description: CFBundleVersion
         default: "72"

@@ -5,91 +5,106 @@ fastlane-layout files under `docs/asc/metadata/` and pushes them to App Store Co
 (bundle `com.ragnus.mvp`). Limits are Apple's. Never use the word "Grok" anywhere in the
 upload-ready listing (Apple rejected it on the sister app before); say "AI" / "Auto Optimize".
 
-The fenced Subtitle / Promotional text / Keywords / Description blocks are the **upload-ready**
-copy and must equal `metadata/en-US/*.txt` (fastlane deliver layout).
+The fenced Subtitle / Promotional text / Keywords / Description / What's New blocks are the
+**upload-ready** copy and must equal `metadata/en-US/*.txt` (fastlane deliver layout).
 Check: `python3 docs/asc/check_copy.py`.
 
-Status: listing v3 (name/subtitle confirmed, description rewritten benefit-led with a stronger
-above-the-fold hook, keywords rebuilt v3 — no spaces, no name/subtitle repeats, high-traffic
-single-word terms — promo text sharpened to a benefit-led hook, screenshots regenerated with
-large hero text). Upload + verify with the manual workflow (script
-`scripts/asc/upload_photo_recipes_listing.py`, VERIFY_ONLY=true for a dry run). Submitting for
-review is a separate manual step, run by the owner only.
+Status: ProTune 2.0 listing copy, grounded in `main`. **Not uploaded and not submitted.**
+Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
+(`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
+separate manual step (`asc-submit-app-store.yml`), run by the owner only. Wait until the 2.0
+screenshot PNGs land in `docs/asc/screenshots/en-US/v2/` before any listing upload that
+replaces screenshots.
+
+PR #195 (everyday / night / color-look / video preset packs) is not on `main`. This copy does
+not mention those packs.
 
 ## Name (30)
 ```
 ProTune AI Camera
 ```
 
-Recommendation: keep. 24/30 chars, "AI Camera" front-loaded for search, and this name already
-survived a trademark rejection (Sep 2026) — renaming now re-opens review for no search gain.
-Alt (ties to the slogan "Set the shot. Then take it."): `AI Camera - Shot Recipes` (25).
+Keep the current name. It keeps brand and search equity, and this name already survived a
+trademark rejection (Sep 2026).
 
 ## Subtitle (30)
 ```
-AI Auto: Shutter ISO Focus
+Auto Optimize: Photo & Video
 ```
-
-Confirmed: 27/30, names the concrete dials photographers search for (shutter, ISO, focus).
-Alt: `Auto Optimize: Pro Dials` (25).
 
 ## Promotional text (170)
 ```
-Your iPhone, shooting like a pro. Tap Auto Optimize — shutter, ISO, EV, white balance and focus set themselves. Real capture dials, not filters.
+ProTune 2.0: Auto Optimize sets exposure, shutter, ISO, white balance and color grading on your iPhone. Now with Video mode, a cleaner camera, and a built-in Edit tab.
 ```
 
 ## Keywords (100, comma-separated, no spaces after commas)
 ```
-photography,exposure,hdr,manual,night,raw,dslr,panning,landscape,portrait,bracketing,aperture,macro
+manual,dslr,exposure,night,preset,selfie,editor,grading,shutter,iso,white,balance,film,portrait,zoom
 ```
 
-Rebuilt so no keyword repeats a word already in the name or subtitle (Apple combines them for
-search; repeats waste the 100 chars). "camera"/"shutter"/"ISO"/"focus" live in name+subtitle.
-v3: dropped spaced terms ("white balance", "long exposure" — Apple splits on spaces, wasting
-chars) and added high-traffic single-word terms photographers actually search: manual, night,
-raw, dslr, aperture, macro.
+No keyword repeats a word already in the name or subtitle. `film` replaces `raw` so the
+listing does not claim RAW capture, which ProTune does not do. `video` and `photo` live in
+the subtitle; `camera` lives in the name.
 
 ## Description (4000)
 ```
-Better photos from your iPhone — no f-stops required. The camera is rebuilt around Auto Optimize: one primary button by the shutter sets every dial for you, field looks sit on a right-edge rail, and full manual control slides out from the left.
+Better photos and video from your iPhone, with real camera settings instead of filters.
 
-ProTune AI Camera is a field camera for photographers who want the recipe AND the dial position. Auto Optimize reads the scene, picks the right photo recipe, and writes real capture dials on your iPhone — shutter, ISO, EV, white balance, focus and zoom. Not filters. Real dials. Your last photo is always one tap away, and you can dictate the scene with the mic.
+ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too. Auto Optimize runs on your iPhone, and no cloud upload is required.
 
-WHAT AUTO OPTIMIZE SETS
-• Shutter / exposure duration
+AUTO OPTIMIZE, ON YOUR IPHONE
+• Shutter and exposure
 • ISO
 • EV bias
-• White balance (temp & tint)
-• Focus lock
-• Zoom / lens and torch, when the scene calls for it
+• White balance (temperature and tint)
+• Focus and zoom, when the scene calls for it
+• Hue, saturation and luminosity grading, applied to the live finder and the saved photo
+Teach Mode ("Why this?") shows which recipe was chosen, which dials moved, and why.
 
-EVERY DIAL, EXPLAINED
-Teach Mode shows which recipe was chosen, which dials moved and why — an instructor over your shoulder, not a chat wall.
+VIDEO MODE
+Switch from Photo to Video and record with the same ProTune camera settings. Shutter, ISO, EV, white balance, focus, zoom and lens carry over from Auto Optimize, a recipe, or your manual dials. Your active Creative Look is baked into the saved clip. Tap the red record button to start, tap again to stop.
+
+A CLEANER PRO CAMERA
+• Photo/Video toggle right beside the shutter
+• Creative Looks rail with live capture grades like Golden Hour, Mono Ink, Teal & Orange, Moody Film and Film Grain
+• Pinch the live finder to zoom
+• Scene prompt: describe the scene by typing or dictating it
+• Manual dials, including HSL, when you want to take over
+
+PRESETS AND SELFIES
+Ten core photo recipes cover classic field technique: leading lines, minimalism, sharp focus, portrait background blur, front-to-back sharpness, motion blur, panning, low angles and HDR. The front-camera Selfie pack adds Natural Light, Soft Glow, Studio Crisp, Low Light and Portrait Blur, with face-tuned Auto Optimize for self-portraits.
+
+EDIT AFTER YOU SHOOT
+The Edit tab opens a built-in photo editor. Start from your latest photo or import one from your library, then tap a suggestion like Brighten, Black and white, More vivid, Warmer look, Add text, Square or Vertical, or describe the edit. Crop, rotate, adjust color and add text, then save. Edits are saved as a new photo, and your original stays in your library. Editing works on photos, not videos.
+
+EVERY SHOT REMEMBERS HOW IT WAS MADE
+Saved photos carry ProTune Capture Metadata: the camera settings and optimizations behind the shot, including ISO, shutter, EV, white balance, zoom, lens, the recipe, the Creative Look and the HSL grade, plus a "Taken with ProTune" marker.
 
 REAL DIALS, NOT FILTERS
-Field looks are capture grades applied live in the viewfinder — golden hour, mono ink, teal orange and more — with intensity you control. Name one out loud or type it and it's applied on-device. Never beauty filters. Never sky replacement.
+Creative Looks are capture grades you see live in the viewfinder, with intensity you control. No beauty filters. No sky replacement.
 
-SELFIE MODE
-Front camera gets the same treatment: face-tuned Auto Optimize and fixed capture, so self-portraits get real exposure decisions too.
-
-FREE PEEK VS PRO
-• Free: browse every recipe, live viewfinder, 1 Auto Optimize per day
-• AI Camera Pro: unlimited Auto Optimize, manual dials, full Teach Mode, interactive field checklists
+FREE PEEK AND PRO
+• Free Peek: live viewfinder, recipes, and a daily Auto Optimize allowance
+• AI Camera Pro: unlimited Auto Optimize, manual dials, full Teach Mode and interactive field checklists
 $7.99/month or $59.99/year with a 7-day free trial. Subscriptions via Apple In-App Purchase.
 Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 Privacy Policy: https://photo.grepawk.com/privacy
-
-BUILT FOR THE FIELD
-Recipes come from classic field technique — panning, motion control, HDR, focus discipline, low angle — each with dials, steps and checklists.
 ```
 
 ## What's New
 ```
-Your first great shot, faster
-• Finish setup and ProTune opens straight on the camera — no detours between you and your first photo.
-• Auto Optimize starts the moment you shoot: your first capture gets better light and color automatically, with shutter, ISO and focus set for the scene in front of you.
-• One tap for better light and color — now written right by the shutter, so you know what Auto Optimize will do before you press it.
-• If a run doesn't land, Try Auto Optimize is one tap away to go again.
+ProTune 2.0 is a big update: Auto Optimize now grades color, the camera shoots video, and there's a built-in editor.
+
+• Auto Optimize color grading. One tap now sets explicit hue, saturation and luminosity for the scene, alongside exposure, shutter, ISO and white balance. The H / S / L readout shows what moved, and you can adjust each value yourself.
+• Video mode. Switch to Video and record with your ProTune camera settings: shutter, ISO, EV, white balance, focus, zoom and lens. Your Creative Look is baked into the saved clip.
+• A cleaner camera. Photo/Video now sits beside the shutter with bigger tap targets, so mode taps no longer land as focus taps. The finder is less crowded, and only the HSL values that changed are shown.
+• Pinch to zoom on the live finder, like the stock Camera app.
+• New Edit tab. Open the built-in photo editor from the tab bar, edit your latest photo, or import one from Photos. Tap a suggestion or describe the edit, then save a new copy while your original stays put.
+• ProTune Capture Metadata. Saved photos now carry the camera settings and optimizations that produced them, plus a "Taken with ProTune" marker.
+• Faster first Auto Optimize. Vision warms up when the camera starts.
+• Night photo fixes. Better night exposure, and less washout in dark scenes.
+
+Thanks for shooting with ProTune.
 ```
 
 ## Support URL
@@ -118,7 +133,7 @@ https://photo.grepawk.com/privacy
 
 ## TestFlight: What to Test
 ```
-Point at a scene and tap Auto Optimize: the app should pick a photo recipe and apply shutter, ISO, EV, white balance and focus to the live viewfinder. Try Teach Mode ("Why this?") after a run, and the field looks. Free Peek allows 1 Auto Optimize per day without purchase. Please report wrong recipe picks or dials that don't stick.
+Point at a scene and tap Auto Optimize: the app should pick a photo recipe and apply shutter, ISO, EV, white balance, HSL, focus and zoom to the live viewfinder. Switch to Video and record a short clip. Open the Edit tab and try a photo edit. Try Teach Mode ("Why this?") after a run, pinch to zoom, and the Creative Looks. Free Peek includes a daily Auto Optimize allowance. Please report wrong recipe picks or dials that don't stick.
 ```
 
 ## URLs: publishing status
@@ -131,17 +146,19 @@ Camera and photo library access are used for capture and Auto Optimize. Confirm 
 nutrition label in the App Store Connect web UI (the public ASC API has no endpoint for it).
 
 ## Screenshots
-Brand style: Signal Amber `#E0A812` on dark `#111111` (the app's palette), large ExtraBold hero
-text at the top of every frame explaining the functionality, hero frame first. Generated by
-`docs/asc/screenshots/en-US/make_store_screenshots.py` (Pillow + numpy + Inter; viewfinder still
-from `source/viewfinder-scene.jpg`, UI chrome drawn as mock frames — not pixel-perfect device
-captures). Order: 01 Set the shot, 02 Auto Optimize dials, 03 Real dials not filters,
-04 Teach Mode, 05 Field looks.
+The current listing frames in `screenshots/en-US/` (`iphone-69-*`, `ipad-13-*`) are the
+previous store set. ProTune 2.0 frames are **not in the repo yet**. Drop the rendered PNGs
+into the slots below; a follow-up on this branch will add them.
 
-| ASC display type | Size | Files |
+| Slot | Size | Directory |
 |---|---|---|
-| `APP_IPHONE_67` (6.9" iPhone) | 1320 × 2868 | `screenshots/en-US/iphone-69-0{1,2,3,4,5}-*.png` |
-| `APP_IPAD_PRO_3GEN_129` (13" iPad) | 2064 × 2752 | `screenshots/en-US/ipad-13-0{1,2,3,4,5}-*.png` |
+| 6.9" iPhone | 1320 × 2868 | `screenshots/en-US/v2/iphone-69/` |
+| 6.7" iPhone | 1290 × 2796 | `screenshots/en-US/v2/iphone-67/` |
+| 6.5" iPhone | 1284 × 2778 | `screenshots/en-US/v2/iphone-65/` |
 
-The older sets under `assets/app-store/screenshots/` (build16 HTML mocks, 6.7"/6.1") are superseded
-for ASC upload by this set. Keep them for reference until after upload.
+See `screenshots/en-US/v2/README.md`. Do not run a screenshot-replacing listing upload until
+those PNGs are in place and copied into the paths the upload script reads
+(`iphone-69-*.png` for `APP_IPHONE_67`).
+
+The older sets under `assets/app-store/screenshots/` (build16 HTML mocks, 6.7"/6.1") are
+superseded for ASC upload. Keep them for reference until after upload.
