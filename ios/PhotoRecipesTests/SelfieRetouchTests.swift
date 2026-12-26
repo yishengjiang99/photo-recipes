@@ -54,8 +54,10 @@ final class SelfieRetouchTests: XCTestCase {
             XCTAssertEqual(preset.retouch, preset.retouch.clamped(), preset.lookId)
         }
         XCTAssertEqual(BundledPresets.core.count, 10)
-        XCTAssertEqual(BundledPresets.all.count, 15)
-        XCTAssertEqual(Set(BundledPresets.all.map(\.id)).count, 15)
+        XCTAssertEqual(BundledPresets.all.count, BundledPresets.core.count + BundledPresets.selfie.count
+                       + BundledPresets.everyday.count + BundledPresets.night.count
+                       + BundledPresets.colorLooks.count + BundledPresets.video.count)
+        XCTAssertEqual(Set(BundledPresets.all.map(\.id)).count, BundledPresets.all.count)
         // Selfie recipes stay out of the recommender scorer.
         for r in BundledPresets.selfie {
             XCTAssertFalse(SceneFeatures.recipeOrder.contains(r.id))

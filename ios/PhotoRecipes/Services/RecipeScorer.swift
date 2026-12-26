@@ -287,7 +287,9 @@ enum RecipeDecider {
         features: SceneFeatures,
         stagedRecipeId: String?
     ) -> RecipeDecision? {
-        if let staged = stagedRecipeId.flatMap({ BundledPresets.recipe(id: $0) }) {
+        if let stagedId = stagedRecipeId,
+           !BundledPresets.isIOSOnlyLibraryRecipe(stagedId),
+           let staged = BundledPresets.recipe(id: stagedId) {
             let topFeatures = scores.first(where: { $0.recipeId == staged.id })?.topFeatures ?? []
             return RecipeDecision(
                 recipeId: staged.id,

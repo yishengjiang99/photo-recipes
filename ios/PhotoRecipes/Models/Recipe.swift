@@ -124,6 +124,20 @@ extension Recipe {
         case "exposure-triangle-cheatsheet": return "Exposure Triangle"
         case "sharp-and-in-focus": return "Sharp Focus"
         case "portrait-pop": return "Portrait Pop"
+        case "everyday-golden-hour": return "Golden Hour"
+        case "everyday-food-cafe": return "Food & Café"
+        case "everyday-pets-kids": return "Freeze Action"
+        case "everyday-macro-detail": return "Macro"
+        case "everyday-architecture": return "Architecture"
+        case "night-neon-street": return "Neon Street"
+        case "night-candlelight": return "Candlelight"
+        case "night-light-trails": return "Light Trails"
+        case "look-street-bw": return "Street B&W"
+        case "look-moody-overcast": return "Moody Overcast"
+        case "look-warm-film": return "Warm Film"
+        case "video-cinematic": return "Cinematic"
+        case "video-concert-stage": return "Concert"
+        case "video-talking-head": return "Talking Head"
         default:
             let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.count <= 22 { return t }

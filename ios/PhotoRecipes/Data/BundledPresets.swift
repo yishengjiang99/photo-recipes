@@ -1,9 +1,10 @@
 import Foundation
 
 /// Faithful port of `src/data/presets.ts` (the ten `core` recipes — do not invent more there),
-/// plus the iOS-only front-camera selfie pack (`selfie`, see `SelfiePresets`). Selfie recipes
-/// are library presets that route through `CameraSession.apply(recipe:)` → `applySelfiePreset`;
-/// they are not in the server recommender catalog and never chosen by Auto Optimize scoring.
+/// plus iOS-only library packs: front-camera `selfie` (`SelfiePresets`) and rear/video packs
+/// (`everyday`, `night`, `colorLooks`, `video` — see `ScenePresets`). Pack recipes route
+/// through `CameraSession.apply(recipe:)`; they are not in the server recommender catalog
+/// and never chosen by Auto Optimize scoring.
 enum BundledPresets {
     static let core: [Recipe] = [
         leadingLines,
@@ -27,13 +28,64 @@ enum BundledPresets {
         selfiePortraitBlur,
     ]
 
-    static let all: [Recipe] = core + selfie
+    /// Everyday iPhone scenes — rear camera (`ScenePresets.everyday`).
+    static let everyday: [Recipe] = [
+        everydayGoldenHour,
+        everydayFoodCafe,
+        everydayPetsKids,
+        everydayMacroDetail,
+        everydayArchitecture,
+    ]
+
+    /// Night & low light, rear camera (`ScenePresets.night`).
+    static let night: [Recipe] = [
+        nightNeonStreet,
+        nightCandlelight,
+        nightLightTrails,
+    ]
+
+    /// Color & film-style looks (`ScenePresets.colorLooks`).
+    static let colorLooks: [Recipe] = [
+        lookStreetBW,
+        lookMoodyOvercast,
+        lookWarmFilm,
+    ]
+
+    /// Video-mode presets (`ScenePresets.video`).
+    static let video: [Recipe] = [
+        videoCinematic,
+        videoConcertStage,
+        videoTalkingHead,
+    ]
+
+    static let all: [Recipe] = core + selfie + everyday + night + colorLooks + video
 
     static func recipe(id: String) -> Recipe? {
         all.first { $0.id == id }
     }
 
     static let allTags: [TechniqueTag] = TechniqueTag.allCases
+
+    /// Library / picker sections. `core` stays first and unmixed with the iOS-only packs.
+    struct LibrarySection: Identifiable, Equatable {
+        var id: String
+        var title: String
+        var recipes: [Recipe]
+    }
+
+    static let librarySections: [LibrarySection] = [
+        LibrarySection(id: "core", title: "30 Recipes", recipes: core),
+        LibrarySection(id: "selfie", title: "Selfie", recipes: selfie),
+        LibrarySection(id: "everyday", title: "Everyday", recipes: everyday),
+        LibrarySection(id: "night", title: "Night", recipes: night),
+        LibrarySection(id: "colorLooks", title: "Color looks", recipes: colorLooks),
+        LibrarySection(id: "video", title: "Video", recipes: video),
+    ]
+
+    /// Selfie + everyday + night + color looks + video. Never scored by Auto Optimize.
+    static func isIOSOnlyLibraryRecipe(_ id: String) -> Bool {
+        id.hasPrefix("selfie-") || ScenePresets.contains(recipeId: id)
+    }
 
     // MARK: - Page 12
 
@@ -628,5 +680,378 @@ enum BundledPresets {
         ],
         equipmentChecklist: ["Phone (front camera)"],
         phoneTip: "Applies the Portrait Blur look: face-weighted exposure and a masked background blur on the still."
+    )
+
+    // MARK: - Everyday pack (rear camera, iOS only)
+
+    static let everydayGoldenHour = Recipe(
+        id: "everyday-golden-hour",
+        page: 0,
+        title: "Golden Hour & Sunset",
+        blurb: "Hold the warm sunset color: lock white balance near 6000K and underexpose so the sky keeps its highlights.",
+        whenToUse: "Sunsets, golden hour streets, and backlit scenes where auto white balance would wash the warmth out of the sky.",
+        tags: [.hdr],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "−0.7 to −1.3 EV",
+            notes: "Lock WB ~6000K. Underexpose to protect sky highlights."
+        ),
+        steps: [
+            "Frame the sun or the brightest sky at the edge of the frame, not dead center.",
+            "Apply this preset: white balance locks near 6000K so auto-WB cannot neutralize the sunset.",
+            "Exposure bias sits around −1.0 EV (−0.7 to −1.3) to hold highlight detail in the sky.",
+            "Tap the darker foreground if you need it lifted after the sky is safe.",
+        ],
+        tips: [
+            "Auto white balance treats sunset orange as a cast and cools it away — lock WB instead.",
+            "A little underexposure keeps color in the clouds; lift shadows later if needed.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies −1.0 EV, 6000K WB lock, Golden Hour look, and a warm HSL lift."
+    )
+
+    static let everydayFoodCafe = Recipe(
+        id: "everyday-food-cafe",
+        page: 0,
+        title: "Food & Café",
+        blurb: "A slight exposure lift, warm white balance, and a gentle orange/red HSL boost for plates and café light.",
+        whenToUse: "Restaurant tables, coffee, and plated food where you want the dish to look warm and appetizing.",
+        tags: [.composition],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "+0.3 EV",
+            notes: "Warm WB. Subtle orange/red saturation and luminance via HSL."
+        ),
+        steps: [
+            "Shoot from a 45° angle or overhead — pick one and keep the plate filling the frame.",
+            "Apply this preset: +0.3 EV, warm WB, Warm Glow look, and a light HSL lift on warm hues.",
+            "Move window light across the plate rather than mixing it with overhead café spots.",
+        ],
+        tips: [
+            "Warm WB keeps wood tables and crust from going gray.",
+            "HSL saturation and luminance stay modest so greens in garnish do not neon.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies +0.3 EV, warm 5200K WB, Warm Glow, and HSL saturation/luminance lift."
+    )
+
+    static let everydayPetsKids = Recipe(
+        id: "everyday-pets-kids",
+        page: 0,
+        title: "Pets & Kids (Freeze Action)",
+        blurb: "A fast shutter floor so running kids and pets stay sharp indoors or outdoors.",
+        whenToUse: "Any moving subject you want frozen — pets, kids, playgrounds, living rooms.",
+        tags: [.motion],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .shutterPriority,
+            shutter: "1/500s+",
+            notes: "Fast shutter floor to freeze movement."
+        ),
+        steps: [
+            "Apply this preset: shutter floor 1/500s so motion stays sharp.",
+            "Get down to the subject's eye level and leave space in the direction they are moving.",
+            "Burst a few frames; pick the one with open eyes and sharp fur or hair.",
+        ],
+        tips: [
+            "Indoors, 1/500s may raise ISO — that is the trade for a sharp subject.",
+            "Continuous focus helps when the subject runs toward you.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies a 1/500s shutter floor and continuous focus, metering on a face when one is in frame."
+    )
+
+    static let everydayMacroDetail = Recipe(
+        id: "everyday-macro-detail",
+        page: 0,
+        title: "Macro & Close-Up",
+        blurb: "Close-focus guidance with a faster shutter floor to counter hand shake at close range.",
+        whenToUse: "Flowers, food texture, products, and any subject you fill the frame with from a few inches away.",
+        tags: [.depthOfField],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            shutter: "1/125s+",
+            notes: "Close focus. Faster shutter floor vs handheld shake at close range."
+        ),
+        steps: [
+            "Move in until the subject fills the frame; if the lens hunts, back off a centimeter and try again.",
+            "Apply this preset: close-focus bias and a 1/125s shutter floor.",
+            "Brace your elbows. At close range, small shake is magnified.",
+        ],
+        tips: [
+            "Tap the nearest important detail — a stamen, a crumb, a logo — to set the focus plane.",
+            "Side light shows texture better than on-camera flash.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies close-focus lens bias and a 1/125s shutter floor."
+    )
+
+    static let everydayArchitecture = Recipe(
+        id: "everyday-architecture",
+        page: 0,
+        title: "Architecture & Interiors",
+        blurb: "1× / ultrawide framing with the thirds grid, window highlight protection, and neutral white balance.",
+        whenToUse: "Buildings, rooms, and interiors where verticals and window light matter more than mood grades.",
+        tags: [.composition],
+        gear: [.phone, .wideAngle],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "−0.3 EV",
+            notes: "Ultrawide or 1× with grid alignment. Neutral WB. Protect window highlights."
+        ),
+        steps: [
+            "Turn on the grid. Keep verticals parallel to the frame edges; step back rather than tilting up.",
+            "Apply this preset: 1× wide lens, −0.3 EV for windows, 5600K neutral WB.",
+            "If the room needs more width, pinch to 0.5× ultrawide after apply.",
+        ],
+        tips: [
+            "Neutral WB keeps white walls white under mixed indoor light.",
+            "A slight underexposure holds window views; lift interior shadows later if needed.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)", "Rule-of-thirds grid on"],
+        phoneTip: "Applies 1× wide, grid on, −0.3 EV, 5600K WB, and the Crisp Cool look."
+    )
+
+    // MARK: - Night pack (rear camera, iOS only)
+
+    static let nightNeonStreet = Recipe(
+        id: "night-neon-street",
+        page: 0,
+        title: "Neon & Night Street",
+        blurb: "Highlight protection for signs and streetlights, punchy contrast, and richer blues and magentas.",
+        whenToUse: "Night streets, neon, shop signs, and wet pavement where auto exposure blows the lights.",
+        tags: [.hdr],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "−0.7 to −1.0 EV",
+            notes: "Protect sign highlights. Richer blues/magentas via HSL."
+        ),
+        steps: [
+            "Find a sign or storefront as the key light; keep the brightest tube from clipping.",
+            "Apply this preset: −0.7 EV, low-light boost, Lo-Fi Punch, HSL toward blue/magenta.",
+            "Brace against a wall or pole — night shutter speeds still need a steady hold.",
+        ],
+        tips: [
+            "Underexposing keeps neon color; the sensor can lift shadows more easily than recover clipped tubes.",
+            "ISO is capped so night noise does not smear the color.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies −0.7 EV, low-light boost, ISO cap 1600, Lo-Fi Punch, and blue/magenta HSL."
+    )
+
+    static let nightCandlelight = Recipe(
+        id: "night-candlelight",
+        page: 0,
+        title: "Dim Restaurant & Candlelight",
+        blurb: "A steady handheld shutter floor with warm white balance so candlelight stays warm, not muddy gray.",
+        whenToUse: "Restaurants, dinners, and any scene lit by candles, lamps, or warm practicals.",
+        tags: [.hdr],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            shutter: "1/30–1/60s",
+            notes: "Handheld shutter floor. Warm WB preserved."
+        ),
+        steps: [
+            "Apply this preset: WB locks warm (~3200K) so auto-WB does not gray-out the candles.",
+            "Shutter floor 1/30s keeps handheld frames from smearing; brace your elbows.",
+            "Turn faces toward the candle or lamp rather than the dark side of the table.",
+        ],
+        tips: [
+            "Auto white balance treats candle orange as a cast — locking WB keeps the mood.",
+            "If the frame is still soft, rest the phone on the table edge.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies 3200K warm WB, 1/30s shutter floor, ISO cap 1600, Warm Glow, and low-light boost."
+    )
+
+    static let nightLightTrails = Recipe(
+        id: "night-light-trails",
+        page: 0,
+        title: "Night Light Trails",
+        blurb: "Tripod plus a 1–4s slow shutter at low ISO — night traffic trails, distinct from daytime motion blur.",
+        whenToUse: "Night streets, bridges, and overlooks where car lights can streak across a still frame.",
+        tags: [.motion],
+        gear: [.phone, .tripod],
+        dials: DialSettings(
+            mode: .shutterPriority,
+            shutter: "1–4s",
+            iso: "low",
+            notes: "Tripod required. Low ISO. Slow shutter for light trails."
+        ),
+        steps: [
+            "Mount the phone on a tripod or a solid ledge. Handheld will smear the whole frame.",
+            "Apply this preset: ~2s shutter, ISO 100, locked WB.",
+            "Start the exposure before the cars enter the frame; review and try 1s or 4s if trails are short or blown.",
+        ],
+        tips: [
+            "This is a night long-exposure look, not the daytime 1/2s blur recipe.",
+            "Use the volume button or a timer so the press does not shake the phone.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)", "Tripod"],
+        phoneTip: "Applies 2s shutter, ISO 100 (cap 200), and a 4000K WB lock. Use a tripod."
+    )
+
+    // MARK: - Color looks pack (iOS only)
+
+    static let lookStreetBW = Recipe(
+        id: "look-street-bw",
+        page: 0,
+        title: "High-Contrast Street B&W",
+        blurb: "Monochrome look, fast shutter, and deep shadows for graphic street frames.",
+        whenToUse: "Street scenes, silhouettes, and harsh sun where color would distract from shape and contrast.",
+        tags: [.composition],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .shutterPriority,
+            shutter: "1/250s+",
+            evBracket: "−0.3 EV",
+            notes: "Monochrome look. Fast shutter. Deep shadows."
+        ),
+        steps: [
+            "Look for shapes, shadows, and gesture rather than color.",
+            "Apply this preset: Mono Ink, 1/250s shutter floor, −0.3 EV for deeper blacks.",
+            "Place the subject against a bright wall or open sky so the silhouette reads.",
+        ],
+        tips: [
+            "High contrast B&W wants a fast shutter so edges stay crisp.",
+            "Watch the histogram: crushed shadows are the point, clipped faces are not.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies Mono Ink, 1/250s shutter, −0.3 EV, and a low-saturation HSL grade."
+    )
+
+    static let lookMoodyOvercast = Recipe(
+        id: "look-moody-overcast",
+        page: 0,
+        title: "Moody Overcast & Rain",
+        blurb: "Slight underexposure, cool white balance, muted greens and yellows, deeper blues.",
+        whenToUse: "Overcast days, rain, wet streets, and fog where a cheerful grade would fight the weather.",
+        tags: [.hdr],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "−0.5 EV",
+            notes: "Slightly cool WB. Muted greens/yellows, deeper blues via HSL."
+        ),
+        steps: [
+            "Apply this preset: −0.5 EV, 7000K cool WB, Moody Film, muted HSL.",
+            "Include sky or wet ground so the cool grade has something to sit on.",
+            "Keep the horizon level; overcast scenes show tilt immediately.",
+        ],
+        tips: [
+            "Muting greens and yellows keeps foliage from looking sunny on a gray day.",
+            "A half-stop under holds cloud texture.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies −0.5 EV, cool 7000K WB, Moody Film, and muted HSL."
+    )
+
+    static let lookWarmFilm = Recipe(
+        id: "look-warm-film",
+        page: 0,
+        title: "Warm Film Daylight",
+        blurb: "Warm tint, rolled-off highlights, and a golden-green HSL shift for daylight film color.",
+        whenToUse: "Daylight walks, parks, and portraits in open shade when you want a film-like warmth.",
+        tags: [.composition],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            notes: "Warm tint. Rolled-off highlights. Golden-green HSL shift."
+        ),
+        steps: [
+            "Apply this preset: 6000K warm WB, Film Grain look, golden-green HSL.",
+            "Shoot with the sun behind or beside you so the warm grade has real light to work with.",
+            "Leave a little highlight in skies and shirts — the look rolls them off rather than clipping.",
+        ],
+        tips: [
+            "Film Grain adds texture; lower the look intensity if the grain feels heavy.",
+            "Golden-green HSL is a small hue shift, not a heavy filter.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Applies warm 6000K WB, Film Grain, and a golden-green HSL shift."
+    )
+
+    // MARK: - Video pack (iOS only)
+
+    static let videoCinematic = Recipe(
+        id: "video-cinematic",
+        page: 0,
+        title: "Cinematic Video",
+        blurb: "Switch to video, lock white balance and exposure, and hold a 180° shutter for smooth motion.",
+        whenToUse: "Narrative clips, B-roll, and any shot where flicker from auto-WB or auto-exposure would show.",
+        tags: [.motion],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .manual,
+            shutter: "1/48s",
+            notes: "Video mode. 24 fps. 180° shutter. Lock WB and exposure."
+        ),
+        steps: [
+            "Apply this preset: camera switches to Video, 24 fps, 1/48s shutter (180° rule).",
+            "White balance holds after exposure settles so the clip does not drift.",
+            "Move slowly. The 180° shutter keeps motion blur natural.",
+        ],
+        tips: [
+            "Locking WB and exposure stops the 'breathing' you see when auto rides through a pan.",
+            "If 24 fps is unavailable, the camera clamps to the nearest supported rate.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Switches to Video, 24 fps, 1/48s shutter, Blockbuster look, WB hold after AE."
+    )
+
+    static let videoConcertStage = Recipe(
+        id: "video-concert-stage",
+        page: 0,
+        title: "Concert & Stage Video",
+        blurb: "Highlight protection and locked white balance so colored stage LEDs do not confuse auto-WB.",
+        whenToUse: "Concerts, theater, clubs, and any stage lit by saturated LEDs or follow spots.",
+        tags: [.hdr],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            evBracket: "−1.0 EV",
+            notes: "Video mode. −1.0 EV. Lock WB so stage LEDs do not drive auto-WB."
+        ),
+        steps: [
+            "Apply this preset: Video mode, −1.0 EV, WB hold after AE, 30 fps.",
+            "Expose for the performer's face or the brightest LED, not the dark crowd.",
+            "Hold still or brace on a rail — concert light is contrasty and shake shows.",
+        ],
+        tips: [
+            "Auto-WB chases magenta and blue stage lights and pumps the whole clip.",
+            "−1.0 EV keeps LED color instead of a white blob.",
+        ],
+        equipmentChecklist: ["Phone (rear camera)"],
+        phoneTip: "Switches to Video, −1.0 EV, WB hold, Lo-Fi Punch look."
+    )
+
+    static let videoTalkingHead = Recipe(
+        id: "video-talking-head",
+        page: 0,
+        title: "Talking Head & Vlog",
+        blurb: "Face-weighted exposure with locked white balance so skin tones stay steady while you talk.",
+        whenToUse: "Vlogs, talking-head clips, and interviews on the front or rear camera.",
+        tags: [.composition],
+        gear: [.phone],
+        dials: DialSettings(
+            mode: .auto,
+            notes: "Video mode. Face-weighted exposure. Lock WB for steady skin tones."
+        ),
+        steps: [
+            "Apply this preset: Video mode, face metering when a face is detected, WB hold after AE.",
+            "Face a window or soft key light; avoid mixed overhead spots.",
+            "Keep the lens at eye level and leave a little headroom.",
+        ],
+        tips: [
+            "Locked WB stops skin from shifting when you turn toward a different wall color.",
+            "This preset stays on the current camera so front-camera vlogs still work.",
+        ],
+        equipmentChecklist: ["Phone"],
+        phoneTip: "Switches to Video, meters on the face, holds WB, light Warm Glow."
     )
 }
