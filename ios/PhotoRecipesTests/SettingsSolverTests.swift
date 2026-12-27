@@ -315,7 +315,7 @@ final class SettingsSolverTests: XCTestCase {
         let sol = SettingsSolver.solve(
             recipeId: "hdr-brights-darks", features: f,
             capabilities: caps, context: ctx1150)
-        XCTAssertEqual(sol.phoneTargets.bracket?.stops.count, 3)
+        XCTAssertEqual(sol.phoneTargets.bracket?.stops?.count, 3)
         XCTAssertNil(sol.phoneTargets.exposureDurationSec)
         XCTAssertNil(sol.phoneTargets.iso)
         XCTAssertNil(sol.motionFloorCapSeconds)
@@ -335,7 +335,7 @@ final class SettingsSolverTests: XCTestCase {
             recipeId: "hdr-brights-darks", features: f,
             capabilities: caps, context: ctx1150)
         XCTAssertNil(hdr.motionFloorCapSeconds)
-        XCTAssertEqual(hdr.phoneTargets.bracket?.stops.count, 3)
+        XCTAssertEqual(hdr.phoneTargets.bracket?.stops?.count, 3)
         XCTAssertNil(hdr.phoneTargets.exposureDurationSec)
     }
 
