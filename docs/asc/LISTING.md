@@ -9,12 +9,15 @@ The fenced Subtitle / Promotional text / Keywords / Description / What's New blo
 **upload-ready** copy and must equal `metadata/en-US/*.txt` (fastlane deliver layout).
 Check: `python3 docs/asc/check_copy.py`.
 
-Status: ProTune 2.0 listing copy, grounded in `main`. **Not uploaded and not submitted.**
+Status: ProTune 2.0 listing copy, grounded in `main`, with competitor-benchmarked
+subtitle / keywords / promotional text and the on-device claim moved into the opening
+description paragraph. **Not uploaded and not submitted.**
 Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
 (`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
 separate manual step (`asc-submit-app-store.yml`), run by the owner only. The 2.0 iPhone
-screenshots are in `docs/asc/screenshots/en-US/`. Do not run a listing upload or submit
-until the owner is ready.
+screenshots are in `docs/asc/screenshots/en-US/` (`iphone-69-*.png` uploaded as
+`APP_IPHONE_67`, `iphone-65-*.png` as `APP_IPHONE_65`). Do not run a listing upload or
+submit until the owner is ready.
 
 PR #195 (everyday / night / color-look / video preset packs) is not on `main`. This copy does
 not mention those packs.
@@ -29,28 +32,29 @@ trademark rejection (Sep 2026).
 
 ## Subtitle (30)
 ```
-Auto Optimize: Photo & Video
+Auto Sets Shutter, ISO & Color
 ```
 
 ## Promotional text (170)
 ```
-ProTune 2.0: Auto Optimize sets exposure, shutter, ISO, white balance and color grading on your iPhone. Now with Video mode, a cleaner camera, and a built-in Edit tab.
+One tap sets your iPhone camera for the scene: shutter, ISO, white balance and color. ProTune 2.0 adds Video mode, a cleaner camera, and a built-in Edit tab.
 ```
 
 ## Keywords (100, comma-separated, no spaces after commas)
 ```
-manual,dslr,exposure,night,preset,selfie,editor,grading,shutter,iso,white,balance,film,portrait,zoom
+manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings
 ```
 
 No keyword repeats a word already in the name or subtitle. `film` replaces `raw` so the
-listing does not claim RAW capture, which ProTune does not do. `video` and `photo` live in
-the subtitle; `camera` lives in the name.
+listing does not claim RAW capture, which ProTune does not do. `shutter`, `iso` and `color`
+live in the subtitle; `camera` lives in the name. `video` is a keyword now that the subtitle
+no longer carries it.
 
 ## Description (4000)
 ```
-Better photos and video from your iPhone, with real camera settings instead of filters.
+Better photos and video from your iPhone, with real camera settings instead of filters — all tuned on-device with no cloud upload required.
 
-ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too. Auto Optimize runs on your iPhone, and no cloud upload is required.
+ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too.
 
 AUTO OPTIMIZE, ON YOUR IPHONE
 • Shutter and exposure
@@ -147,13 +151,21 @@ nutrition label in the App Store Connect web UI (the public ASC API has no endpo
 
 ## Screenshots
 ProTune 2.0 iPhone frames live in `screenshots/en-US/` and are the files
-`scripts/asc/upload_photo_recipes_listing.py` reads. Order: 01 hero, 02 scene prompt,
-03 video mode, 04 Edit tab, 05 edit tools. The previous iPad frames stay until a 2.0 iPad
-set is added. Do not run a listing upload or App Store submit until the owner is ready.
+`scripts/asc/upload_photo_recipes_listing.py` reads. Order: 01 hero, 02 Auto Optimize + HSL,
+03 Creative Looks, 04 Video mode, 05 Edit tab. These frames composite Yisheng's own
+photographs into the real 2.0 UI. Dial values on slide 2 are illustrative example values.
+The previous iPad frames stay until a 2.0 iPad set is added. Do not run a listing upload
+or App Store submit until the owner is ready.
+
+Apple has no `APP_IPHONE_69` display type. The 6.9" 1320 × 2868 set uploads into
+`APP_IPHONE_67`. The 6.7" 1290 × 2796 set is the accepted alternate for that same slot and
+is kept in-repo, but the upload script does not send it, so the large-display carousel is
+not filled twice.
 
 | ASC display type | Size | Files |
 |---|---|---|
-| `APP_IPHONE_67` (6.7" / 6.9" iPhone) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
+| `APP_IPHONE_67` (6.9" iPhone, uploaded) | 1320 × 2868 | `screenshots/en-US/iphone-69-0{1-5}-*.png` |
+| 6.7" alternate for `APP_IPHONE_67` (not uploaded) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
 | `APP_IPHONE_65` (6.5" iPhone) | 1242 × 2688 | `screenshots/en-US/iphone-65-0{1-5}-*.png` |
 | `APP_IPAD_PRO_3GEN_129` (13" iPad) | 2064 × 2752 | `screenshots/en-US/ipad-13-0{1-5}-*.png` |
 

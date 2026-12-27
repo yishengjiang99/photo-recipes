@@ -1,6 +1,6 @@
-Better photos and video from your iPhone, with real camera settings instead of filters.
+Better photos and video from your iPhone, with real camera settings instead of filters — all tuned on-device with no cloud upload required.
 
-ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too. Auto Optimize runs on your iPhone, and no cloud upload is required.
+ProTune 2.0 is a pro camera that sets the shot for you. Tap Auto Optimize and it reads the scene, picks a photo recipe, and writes real capture dials on your iPhone: exposure, shutter, ISO and white balance. New in 2.0, it also sets explicit hue, saturation and luminosity (HSL) grading, so color is tuned for the scene too.
 
 AUTO OPTIMIZE, ON YOUR IPHONE
 • Shutter and exposure

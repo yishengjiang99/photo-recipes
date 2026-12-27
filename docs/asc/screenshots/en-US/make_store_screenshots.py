@@ -460,7 +460,11 @@ def build_frame(W, H, scale, idx):
 
 
 def main():
-    for f in HERE.glob("*.png"):
+    # Listing frames in this folder are the real 2.0 store set. Write mocks aside
+    # so a regenerate cannot overwrite iphone-69 / ipad-13 listing files.
+    mock_dir = HERE / "mocks"
+    mock_dir.mkdir(exist_ok=True)
+    for f in mock_dir.glob("*.png"):
         if f.name.startswith(("iphone-69-", "ipad-13-")):
             f.unlink()
     for prefix, (W, H) in SIZES.items():
@@ -468,7 +472,7 @@ def main():
         for idx, (name, _, _) in enumerate(SHOTS):
             img = build_frame(W, H, scale, idx).convert("RGB")
             assert img.size == (W, H), img.size
-            dst = HERE / f"{prefix}-{name}.png"
+            dst = mock_dir / f"{prefix}-{name}.png"
             img.save(dst, optimize=True)
             print(dst.name, img.size, img.mode)
 

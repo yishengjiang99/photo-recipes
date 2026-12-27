@@ -2,10 +2,11 @@ name: iOS App Store screenshots
 
 # Two jobs:
 #   1. store-shots — validate listing frames in docs/asc/screenshots/en-US
-#      (iphone-67 1290x2796, iphone-65 1242x2688, ipad-13 2064x2752) and publish
-#      them as an artifact. These are the files ASC upload uses. Optional
-#      regenerate via docs/asc/screenshots/en-US/make_store_screenshots.py
-#      writes the older iphone-69 mock set and does not commit.
+#      (iphone-69 1320x2868 uploaded as APP_IPHONE_67, iphone-65 1242x2688,
+#      iphone-67 1290x2796 kept as the 6.7" alternate, ipad-13 2064x2752)
+#      and publish them as an artifact. Optional regenerate via
+#      docs/asc/screenshots/en-US/make_store_screenshots.py writes mock frames
+#      under mocks/ and does not overwrite the listing set.
 #   2. sim-shots — build PhotoRecipes for the simulator and capture a real
 #      launch screenshot at App Store sizes. Artifacts only; listing frames
 #      stay the generated set unless you copy them in by hand.
@@ -42,19 +43,28 @@ jobs:
           from pathlib import Path
           root = Path("docs/asc/screenshots/en-US")
           expect = {
-              "iphone-67": (1290, 2796),
+              "iphone-69": (1320, 2868),
               "iphone-65": (1242, 2688),
+              "iphone-67": (1290, 2796),
               "ipad-13": (2064, 2752),
           }
+          frames = ["01-hero", "02-auto-optimize-hsl", "03-creative-looks", "04-video-mode", "05-edit-tab"]
           missing = []
           for prefix, size in expect.items():
               files = sorted(p for p in root.glob(f"{prefix}-*.png") if p.parent == root)
-              if len(files) < 5:
+              if prefix.startswith("iphone-"):
+                  want = [f"{prefix}-{name}.png" for name in frames]
+                  if [f.name for f in files] != want:
+                      missing.append(f"{prefix}: {[f.name for f in files]}")
+              elif len(files) < 5:
                   missing.append(f"{prefix}: {len(files)} files")
               for f in files:
-                  w, h = struct.unpack(">II", f.read_bytes()[16:24])
+                  data = f.read_bytes()
+                  w, h = struct.unpack(">II", data[16:24])
                   if (w, h) != size:
                       raise SystemExit(f"{f.name} is {w}x{h}, want {size[0]}x{size[1]}")
+                  if data[25] != 2 or b"tRNS" in data:
+                      raise SystemExit(f"{f.name} is not RGB without alpha")
                   print(f"ok {f.name} {w}x{h}")
           if missing:
               raise SystemExit("missing frames: " + "; ".join(missing))
@@ -64,6 +74,7 @@ jobs:
         with:
           name: store-screenshots-en-US
           path: |
+            docs/asc/screenshots/en-US/iphone-69-*.png
             docs/asc/screenshots/en-US/iphone-67-*.png
             docs/asc/screenshots/en-US/iphone-65-*.png
             docs/asc/screenshots/en-US/ipad-13-*.png
