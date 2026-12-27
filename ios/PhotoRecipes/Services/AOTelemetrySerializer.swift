@@ -107,9 +107,10 @@ enum AOTelemetrySerializer {
             // as the verify residual below), from Solution.residualEV.
             "plan_residual_ev": planResidualEV.map { String(format: "%.2f", $0) } ?? "",
             // Subject-motion floor: "1" + the enforced cap (s) when the
-            // floor bound this run's solve; "0"/"" when it never bit.
+            // floor bound this run's solve; "0"/"0" when it never bit
+            // (a real cap is never 0 s; readyProps values are never "").
             "motion_floor_applied": motionFloorCapSec != nil ? "1" : "0",
-            "motion_floor_cap_s": motionFloorCapSec.map { String(format: "%.4g", $0) } ?? "",
+            "motion_floor_cap_s": motionFloorCapSec.map { String(format: "%.4g", $0) } ?? "0",
             "verify_residual_ev": residualEV.map { String(format: "%.2f", $0) } ?? "",
             "verify_iterations": "\(verifyIterations)",
             // Device read-back AFTER verify (Part 0.3): the actual shutter/ISO
