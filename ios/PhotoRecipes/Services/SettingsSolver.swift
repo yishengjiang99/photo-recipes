@@ -27,9 +27,9 @@ enum SettingsSolver {
         var phoneTargets: PhoneTargets
         var clampMessages: [String] = []
         /// Composed exposure offset the plan targets (recipe + face + learned),
-        /// in stops. Nil when no custom exposure is written (HDR, cheatsheet,
-        /// missing metering, thermal-critical fallback) — the verify loop
-        /// skips then.
+        /// in stops. Nil when no custom exposure is written (HDR without the
+        /// motion floor, cheatsheet, missing metering, thermal-critical
+        /// fallback) — the verify loop skips then.
         var targetEV: Double?
         /// Plan-derived fields for the verify step + telemetry, populated in
         /// solveImpl's planExposure from the last plan.
@@ -41,6 +41,11 @@ enum SettingsSolver {
         var priority: ExposurePlanner.Priority?
         var shutterCapSeconds: Double?
         var residualEV: Double?
+        /// The subject-motion floor cap when it bound this solve (the
+        /// planner's yield stopped at it, or the HDR branch planned a
+        /// capped exposure because of it) — telemetry
+        /// (`motion_floor_cap_s`). Nil when the floor never bit.
+        var motionFloorCapSeconds: Double?
         var coachOnly: CoachOnly?
         var panCue: PanCue?
         var apertureGuidance: String?
@@ -77,6 +82,7 @@ enum SettingsSolver {
             solution.priority = nil
             solution.shutterCapSeconds = nil
             solution.residualEV = nil
+            solution.motionFloorCapSeconds = nil
             solution.clampMessages.append(
                 "Thermal state critical — exposure left on system auto.")
         }
@@ -127,6 +133,7 @@ enum SettingsSolver {
             solution.priority = .systemAuto
             solution.shutterCapSeconds = nil
             solution.residualEV = nil
+            solution.motionFloorCapSeconds = nil
             // The planner's "underexposed at max ISO" banner described a custom
             // write that no longer happens.
             solution.clampMessages.removeAll { $0.contains("Underexposed") || $0.contains("stops short") }
@@ -176,9 +183,12 @@ enum SettingsSolver {
             let t: Double = features.isTripodSteady ? .infinity : 1.5 / (shake * focalPx)
             return features.isFrontCamera ? min(t, selfieShutterCapSeconds) : t
         }()
-        /// Shutter that freezes subject motion to ~1.5 px.
+        /// Shutter that freezes subject motion to ~1.5 px — the
+        /// subject-motion floor, shared with the planner (which enforces
+        /// it against the underexposure yield and reports when it binds).
         let relSpeed = Double(features.subjectRelativeSpeedPxPerSec)
-        let tMotion: Double = relSpeed > 50 ? 1.5 / relSpeed : .infinity
+        let tMotion = ExposurePlanner.subjectMotionCapSeconds(
+            relativeSpeedPxPerSec: relSpeed)
         let ev100 = features.sceneEV100
         let isDim = (ev100 ?? 99) < 7
         let isVeryDim = (ev100 ?? 99) < 2
@@ -200,6 +210,7 @@ enum SettingsSolver {
         var lastPlanSolutionTargetEV: Double?
         var lastPlanShutterCap: Double?
         var lastPlanResidualEV: Double?
+        var lastPlanMotionFloorCap: Double?
 
         /// Shared exposure solve via `ExposurePlanner`: `E_target` from the
         /// converged metered product, split into shutter × ISO by the
@@ -213,7 +224,8 @@ enum SettingsSolver {
                 handShakeRadPerSec: Double(features.handShakeRadPerSec),
                 frameWidthPx: context.frameWidthPx,
                 fieldOfViewDegrees: context.fieldOfViewDegrees,
-                isTripodSteady: features.isTripodSteady)
+                isTripodSteady: features.isTripodSteady,
+                subjectRelativeSpeedPxPerSec: Double(features.subjectRelativeSpeedPxPerSec))
             let limits = ExposurePlanner.DeviceLimits(
                 minShutterSeconds: capabilities.minExposureSeconds,
                 maxShutterSeconds: capabilities.maxExposureSeconds,
@@ -257,6 +269,7 @@ enum SettingsSolver {
             lastPlanSolutionTargetEV = plan.useCustomExposure ? plan.targetEV : nil
             lastPlanShutterCap = plan.shutterCapSeconds
             lastPlanResidualEV = plan.useCustomExposure ? plan.residualEV : nil
+            lastPlanMotionFloorCap = plan.useCustomExposure ? plan.motionFloorCapSeconds : nil
             messages.append(contentsOf: plan.clampMessages)
             return plan
         }
@@ -269,6 +282,7 @@ enum SettingsSolver {
             s.targetEV = lastPlanSolutionTargetEV
             s.shutterCapSeconds = lastPlanShutterCap
             s.residualEV = lastPlanResidualEV
+            s.motionFloorCapSeconds = lastPlanMotionFloorCap
             return s
         }
 
@@ -402,6 +416,43 @@ enum SettingsSolver {
                 targets.whiteBalance = .gains(redGain: gains.red, greenGain: gains.green, blueGain: gains.blue)
             }
             if isVeryDim { targets.lowLightBoost = true }
+            // Subject-motion floor: the no-lock default above trusts
+            // system auto's shutter, which at night sits near 1/8 s — a
+            // subject crossing the frame smears (build 101, sample 15:
+            // walking dog, HDR won, "very blurry"). When the floor
+            // engages, motion overrides the no-lock default: plan a
+            // capped custom exposure from the metered product instead,
+            // and drop the bracket — the bracket burst is sequential EV
+            // bias, which is a no-op once custom exposure is written
+            // (ExposureApplyPolicy), so the two cannot coexist. The
+            // static-scene HDR behavior the no-lock rule protects is
+            // unchanged: the floor is inert below 50 px/s.
+            if tMotion.isFinite,
+               features.meteredExposureSeconds != nil, features.meteredISO != nil {
+                let plan = planExposure(
+                    priority: .auto(shutterCapSeconds: min(tShake, tMotion)),
+                    targetEV: Double(faceEV) + learnedEVOffset)
+                if plan.useCustomExposure {
+                    setExposure(plan: plan)
+                    targets.bracket = nil
+                    // The engagement is this branch's decision (the plan
+                    // itself may not have needed the floor to bind).
+                    lastPlanMotionFloorCap = tMotion
+                    messages.append(
+                        "Moving subject — locked a motion-safe shutter" +
+                        " (\(RecipeCameraMapper.formatShutter(plan.shutterSeconds)))" +
+                        " instead of the HDR bracket.")
+                    return withPlanFields(Solution(
+                        phoneTargets: targets, clampMessages: messages,
+                        targetEV: plan.targetEV,
+                        coachOnly: CoachOnly(
+                            aperture: nil, nd: nil, tripod: false,
+                            notes: "Shutter capped for the moving subject — the bracket is skipped this time."
+                        ),
+                        extraTips: tips
+                    ))
+                }
+            }
             return Solution(
                 phoneTargets: targets, clampMessages: messages,
                 coachOnly: CoachOnly(

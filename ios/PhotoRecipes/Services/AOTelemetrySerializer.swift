@@ -72,7 +72,8 @@ enum AOTelemetrySerializer {
         verifyIterations: Int,
         lensDeviceType: String,
         readbackShutterSec: Double? = nil,
-        readbackISO: Float? = nil
+        readbackISO: Float? = nil,
+        motionFloorCapSec: Double? = nil
     ) -> [String: String] {
         // Same formula the solver uses: metered exposure product E_auto.
         let eAuto = (features.meteredExposureSeconds ?? 1 / 60)
@@ -105,6 +106,10 @@ enum AOTelemetrySerializer {
             // Planner residual (+ = brighter than target — same convention
             // as the verify residual below), from Solution.residualEV.
             "plan_residual_ev": planResidualEV.map { String(format: "%.2f", $0) } ?? "",
+            // Subject-motion floor: "1" + the enforced cap (s) when the
+            // floor bound this run's solve; "0"/"" when it never bit.
+            "motion_floor_applied": motionFloorCapSec != nil ? "1" : "0",
+            "motion_floor_cap_s": motionFloorCapSec.map { String(format: "%.4g", $0) } ?? "",
             "verify_residual_ev": residualEV.map { String(format: "%.2f", $0) } ?? "",
             "verify_iterations": "\(verifyIterations)",
             // Device read-back AFTER verify (Part 0.3): the actual shutter/ISO

@@ -1356,7 +1356,8 @@ final class AutoOptimizeController: ObservableObject {
                 handShakeRadPerSec: Double(features.handShakeRadPerSec),
                 frameWidthPx: solveContext.frameWidthPx,
                 fieldOfViewDegrees: solveContext.fieldOfViewDegrees,
-                isTripodSteady: features.isTripodSteady)
+                isTripodSteady: features.isTripodSteady,
+                subjectRelativeSpeedPxPerSec: Double(features.subjectRelativeSpeedPxPerSec))
             let limits = ExposurePlanner.DeviceLimits(
                 minShutterSeconds: session.capabilities.minExposureSeconds,
                 maxShutterSeconds: session.capabilities.maxExposureSeconds,
@@ -1804,7 +1805,8 @@ final class AutoOptimizeController: ObservableObject {
             verifyIterations: verifyIterations,
             lensDeviceType: lensDeviceType,
             readbackShutterSec: readbackShutterSec,
-            readbackISO: readbackISO
+            readbackISO: readbackISO,
+            motionFloorCapSec: solution.motionFloorCapSeconds
         )
     }
 

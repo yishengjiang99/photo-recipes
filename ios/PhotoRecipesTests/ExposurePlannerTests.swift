@@ -327,6 +327,50 @@ final class ExposurePlannerTests: XCTestCase {
             "got: \(plan.clampMessages)")
     }
 
+    // MARK: - .auto subject-motion floor (Dec 26 2026, build 101 sample 15)
+
+    func testAuto_subjectMotionFloor_boundsYieldAndCap() {
+        // A subject crossing the frame at 300 px/s: the floor is
+        // 1.5/300 = 1/200 s. The dark target (E = 32) wants 1/100 s at
+        // max ISO — without the floor the shake yield would lengthen to
+        // exactly that and smear the subject; with it, the shutter stops
+        // at the floor, ISO stays maxed, and the −1 EV residual stands.
+        let floorMotion = ExposurePlanner.MotionContext(
+            handShakeRadPerSec: 0.01, frameWidthPx: 4032, fieldOfViewDegrees: 70,
+            subjectRelativeSpeedPxPerSec: 300)
+        let plan = ExposurePlanner.plan(
+            eAuto: 32, targetEV: 0,
+            priority: .auto(),
+            motion: floorMotion, limits: limits)
+        XCTAssertEqual(plan.shutterSeconds, 1.5 / 300, accuracy: 1e-4)
+        XCTAssertEqual(plan.iso, 3200, accuracy: 1)
+        XCTAssertEqual(plan.residualEV, -1.0, accuracy: 0.02)
+        XCTAssertEqual(plan.motionFloorCapSeconds ?? -1, 1.5 / 300, accuracy: 1e-4)
+        XCTAssertTrue(
+            plan.clampMessages.contains { $0.contains("Moving subject") },
+            "got: \(plan.clampMessages)")
+        XCTAssertFalse(
+            plan.clampMessages.contains { $0.contains("lengthened the shutter past the shake-safe") },
+            "got: \(plan.clampMessages)")
+    }
+
+    func testAuto_slowDrift_belowFloorThreshold_floorInert() {
+        // 40 px/s is drift, not motion (≤ 50 px/s threshold): the same
+        // scene plans exactly as it did before the floor existed — the
+        // handheld limit binds, ISO floats, no floor is recorded.
+        let driftMotion = ExposurePlanner.MotionContext(
+            handShakeRadPerSec: 0.01, frameWidthPx: 4032, fieldOfViewDegrees: 70,
+            subjectRelativeSpeedPxPerSec: 40)
+        let plan = ExposurePlanner.plan(
+            eAuto: 32, targetEV: 0,
+            priority: .auto(),
+            motion: driftMotion, limits: limits)
+        let handheld = ExposurePlanner.handheldLimitSeconds(fieldOfViewDegrees: 70)
+        XCTAssertEqual(plan.shutterSeconds, handheld, accuracy: 1e-4)
+        XCTAssertEqual(plan.residualEV, 0, accuracy: 0.02)
+        XCTAssertNil(plan.motionFloorCapSeconds)
+    }
+
     func testAuto_tripodSteady_darkShortfall_capStillBounds() {
         // Tripod + dark: the cap is the recipe's subject-motion objective
         // (freeze at 1/125 s), not a shake limit — it does not yield even

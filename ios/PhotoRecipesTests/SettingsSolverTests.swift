@@ -251,6 +251,94 @@ final class SettingsSolverTests: XCTestCase {
         }
     }
 
+    // MARK: - subject-motion floor (Dec 26 2026, build 101 samples 14–15)
+
+    func testMotionFloor_darkScene_yieldStopsAtMotionCap() {
+        // Sample-15 shape on a custom-exposure recipe: metered 1/8 s ×
+        // ISO 3200 (E = 400) with a subject crossing at 135 px/s → floor
+        // 1.5/135 = 1/90 s. Before the floor, the dark-scene yield
+        // lengthened the shutter to 1/8 s to reach exposure and the
+        // subject smeared; now the yield stops at the floor, ISO stays
+        // maxed, and the plan is honestly ~3.5 stops dark.
+        var f = baseFeatures()
+        f.meteredExposureSeconds = 1.0 / 8
+        f.meteredISO = 3200
+        f.sceneEV100 = 2
+        f.subjectRelativeSpeedPxPerSec = 135
+        let sol = SettingsSolver.solve(
+            recipeId: "sharp-front-to-back", features: f,
+            capabilities: caps, context: ctx1150)
+        XCTAssertEqual(sol.phoneTargets.exposureDurationSec ?? -1, 1.5 / 135, accuracy: 0.0005)
+        XCTAssertEqual(sol.phoneTargets.iso, "3200")
+        XCTAssertEqual(sol.residualEV ?? 99, -3.49, accuracy: 0.05)
+        XCTAssertEqual(sol.motionFloorCapSeconds ?? -1, 1.5 / 135, accuracy: 0.0005)
+        XCTAssertTrue(
+            sol.clampMessages.contains { $0.contains("Moving subject") },
+            "got: \(sol.clampMessages)")
+        XCTAssertFalse(
+            sol.clampMessages.contains { $0.contains("lengthened the shutter past the shake-safe") },
+            "got: \(sol.clampMessages)")
+    }
+
+    func testMotionFloor_HDR_movingSubject_writesCappedExposure() {
+        // The sample-15 fix itself: HDR wins on a dark scene with a
+        // walking subject. The floor overrides HDR's no-lock default —
+        // a capped custom exposure is planned from the metered product
+        // (1/60 × 800 = 13.33; cap 1/90 s → ISO 1200) and the EV-bias
+        // bracket is dropped (it cannot coexist with a custom write).
+        var f = baseFeatures()
+        f.percentileSpreadStops = 9
+        f.subjectRelativeSpeedPxPerSec = 135
+        let sol = SettingsSolver.solve(
+            recipeId: "hdr-brights-darks", features: f,
+            capabilities: caps, context: ctx1150)
+        XCTAssertEqual(sol.phoneTargets.exposureDurationSec ?? -1, 1.5 / 135, accuracy: 0.0005)
+        XCTAssertEqual(sol.phoneTargets.iso, "1200")
+        XCTAssertNil(sol.phoneTargets.bracket, "EV-bias bracket is a no-op under custom exposure")
+        XCTAssertEqual(sol.phoneTargets.videoHDR, true)
+        XCTAssertNotNil(sol.targetEV, "a capped plan means the verify loop now runs for HDR")
+        XCTAssertEqual(sol.motionFloorCapSeconds ?? -1, 1.5 / 135, accuracy: 0.0005)
+        XCTAssertTrue(
+            sol.clampMessages.contains { $0.contains("instead of the HDR bracket") },
+            "got: \(sol.clampMessages)")
+    }
+
+    func testMotionFloor_HDR_panMatchedSubject_keepsBracket() {
+        // Camera panning WITH the subject: background flies past
+        // (2000 px/s) but the subject's frame-relative speed is only
+        // 20 px/s — below the floor threshold, the subject is
+        // effectively still, and HDR keeps its no-lock bracket behavior.
+        var f = baseFeatures()
+        f.percentileSpreadStops = 9
+        f.backgroundSpeedPxPerSec = 2000
+        f.subjectRelativeSpeedPxPerSec = 20
+        let sol = SettingsSolver.solve(
+            recipeId: "hdr-brights-darks", features: f,
+            capabilities: caps, context: ctx1150)
+        XCTAssertEqual(sol.phoneTargets.bracket?.stops.count, 3)
+        XCTAssertNil(sol.phoneTargets.exposureDurationSec)
+        XCTAssertNil(sol.phoneTargets.iso)
+        XCTAssertNil(sol.motionFloorCapSeconds)
+    }
+
+    func testMotionFloor_staticScene_neverEngages() {
+        // No subject motion: neither a custom-exposure recipe nor HDR
+        // records the floor, and HDR keeps its bracket (the other 14
+        // samples' behavior is unchanged).
+        let sharp = SettingsSolver.solve(
+            recipeId: "sharp-front-to-back", features: baseFeatures(),
+            capabilities: caps, context: ctx1150)
+        XCTAssertNil(sharp.motionFloorCapSeconds)
+        var f = baseFeatures()
+        f.percentileSpreadStops = 9
+        let hdr = SettingsSolver.solve(
+            recipeId: "hdr-brights-darks", features: f,
+            capabilities: caps, context: ctx1150)
+        XCTAssertNil(hdr.motionFloorCapSeconds)
+        XCTAssertEqual(hdr.phoneTargets.bracket?.stops.count, 3)
+        XCTAssertNil(hdr.phoneTargets.exposureDurationSec)
+    }
+
     // MARK: - get-down-low
 
     func testGetDownLow_isCoachOnly() {

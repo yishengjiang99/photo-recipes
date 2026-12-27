@@ -42,6 +42,14 @@ enum ExposurePlanner {
         /// the shake-derived limits are dropped and the shutter may run to
         /// the device max.
         var isTripodSteady: Bool = false
+        /// Subject speed relative to the frame, px/s (the solver's
+        /// `subjectRelativeSpeedPxPerSec`). Drives the subject-motion
+        /// floor: when the subject moves across the frame, the shutter may
+        /// not go slower than `subjectMotionCapSeconds`, whatever the
+        /// priority — a matched pan keeps this near zero (the subject is
+        /// effectively still), so panning shutters stay legal. Zero (the
+        /// default) means no measured subject motion: floor inert.
+        var subjectRelativeSpeedPxPerSec: Double = 0
     }
 
     /// How the recipe wants `E_target` split into shutter × ISO.
@@ -71,6 +79,14 @@ enum ExposurePlanner {
         /// priority the `.shutter` case applies in the overexposure
         /// direction. Tripod-steady never yields: there the cap is the
         /// recipe's subject-motion objective, not a shake limit.
+        ///
+        /// The yield has one hard bound of its own: the subject-motion
+        /// floor (`subjectMotionCapSeconds` from
+        /// `MotionContext.subjectRelativeSpeedPxPerSec`). The shake cap
+        /// may yield because the shake model is conservative (no OIS, no
+        /// frame stacking); a subject crossing the frame smears for real,
+        /// so the yield stops at the motion cap and the residual (darker)
+        /// stands — sharp-and-darker beats bright-and-blurry.
         case auto(shutterCapSeconds: Double? = nil)
         /// Keep system auto exposure (HDR): no custom shutter/ISO is written;
         /// brackets are relative to the converged `E_auto`.
@@ -99,6 +115,11 @@ enum ExposurePlanner {
         /// because min ISO still overexposed it (bright light, no ND): the
         /// shutter the recipe wanted. `shutterSeconds` holds the one used.
         var yieldedFromShutterSeconds: Double? = nil
+        /// Set when the subject-motion floor bound this plan (it set the
+        /// `.auto` safe cap, or it limited/vetoed the underexposure yield):
+        /// the cap it enforced, in seconds. Nil when the floor never bit —
+        /// telemetry (`motion_floor_cap_s`) reads this.
+        var motionFloorCapSeconds: Double? = nil
     }
 
     /// Overexposure (in EV) tolerated at min ISO before a creative shutter
@@ -153,6 +174,20 @@ enum ExposurePlanner {
         let focalPx = (frameWidthPx / 2) / max(tan(fovRad / 2), 1e-6)
         let omega = max(effectiveShakeRadPerSec(handShakeRadPerSec), 1e-4)
         return blurBudgetPx / (omega * focalPx)
+    }
+
+    /// Slowest shutter keeping a subject that crosses the frame at
+    /// `relativeSpeedPxPerSec` under the same 1.5 px blur budget the
+    /// solver's recipe caps use (`SettingsSolver`'s `tMotion` is this
+    /// function). Speeds at or below 50 px/s are drift, not motion —
+    /// the cap is infinite (floor inert). Because the speed is measured
+    /// relative to the frame, a camera panning with its subject reads
+    /// ~0 here and slow panning shutters stay legal.
+    static func subjectMotionCapSeconds(
+        relativeSpeedPxPerSec: Double,
+        blurBudgetPx: Double = 1.5
+    ) -> Double {
+        relativeSpeedPxPerSec > 50 ? blurBudgetPx / relativeSpeedPxPerSec : .infinity
     }
 
     /// Nil/unavailable gyro reads as 0 — treat it as 0.03 rad/s typical
@@ -245,21 +280,39 @@ enum ExposurePlanner {
                 handShakeRadPerSec: motion.handShakeRadPerSec,
                 frameWidthPx: motion.frameWidthPx,
                 fieldOfViewDegrees: motion.fieldOfViewDegrees)
+            // Subject-motion floor: the slowest shutter that keeps a
+            // frame-crossing subject under the blur budget. Unlike the
+            // shake-derived limits it is NOT dropped on a tripod (a steady
+            // camera does not steady the subject) and the underexposure
+            // yield below may not cross it. Clamped to the device range —
+            // a cap below the fastest shutter is just the fastest shutter.
+            let motionCap = max(
+                subjectMotionCapSeconds(
+                    relativeSpeedPxPerSec: motion.subjectRelativeSpeedPxPerSec),
+                limits.minShutterSeconds)
             let safeCap: Double
             var tripodNote: String? = nil
+            /// The cap the non-floor constraints alone would have given —
+            /// compared against `motionCap` to tell whether the floor is
+            /// what actually bound the shutter (telemetry honesty).
+            var floorBoundCap = false
             if motion.isTripodSteady {
                 // Tripod: drop the shake-derived limits — the recipe's own
                 // motion cap and the device max shutter still bound the
                 // exposure.
                 let derivedCap = min(handheldLimit, gyroLimit)
-                safeCap = min(cap ?? .infinity, limits.maxShutterSeconds)
+                let capWithoutFloor = min(cap ?? .infinity, limits.maxShutterSeconds)
+                safeCap = min(capWithoutFloor, motionCap)
+                floorBoundCap = motionCap < capWithoutFloor
                 if safeCap > derivedCap {
                     tripodNote = "Tripod detected — long shutter"
                 }
             } else {
                 // The recipe cap can only shorten the shutter: it never
                 // overrides the derived handheld/motion limits.
-                safeCap = min(min(cap ?? .infinity, handheldLimit), gyroLimit)
+                let capWithoutFloor = min(min(cap ?? .infinity, handheldLimit), gyroLimit)
+                safeCap = min(capWithoutFloor, motionCap)
+                floorBoundCap = motionCap < capWithoutFloor
             }
             var shutter = min(
                 safeCap, max(eTarget / Double(limits.minISO), limits.minShutterSeconds))
@@ -268,6 +321,9 @@ enum ExposurePlanner {
             var iso = clamp(
                 Float(eTarget / shutter), min: limits.minISO, max: limits.maxISO)
             var yieldedPastCap = false
+            /// True when the subject-motion floor limited or vetoed the
+            /// underexposure yield below.
+            var yieldFloored = false
             if iso >= limits.maxISO, !motion.isTripodSteady {
                 // ISO is exhausted and the shutter sits at the motion cap:
                 // if the achieved product still falls short of E_target by
@@ -288,9 +344,17 @@ enum ExposurePlanner {
                 // own AE — the guard's fallback — does not share.
                 let shortfallEV = log2(eTarget / max(shutter * Double(iso), 1e-12))
                 if shortfallEV > underexposureYieldToleranceEV {
-                    let needed = clamp(
+                    var needed = clamp(
                         eTarget / Double(limits.maxISO),
                         min: limits.minShutterSeconds, max: limits.maxShutterSeconds)
+                    // The yield stops at the subject-motion floor: the
+                    // shake cap is a conservative model and may yield, but
+                    // a subject crossing the frame smears for real. ISO
+                    // stays at max and the residual (darker) stands.
+                    if needed > motionCap {
+                        needed = motionCap
+                        yieldFloored = true
+                    }
                     if needed > shutter {
                         shutter = needed
                         iso = clamp(
@@ -302,10 +366,18 @@ enum ExposurePlanner {
             var plan = finish(
                 shutter: shutter, iso: iso, eTarget: eTarget,
                 targetEV: targetEV, limits: limits, shutterCapSeconds: safeCap)
-            if yieldedPastCap, plan.residualEV > -underexposureYieldToleranceEV {
+            if floorBoundCap || yieldFloored {
+                plan.motionFloorCapSeconds = motionCap
+            }
+            if yieldedPastCap, !yieldFloored, plan.residualEV > -underexposureYieldToleranceEV {
                 plan.clampMessages.append(
                     "Low light: lengthened the shutter past the shake-safe limit" +
                     " to reach exposure — brace for sharpness.")
+            }
+            if yieldFloored {
+                plan.clampMessages.append(
+                    "Moving subject — shutter held at \(RecipeCameraMapper.formatShutter(shutter))" +
+                    " to freeze motion; the frame may be darker.")
             }
             if let note = tripodNote { plan.clampMessages.append(note) }
             return plan
