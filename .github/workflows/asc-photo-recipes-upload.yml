@@ -48,16 +48,25 @@ jobs:
           from pathlib import Path
           root = Path("docs/asc/screenshots/en-US")
           expect = {
-              "iphone-67": (1290, 2796),
+              "iphone-69": (1320, 2868),  # uploaded as APP_IPHONE_67
               "iphone-65": (1242, 2688),
+              "iphone-67": (1290, 2796),  # alternate for APP_IPHONE_67; not uploaded
               "ipad-13": (2064, 2752),
           }
+          frames = ["01-hero", "02-auto-optimize-hsl", "03-creative-looks", "04-video-mode", "05-edit-tab"]
           for prefix, size in expect.items():
               files = sorted(root.glob(f"{prefix}-*.png"))
-              assert len(files) >= 5, f"{prefix}: expected >=5 frames, got {len(files)}"
+              if prefix.startswith("iphone-"):
+                  want = [f"{prefix}-{name}.png" for name in frames]
+                  assert [f.name for f in files] == want, f"{prefix}: {[f.name for f in files]} != {want}"
+              else:
+                  assert len(files) >= 5, f"{prefix}: expected >=5 frames, got {len(files)}"
               for f in files:
-                  w, h = struct.unpack(">II", f.read_bytes()[16:24])
+                  data = f.read_bytes()
+                  w, h = struct.unpack(">II", data[16:24])
                   assert (w, h) == size, f"{f.name} is {w}x{h}, want {size}"
+                  assert data[25] == 2, f"{f.name} PNG color type {data[25]} (want RGB)"
+                  assert b"tRNS" not in data, f"{f.name} has transparency"
                   print("ok", f.name, w, h)
           PY
 

@@ -9,9 +9,11 @@ Sources (fastlane deliver layout):
                            support_url,marketing_url,privacy_url}.txt
   docs/asc/metadata/{copyright,primary_category,secondary_category}.txt
   docs/asc/metadata/review_information/{first_name,last_name,phone_number,email_address,demo_required}.txt
-  docs/asc/screenshots/en-US/iphone-67-*.png  -> APP_IPHONE_67          (1290x2796)
+  docs/asc/screenshots/en-US/iphone-69-*.png  -> APP_IPHONE_67          (1320x2868)
   docs/asc/screenshots/en-US/iphone-65-*.png  -> APP_IPHONE_65          (1242x2688)
   docs/asc/screenshots/en-US/ipad-13-*.png    -> APP_IPAD_PRO_3GEN_129  (2064x2752)
+  iphone-67-*.png (1290x2796) is the 6.7" alternate for the same APP_IPHONE_67 slot
+  and is kept in-repo, but is not uploaded (one consistent set per display type).
 
 Steps: metadata + URLs + categories + copyright + App Review contact + age rating (only fields
 still unset -> NONE/false) + export compliance for BUILD_NUMBER + attach BUILD_NUMBER to the
@@ -34,10 +36,20 @@ LOC_DIR = META / "en-US"
 SHOTS = ROOT / "docs/asc/screenshots/en-US"
 LOCALE = "en-US"
 SHOT_TYPES = {
-    "iphone-67": ("APP_IPHONE_67", (1290, 2796)),
+    # 6.9" frames. Apple has no APP_IPHONE_69; 1320x2868 uploads into APP_IPHONE_67.
+    "iphone-69": ("APP_IPHONE_67", (1320, 2868)),
     "iphone-65": ("APP_IPHONE_65", (1242, 2688)),
     "ipad-13": ("APP_IPAD_PRO_3GEN_129", (2064, 2752)),
 }
+# Same display type as iphone-69; kept for reference, never uploaded.
+IPHONE_67_ALT = ("iphone-67", (1290, 2796))
+EXPECTED_IPHONE_FRAMES = [
+    "01-hero",
+    "02-auto-optimize-hsl",
+    "03-creative-looks",
+    "04-video-mode",
+    "05-edit-tab",
+]
 BASE = "https://api.appstoreconnect.apple.com"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 
@@ -89,6 +101,14 @@ def png_size(p: Path):
     return struct.unpack(">II", b[16:24])
 
 
+def assert_rgb_png(p: Path) -> None:
+    data = p.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{p.name} is not a PNG"
+    # IHDR color type 2 = RGB; 6 = RGBA. Apple rejects alpha / transparency.
+    assert data[25] == 2, f"{p.name} PNG color type {data[25]} (want RGB, no alpha)"
+    assert b"tRNS" not in data, f"{p.name} has a tRNS chunk (transparency)"
+
+
 def main():
     L = {k: txt(LOC_DIR / f"{k}.txt") for k in ("name", "subtitle", "description", "keywords", "promotional_text",
                                                   "support_url", "marketing_url", "privacy_url", "whatsnew")}
@@ -106,10 +126,26 @@ def main():
     shots = {}
     for prefix, (dtype, size) in SHOT_TYPES.items():
         files = sorted(SHOTS.glob(f"{prefix}-*.png"))
+        want = [f"{prefix}-{name}.png" for name in EXPECTED_IPHONE_FRAMES] if prefix.startswith("iphone-") else None
+        if want is not None:
+            assert [f.name for f in files] == want, f"{prefix}: {[f.name for f in files]} != {want}"
         for f in files:
             assert png_size(f) == size, f"{f.name} is {png_size(f)}, want {size}"
+            assert_rgb_png(f)
         shots[dtype] = files
+    alt_prefix, alt_size = IPHONE_67_ALT
+    alt_files = sorted(SHOTS.glob(f"{alt_prefix}-*.png"))
+    alt_want = [f"{alt_prefix}-{name}.png" for name in EXPECTED_IPHONE_FRAMES]
+    assert [f.name for f in alt_files] == alt_want, f"{alt_prefix}: {[f.name for f in alt_files]} != {alt_want}"
+    for f in alt_files:
+        assert png_size(f) == alt_size, f"{f.name} is {png_size(f)}, want {alt_size}"
+        assert_rgb_png(f)
+    leftover = sorted(p.name for p in SHOTS.glob("iphone-*.png")
+                      if not p.name.startswith(("iphone-69-", "iphone-67-", "iphone-65-")))
+    assert not leftover, f"unexpected iPhone screenshots that could confuse upload: {leftover}"
     print("screenshots in repo:", {k: [f.name for f in v] for k, v in shots.items()})
+    print("iphone-67 alternate (not uploaded; same APP_IPHONE_67 slot as iphone-69):",
+          [f.name for f in alt_files])
 
     app = api("GET", f"/v1/apps?filter[bundleId]={BUNDLE_ID}")["data"][0]
     app_id = app["id"]

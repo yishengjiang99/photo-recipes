@@ -15,8 +15,9 @@ description paragraph. **Not uploaded and not submitted.**
 Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
 (`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
 separate manual step (`asc-submit-app-store.yml`), run by the owner only. The 2.0 iPhone
-screenshots are in `docs/asc/screenshots/en-US/`. Do not run a listing upload or submit
-until the owner is ready.
+screenshots are in `docs/asc/screenshots/en-US/` (`iphone-69-*.png` uploaded as
+`APP_IPHONE_67`, `iphone-65-*.png` as `APP_IPHONE_65`). Do not run a listing upload or
+submit until the owner is ready.
 
 PR #195 (everyday / night / color-look / video preset packs) is not on `main`. This copy does
 not mention those packs.
@@ -150,13 +151,21 @@ nutrition label in the App Store Connect web UI (the public ASC API has no endpo
 
 ## Screenshots
 ProTune 2.0 iPhone frames live in `screenshots/en-US/` and are the files
-`scripts/asc/upload_photo_recipes_listing.py` reads. Order: 01 hero, 02 scene prompt,
-03 video mode, 04 Edit tab, 05 edit tools. The previous iPad frames stay until a 2.0 iPad
-set is added. Do not run a listing upload or App Store submit until the owner is ready.
+`scripts/asc/upload_photo_recipes_listing.py` reads. Order: 01 hero, 02 Auto Optimize + HSL,
+03 Creative Looks, 04 Video mode, 05 Edit tab. These frames composite Yisheng's own
+photographs into the real 2.0 UI. Dial values on slide 2 are illustrative example values.
+The previous iPad frames stay until a 2.0 iPad set is added. Do not run a listing upload
+or App Store submit until the owner is ready.
+
+Apple has no `APP_IPHONE_69` display type. The 6.9" 1320 × 2868 set uploads into
+`APP_IPHONE_67`. The 6.7" 1290 × 2796 set is the accepted alternate for that same slot and
+is kept in-repo, but the upload script does not send it, so the large-display carousel is
+not filled twice.
 
 | ASC display type | Size | Files |
 |---|---|---|
-| `APP_IPHONE_67` (6.7" / 6.9" iPhone) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
+| `APP_IPHONE_67` (6.9" iPhone, uploaded) | 1320 × 2868 | `screenshots/en-US/iphone-69-0{1-5}-*.png` |
+| 6.7" alternate for `APP_IPHONE_67` (not uploaded) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
 | `APP_IPHONE_65` (6.5" iPhone) | 1242 × 2688 | `screenshots/en-US/iphone-65-0{1-5}-*.png` |
 | `APP_IPAD_PRO_3GEN_129` (13" iPad) | 2064 × 2752 | `screenshots/en-US/ipad-13-0{1-5}-*.png` |
 
