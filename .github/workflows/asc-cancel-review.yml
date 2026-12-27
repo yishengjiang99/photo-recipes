@@ -9,6 +9,11 @@ name: ASC cancel review (pull from review)
 on:
   workflow_dispatch:
     inputs:
+      version_string:
+        description: App Store version to pull from review
+        required: true
+        type: string
+        default: "2.0"
       allow_in_review:
         description: Also cancel a submission that is already IN_REVIEW
         type: boolean
@@ -29,7 +34,7 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           BUNDLE_ID: com.ragnus.mvp
-          VERSION_STRING: "1.0"
+          VERSION_STRING: ${{ inputs.version_string }}
           ALLOW_IN_REVIEW: ${{ inputs.allow_in_review }}
           PYTHONUNBUFFERED: "1"
         run: |
