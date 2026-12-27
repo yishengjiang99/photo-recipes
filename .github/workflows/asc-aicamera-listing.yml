@@ -11,7 +11,7 @@ on:
         description: CFBundleVersion to attach to the version
         required: true
         type: string
-        default: "30"
+        default: "102"
       screenshots:
         description: Replace screenshots from docs/asc/screenshots/en-US
         type: boolean
@@ -35,6 +35,7 @@ jobs:
       - name: Check listing copy + screenshot set
         run: |
           set -euo pipefail
+          pip install -q numpy pillow
           python3 docs/asc/check_copy.py
           python3 - <<'PY'
           import struct

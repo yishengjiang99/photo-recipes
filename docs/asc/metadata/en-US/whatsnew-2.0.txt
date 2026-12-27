@@ -5,8 +5,10 @@ ProTune 2.0 is a big update: Auto Optimize now grades color, the camera shoots v
 • A cleaner camera. Photo/Video now sits beside the shutter with bigger tap targets, so mode taps no longer land as focus taps. The finder is less crowded, and only the HSL values that changed are shown.
 • Pinch to zoom on the live finder, like the stock Camera app.
 • New Edit tab. Open the built-in photo editor from the tab bar, edit your latest photo, or import one from Photos. Tap a suggestion or describe the edit, then save a new copy while your original stays put.
+• More recipes. Everyday, Night and Color Looks packs join the library: golden hour, food, pets and kids, macro, neon streets, candlelight, light trails and film-style color, plus video presets for cinematic, concert and vlog clips.
 • ProTune Capture Metadata. Saved photos now carry the camera settings and optimizations that produced them, plus a "Taken with ProTune" marker.
 • Faster first Auto Optimize. Vision warms up when the camera starts.
+• Sharper moving subjects. A motion-aware shutter floor keeps walking people, kids and pets crisp in low light instead of blurring them. The frame may go a little darker rather than soft.
 • Night photo fixes. Better night exposure, and less washout in dark scenes.
 
 Thanks for shooting with ProTune.

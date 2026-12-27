@@ -17,7 +17,7 @@ on:
         description: CFBundleVersion to attach to the version (export compliance cleared too)
         required: true
         type: string
-        default: "30"
+        default: "102"
       screenshots:
         description: Replace screenshots from docs/asc/screenshots/en-US
         type: boolean

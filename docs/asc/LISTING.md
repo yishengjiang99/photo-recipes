@@ -11,7 +11,10 @@ Check: `python3 docs/asc/check_copy.py`.
 
 Status: ProTune 2.0 listing copy, grounded in `main`, with competitor-benchmarked
 subtitle / keywords / promotional text and the on-device claim moved into the opening
-description paragraph. **Not uploaded and not submitted.**
+description paragraph. Optimization pass 2026-12-27: `hsl` keyword added, the description
+and What's New now cover the subject-motion shutter floor and the preset packs, and every
+feature name and count was re-verified against the 2.0 code on `main`.
+**Not uploaded and not submitted.**
 Upload + verify with the manual workflow `ASC Photo Recipes upload listing`
 (`asc-photo-recipes-upload.yml`, VERIFY_ONLY=true for a dry run). Submitting for review is a
 separate manual step (`asc-submit-app-store.yml`), run by the owner only. The 2.0 iPhone
@@ -19,8 +22,11 @@ screenshots are in `docs/asc/screenshots/en-US/` (`iphone-69-*.png` uploaded as
 `APP_IPHONE_67`, `iphone-65-*.png` as `APP_IPHONE_65`). Do not run a listing upload or
 submit until the owner is ready.
 
-PR #195 (everyday / night / color-look / video preset packs) is not on `main`. This copy does
-not mention those packs.
+The PR #195 preset packs (everyday / night / color-look / video) ARE on `main` and ship in
+the 2.0 library (`BundledPresets.librarySections`: 10 core + 5 selfie + 5 everyday +
+3 night + 3 color-look + 3 video = 29 recipes, shown in the Library and the camera recipe
+picker). The copy mentions them; every recipe and look name in it was checked against
+`BundledPresets.swift` and `CreativeLook.swift` (14 capture grades + 5 selfie looks).
 
 ## Name (30)
 ```
@@ -42,13 +48,14 @@ One tap sets your iPhone camera for the scene: shutter, ISO, white balance and c
 
 ## Keywords (100, comma-separated, no spaces after commas)
 ```
-manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings
+manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings,hsl
 ```
 
 No keyword repeats a word already in the name or subtitle. `film` replaces `raw` so the
 listing does not claim RAW capture, which ProTune does not do. `shutter`, `iso` and `color`
 live in the subtitle; `camera` lives in the name. `video` is a keyword now that the subtitle
-no longer carries it.
+no longer carries it. `hsl` (98/100) was added 2026-12-27: HSL grading is a headline 2.0
+feature (screenshot slide 2) and a term photo enthusiasts actually search.
 
 ## Description (4000)
 ```
@@ -62,6 +69,7 @@ AUTO OPTIMIZE, ON YOUR IPHONE
 • EV bias
 • White balance (temperature and tint)
 • Focus and zoom, when the scene calls for it
+• A motion-aware shutter floor, so moving subjects stay sharp instead of blurring
 • Hue, saturation and luminosity grading, applied to the live finder and the saved photo
 Teach Mode ("Why this?") shows which recipe was chosen, which dials moved, and why.
 
@@ -76,7 +84,7 @@ A CLEANER PRO CAMERA
 • Manual dials, including HSL, when you want to take over
 
 PRESETS AND SELFIES
-Ten core photo recipes cover classic field technique: leading lines, minimalism, sharp focus, portrait background blur, front-to-back sharpness, motion blur, panning, low angles and HDR. The front-camera Selfie pack adds Natural Light, Soft Glow, Studio Crisp, Low Light and Portrait Blur, with face-tuned Auto Optimize for self-portraits.
+Ten core photo recipes cover classic field technique: leading lines, minimalism, sharp focus, portrait background blur, front-to-back sharpness, motion blur, panning, low angles and HDR. Everyday, Night and Color Looks packs add recipes for golden hour, food and café shots, pets and kids, macro, architecture, neon streets, candlelight and light trails, plus film-style color. Three video presets cover cinematic, concert and talking-head clips. The front-camera Selfie pack adds Natural Light, Soft Glow, Studio Crisp, Low Light and Portrait Blur, with face-tuned Auto Optimize for self-portraits.
 
 EDIT AFTER YOU SHOOT
 The Edit tab opens a built-in photo editor. Start from your latest photo or import one from your library, then tap a suggestion like Brighten, Black and white, More vivid, Warmer look, Add text, Square or Vertical, or describe the edit. Crop, rotate, adjust color and add text, then save. Edits are saved as a new photo, and your original stays in your library. Editing works on photos, not videos.
@@ -104,8 +112,10 @@ ProTune 2.0 is a big update: Auto Optimize now grades color, the camera shoots v
 • A cleaner camera. Photo/Video now sits beside the shutter with bigger tap targets, so mode taps no longer land as focus taps. The finder is less crowded, and only the HSL values that changed are shown.
 • Pinch to zoom on the live finder, like the stock Camera app.
 • New Edit tab. Open the built-in photo editor from the tab bar, edit your latest photo, or import one from Photos. Tap a suggestion or describe the edit, then save a new copy while your original stays put.
+• More recipes. Everyday, Night and Color Looks packs join the library: golden hour, food, pets and kids, macro, neon streets, candlelight, light trails and film-style color, plus video presets for cinematic, concert and vlog clips.
 • ProTune Capture Metadata. Saved photos now carry the camera settings and optimizations that produced them, plus a "Taken with ProTune" marker.
 • Faster first Auto Optimize. Vision warms up when the camera starts.
+• Sharper moving subjects. A motion-aware shutter floor keeps walking people, kids and pets crisp in low light instead of blurring them. The frame may go a little darker rather than soft.
 • Night photo fixes. Better night exposure, and less washout in dark scenes.
 
 Thanks for shooting with ProTune.

@@ -8,6 +8,7 @@ AUTO OPTIMIZE, ON YOUR IPHONE
 • EV bias
 • White balance (temperature and tint)
 • Focus and zoom, when the scene calls for it
+• A motion-aware shutter floor, so moving subjects stay sharp instead of blurring
 • Hue, saturation and luminosity grading, applied to the live finder and the saved photo
 Teach Mode ("Why this?") shows which recipe was chosen, which dials moved, and why.
 
@@ -22,7 +23,7 @@ A CLEANER PRO CAMERA
 • Manual dials, including HSL, when you want to take over
 
 PRESETS AND SELFIES
-Ten core photo recipes cover classic field technique: leading lines, minimalism, sharp focus, portrait background blur, front-to-back sharpness, motion blur, panning, low angles and HDR. The front-camera Selfie pack adds Natural Light, Soft Glow, Studio Crisp, Low Light and Portrait Blur, with face-tuned Auto Optimize for self-portraits.
+Ten core photo recipes cover classic field technique: leading lines, minimalism, sharp focus, portrait background blur, front-to-back sharpness, motion blur, panning, low angles and HDR. Everyday, Night and Color Looks packs add recipes for golden hour, food and café shots, pets and kids, macro, architecture, neon streets, candlelight and light trails, plus film-style color. Three video presets cover cinematic, concert and talking-head clips. The front-camera Selfie pack adds Natural Light, Soft Glow, Studio Crisp, Low Light and Portrait Blur, with face-tuned Auto Optimize for self-portraits.
 
 EDIT AFTER YOU SHOOT
 The Edit tab opens a built-in photo editor. Start from your latest photo or import one from your library, then tap a suggestion like Brighten, Black and white, More vivid, Warmer look, Add text, Square or Vertical, or describe the edit. Crop, rotate, adjust color and add text, then save. Edits are saved as a new photo, and your original stays in your library. Editing works on photos, not videos.

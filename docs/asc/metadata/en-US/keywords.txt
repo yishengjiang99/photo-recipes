@@ -1,1 +1,1 @@
-manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings
+manual,dslr,exposure,night,preset,selfie,editor,filter,looks,film,portrait,zoom,video,settings,hsl
