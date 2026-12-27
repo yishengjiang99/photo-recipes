@@ -2644,6 +2644,11 @@ struct CameraView: View {
         // (measured 6.3 s cold vs ~20 ms warm). Once per process: no-op on
         // camera re-entry and when thermal state skips classification.
         VisionWarmup.warmUpIfNeeded()
+        // Remote config: refresh the recipe scorer's weights for the runs
+        // ahead (validated, disk-cached, bundled fallback — see
+        // docs/remote-config.md). Once per process, fire-and-forget; a
+        // failed fetch changes nothing and never blocks the pipeline.
+        ScorerWeightsStore.shared.refreshIfNeeded()
         // Phase 2: probe-JPEG fallback for refreshNow when no video
         // frames have arrived (session interruption / lens switch).
         await SceneSensor.shared.setProbeProvider { [weak session] in

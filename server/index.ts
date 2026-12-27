@@ -43,6 +43,7 @@ import {
   telemetryHealthSnippet,
 } from './telemetry.ts'
 import { mountAdminRoutes } from './admin.ts'
+import { mountScorerWeightsRoutes } from './scorerWeights.ts'
 import { mountAttributionRoutes } from './attribution.ts'
 import { getMysqlPool } from './mysql.ts'
 import { ensurePushDevicesSchema } from './pushDevices.ts'
@@ -82,6 +83,7 @@ mountWaitlistRoutes(app)
 mountPushRoutes(app)
 mountTelemetryRoutes(app)
 mountAdminRoutes(app)
+mountScorerWeightsRoutes(app)
 
 const upload = multer({
   storage: multer.memoryStorage(),

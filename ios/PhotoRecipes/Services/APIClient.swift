@@ -163,6 +163,16 @@ final class APIClient: ObservableObject {
         return try await get(req)
     }
 
+    // MARK: - Scorer weights (remote config)
+
+    /// Server-delivered recipe-scorer weights (docs/remote-config.md).
+    /// `ScorerWeightsStore` validates the payload before use — any error
+    /// here just keeps the weights already in effect.
+    func scorerWeights() async throws -> ScorerWeightsPayload {
+        let req = URLRequest(url: try url("/api/scorer-weights"))
+        return try await get(req)
+    }
+
     // MARK: - Subscription
 
     func subscriptionStatus() async throws -> SubscriptionStatus {

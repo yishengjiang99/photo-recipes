@@ -1655,6 +1655,7 @@ final class AutoOptimizeController: ObservableObject {
             "shadow_agree": comparison.agreed.map { $0 ? "1" : "0" } ?? "",
             "shadow_fallback": comparison.fallbackReason,
         ]
+        .merging(ScorerWeightsStore.shared.telemetryProps) { _, new in new }
     }
 
     /// Compact shadow fields on `auto_optimize_success` (full picks live on
@@ -1665,6 +1666,7 @@ final class AutoOptimizeController: ObservableObject {
             "shadow_agree": comparison.agreed.map { $0 ? "1" : "0" } ?? "",
             "shadow_fallback": comparison.fallbackReason,
         ]
+        .merging(ScorerWeightsStore.shared.telemetryProps) { _, new in new }
     }
 
     /// Runner-up id, top-2 probabilities, and score margin for offline

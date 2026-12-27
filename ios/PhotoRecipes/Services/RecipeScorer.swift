@@ -26,9 +26,11 @@ protocol RecipeScoring {
 
 /// Interpretable v1: each recipe is a weighted sum over the fixed feature
 /// vector, then softmax with a temperature. Weights, temperature and the
-/// intent bonus live in `Resources/recipe-scorer-v1.json` (data, not code).
+/// intent bonus live in `Resources/recipe-scorer-v1.json` (data, not code) —
+/// and can be overridden by a validated server payload via
+/// `ScorerWeightsStore` (remote config, docs/remote-config.md).
 final class JSONRecipeScorer: RecipeScoring {
-    struct Model: Decodable {
+    struct Model: Codable {
         var schemaVersion: Int
         var temperature: Double
         var intentBonus: Double
@@ -36,7 +38,7 @@ final class JSONRecipeScorer: RecipeScoring {
         var recipes: [String: RecipeWeights]
     }
 
-    struct RecipeWeights: Decodable {
+    struct RecipeWeights: Codable {
         var bias: Double
         var weights: [String: Double]
     }
@@ -47,11 +49,20 @@ final class JSONRecipeScorer: RecipeScoring {
     private let featureIndex: [String: Int]
     private let log = Logger(subsystem: "com.ragnus.mvp", category: "RecipeScorer")
 
-    /// Production init — loads the bundled weights.
+    /// Production init — the effective weights from `ScorerWeightsStore`
+    /// (validated remote payload when one is in effect, else the bundled
+    /// weights baked into the app). A fresh scorer is built per Auto
+    /// Optimize run, so a newly fetched payload applies from the next run.
     init() {
-        let loaded = Self.loadModel()
+        let loaded = ScorerWeightsStore.shared.effectiveModel()
         self.model = loaded
         self.featureIndex = Self.buildIndex(order: loaded.featureOrder)
+    }
+
+    /// The weights baked into the app bundle — the permanent fallback when
+    /// no valid remote payload is in effect (see docs/remote-config.md).
+    static func bundledModel() -> Model {
+        loadModel()
     }
 
     /// Test init — inject weights directly.
