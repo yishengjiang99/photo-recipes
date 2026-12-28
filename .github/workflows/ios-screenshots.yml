@@ -81,24 +81,21 @@ jobs:
             docs/asc/screenshots/en-US/ipad-13-*.png
 
   sim-shots:
-    runs-on: macos-15
+    # Xcode 27 / iOS 27 SDK live only on the xcode-27 image (not macos-15/26).
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: |
-          set -euo pipefail
-          for app in /Applications/Xcode_26.0.app /Applications/Xcode_26.app /Applications/Xcode_16.4.app /Applications/Xcode.app; do
-            if [[ -d "$app" ]]; then sudo xcode-select -s "$app"; break; fi
-          done
-          xcodebuild -version
+      - name: Select Xcode 27
+        run: bash scripts/select-xcode-27.sh
 
       - name: Generate Xcode project
         working-directory: ios
         run: |
           set -euo pipefail
           brew install xcodegen
+          xcodegen --version
           xcodegen generate
           test -f PhotoRecipes.xcodeproj/project.pbxproj
 
@@ -113,6 +110,15 @@ jobs:
             > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:" -A3 "$RUNNER_TEMP/build.log" | head -120; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
           APP=$(find "$RUNNER_TEMP/dd/Build/Products" -name '*.app' -maxdepth 3 | head -1)
           test -d "$APP"
+          sdk_name=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist")
+          echo "Built $APP with DTSDKName=$sdk_name"
+          case "$sdk_name" in
+            iphonesimulator27*) ;;
+            *)
+              echo "::error::Simulator build used SDK '$sdk_name'; expected iphonesimulator27.x"
+              exit 1
+              ;;
+          esac
           echo "APP=$APP"
           echo "APP=$APP" >> "$GITHUB_ENV"
 
@@ -120,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p shots
-          xcrun simctl list devicetypes | grep -E 'iPhone 1[6-9] Pro Max|iPad Pro 13' || true
+          xcrun simctl list devicetypes | grep -E 'iPhone 1[7-9] Pro Max|iPad Pro 13' || true
           xcrun simctl list runtimes
           RT=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(sorted(r,key=lambda x:[int(n) for n in x["version"].split(".")])[-1]["identifier"])')
           shoot() {
@@ -139,7 +145,7 @@ jobs:
             sips -g pixelWidth -g pixelHeight "shots/${label}-01-launch.png"
             xcrun simctl shutdown "$id" || true
           }
-          shoot iphone-69 'iPhone 1[6-9] Pro Max'
+          shoot iphone-69 'iPhone 1[7-9] Pro Max'
           shoot ipad-13 'iPad Pro 13' || echo "WARN: no iPad Pro 13 simulator; skipping"
           ls -la shots
 

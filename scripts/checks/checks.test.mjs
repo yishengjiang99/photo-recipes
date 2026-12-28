@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { checkBlog } from './blog.mjs'
 import { checkLanding, LOCKED_H1 } from './landing.mjs'
-import { serverTestsRegistered, noSecretLogging } from './repo-rules.mjs'
+import { serverTestsRegistered, noSecretLogging, iosWorkflowsUseXcode27 } from './repo-rules.mjs'
 
 function blogWith(slug, md, files = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'blog-'))
@@ -77,4 +77,22 @@ test('unregistered server tests are reported', () => {
 test('secret logging is reported', () => {
   const out = noSecretLogging([['server/x.ts', "console.log('ok')\nconsole.error('key', process.env.XAI_API_KEY)\n"]])
   assert.deepEqual(out, ['server/x.ts:2 logs a secret value'])
+})
+
+test('iOS workflows must pin Xcode 27 with no older fallback', () => {
+  const files = {
+    '.github/workflows/ios-testflight.yml': 'runs-on: macos-15\nfor app in /Applications/Xcode_26.0.app; do\n',
+    '.github/workflows/ios-unit-tests.yml': 'runs-on: xcode-27\nbash scripts/select-xcode-27.sh\n',
+    '.github/workflows/ios-screenshots.yml': 'runs-on: xcode-27\nbash scripts/select-xcode-27.sh\n',
+    'scripts/select-xcode-27.sh': 'echo fallback /Applications/Xcode_16.4.app\n',
+    'ios/project.yml': 'IPHONEOS_DEPLOYMENT_TARGET: "18.0"\n',
+  }
+  const out = iosWorkflowsUseXcode27(Object.keys(files).filter((f) => f.endsWith('.yml')), (f) => files[f]).join('\n')
+  for (const want of ['xcode-27', 'macos-*', 'select-xcode-27.sh', 'Xcode 16 or Xcode 26', 'fail when Xcode 27', '17.0']) {
+    assert.match(out, new RegExp(want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), want)
+  }
+})
+
+test('current iOS workflows pin Xcode 27', () => {
+  assert.deepEqual(iosWorkflowsUseXcode27(), [])
 })

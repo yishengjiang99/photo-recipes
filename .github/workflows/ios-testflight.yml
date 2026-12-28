@@ -19,7 +19,8 @@ concurrency:
 jobs:
   build-upload:
     name: Archive and upload
-    runs-on: macos-15
+    # Xcode 27 / iOS 27 SDK live only on the xcode-27 image (not macos-15/26).
+    runs-on: xcode-27
     timeout-minutes: 75
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -35,18 +36,8 @@ jobs:
         uses: actions/checkout@v4
 
 
-      - name: Select Xcode
-        run: |
-          set -euo pipefail
-          # Prefer Xcode 26 (ASC SDK requirement as of 2026); fall back to 16.x
-          for app in /Applications/Xcode_26.0.app /Applications/Xcode_26.app /Applications/Xcode-26.app /Applications/Xcode_16.4.app /Applications/Xcode_16.3.app /Applications/Xcode_16.2.app /Applications/Xcode_16.app /Applications/Xcode.app; do
-            if [[ -d "$app" ]]; then
-              sudo xcode-select -s "$app"
-              break
-            fi
-          done
-          xcodebuild -version
-          ls /Applications | grep -i Xcode || true
+      - name: Select Xcode 27
+        run: bash scripts/select-xcode-27.sh
 
       - name: Write ASC API key
         env:
@@ -99,6 +90,7 @@ jobs:
           set -euo pipefail
           # Checked-in .xcodeproj drifts; always regenerate from project.yml
           brew install xcodegen
+          xcodegen --version
           xcodegen generate
           test -f PhotoRecipes.xcodeproj/project.pbxproj
           # Prefer -list; if format mismatch, fail clearly with objectVersion hint
@@ -161,6 +153,17 @@ jobs:
           # PROVISIONING_PROFILE_SPECIFIER / CODE_SIGN_STYLE on this CLI — Facebook
           # SPM resource targets inherit them and fail ("does not support provisioning profiles").
           test -d "$ARCHIVE_PATH"
+          APP=$(find "$ARCHIVE_PATH/Products/Applications" -name '*.app' -maxdepth 1 | head -1)
+          test -d "$APP"
+          sdk_name=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist")
+          echo "Archived $APP with DTSDKName=$sdk_name"
+          case "$sdk_name" in
+            iphoneos27*) ;;
+            *)
+              echo "::error::Archive used SDK '$sdk_name'; expected iphoneos27.x"
+              exit 1
+              ;;
+          esac
 
       - name: Export IPA
         run: |

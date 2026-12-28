@@ -3,9 +3,10 @@
 name: PhotoRecipes
 options:
   bundleIdPrefix: com.ragnus
-  # Xcode 15.x on GHA macos-14 — XcodeGen 2.46 defaults to format 77 (Xcode 16)
-  objectVersion: 56
-  xcodeVersion: "15.0"
+  # CI regenerates with Homebrew XcodeGen on the xcode-27 runner.
+  # objectVersion 77 is the Xcode 16+ pbxproj format Xcode 27 still opens.
+  objectVersion: 77
+  xcodeVersion: "27.0"
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -22,8 +23,9 @@ configs:
   Release: release
 packages:
   FacebookSDK:
-    url: https://github.com/facebook/facebook-ios-sdk
-    from: "18.1.1"
+    # 19.1.0 is the Xcode 27 line (iOS 15 package floor; arm64-only XCFrameworks).
+    url: https://github.com/meta/facebook-ios-sdk
+    from: "19.1.0"
 targets:
   PhotoRecipes:
     type: application
