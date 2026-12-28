@@ -5,19 +5,18 @@ import AVFoundation
 struct CameraView: View {
     @EnvironmentObject private var entitlements: EntitlementsStore
     @EnvironmentObject private var router: CameraRouter
+    @EnvironmentObject private var workspace: CameraWorkspace
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
 
-    @StateObject private var session = CameraSession()
-    @StateObject private var optimizer = AutoOptimizeController()
-    @StateObject private var voice = VoiceCaptureController()
-    @StateObject private var horizon = HorizonMonitor()
+    private var session: CameraSession { workspace.session }
+    private var optimizer: AutoOptimizeController { workspace.optimizer }
+    private var voice: VoiceCaptureController { workspace.voice }
+    private var horizon: HorizonMonitor { workspace.horizon }
     /// Opt-in bracket capture progress — shows the "Saving improvement data…" chip.
     @ObservedObject private var bracketCapture = AOBracketCapture.shared
 
-    @State private var sceneNote = ""
-    @State private var sceneFromViewfinder = false
-    /// Snapshot of sceneNote when dictation starts — partials replace utterance, not append.
+    /// Snapshot of workspace.sceneNote when dictation starts — partials replace utterance, not append.
     @State private var voiceDictationBase = ""
     @State private var isDescribingScene = false
     @State private var showMicDenied = false
@@ -31,8 +30,6 @@ struct CameraView: View {
     @State private var showOverflow = false
     @State private var showClearConfirm = false
     // Chrome revamp: slide-out controls drawer (replaces the old dials sheet).
-    @State private var showControlsDrawer = false
-    @State private var drawerTab: ControlsSheet.Tab = .core
     @State private var drawerLookIntensity: Double = CreativeLookCatalog.defaultIntensity
     /// Measured height of the top chrome (flash row + status + look chip) from the
     /// screen top, so the side drawer starts below the look chip.
@@ -41,11 +38,6 @@ struct CameraView: View {
     /// so tap-to-focus and the look rail stay out of those controls.
     @State private var measuredBottomChromeH: CGFloat = 0
     // Last captured photo for the finder thumbnail.
-    @State private var lastCaptureImage: UIImage?
-    /// JPEG bytes of the latest still, kept so the post-capture editor can open the same photo.
-    @State private var lastCaptureJPEG: Data?
-    /// True when the finder thumbnail is a recording. Edit stays hidden for movies.
-    @State private var lastCaptureIsVideo = false
     @State private var showLastPhoto = false
     /// Set by the last-photo viewer so the Edit tab opens after that cover finishes dismissing.
     @State private var openEditorAfterViewer = false
@@ -94,9 +86,6 @@ struct CameraView: View {
     /// UIKit editing notifications. The vertical scene field is a UITextView, and
     /// this stays true even if FocusState or keyboard-frame updates lag.
     @State private var sceneFieldEditing = false
-    /// Finder copy of Photo/Video. Updated on the tap itself so the shutter and
-    /// mode switch redraw even if the session publish lands a beat later.
-    @State private var finderMediaMode: MediaMode = .photo
     /// Latched while the scene keyboard is up. A zero-overlap frame change must
     /// not clear this while the keys are still on screen.
     @State private var sceneKeyboardLatched = false
@@ -160,7 +149,7 @@ struct CameraView: View {
         }
         .onAppear {
             isCameraOnScreen = true
-            finderMediaMode = session.mediaMode
+            workspace.finderMediaMode = session.mediaMode
             Analytics.shared.track("camera_open", props: ["source": "camera_tab"])
             describeTask?.cancel()
             describeTask = Task { await refreshSceneFromViewfinder() }
@@ -234,7 +223,7 @@ struct CameraView: View {
             }
         }
         .onChange(of: session.mediaMode) { _, mode in
-            finderMediaMode = mode
+            workspace.finderMediaMode = mode
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             // Keep video-output frames upright for Vision when the interface rotates.
@@ -278,7 +267,10 @@ struct CameraView: View {
         }
         .sheet(isPresented: $showOverflow) {
             CameraOverflowSheet(
-                showGrid: $session.showGrid,
+                showGrid: Binding(
+                    get: { session.showGrid },
+                    set: { session.showGrid = $0 }
+                ),
                 canTeach: optimizer.phase == .ready || optimizer.teachOneLiner != nil,
                 recommendDisabled: isRecommending || optimizer.phase.isRunning,
                 isRecommending: isRecommending,
@@ -380,16 +372,16 @@ struct CameraView: View {
         .fullScreenCover(isPresented: $showLastPhoto, onDismiss: {
             if openEditorAfterViewer {
                 openEditorAfterViewer = false
-                if let jpeg = lastCaptureJPEG,
-                   PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: lastCaptureIsVideo, jpeg: jpeg) {
+                if let jpeg = workspace.lastCaptureJPEG,
+                   PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: workspace.lastCaptureIsVideo, jpeg: jpeg) {
                     router.openPhotoEditor(jpeg: jpeg)
                 }
             }
         }) {
-            if let img = lastCaptureImage {
+            if let img = workspace.lastCaptureImage {
                 LastPhotoViewer(
                     image: img,
-                    canEdit: PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: lastCaptureIsVideo, jpeg: lastCaptureJPEG)
+                    canEdit: PostCaptureEditPolicy.canOpenPhotoEditor(latestCaptureIsVideo: workspace.lastCaptureIsVideo, jpeg: workspace.lastCaptureJPEG)
                 ) {
                     openEditorAfterViewer = true
                     showLastPhoto = false
@@ -399,6 +391,14 @@ struct CameraView: View {
     }
 
     private var cameraRoot: some View {
+        GeometryReader { geo in
+            cameraRootStack(size: geo.size)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func cameraRootStack(size: CGSize) -> some View {
+        let innerSplit = DuoLayoutPolicy.usesInnerSplit(horizontalSizeClass: horizontalSizeClass)
         return ZStack {
             AppTheme.bg.ignoresSafeArea()
             KeyboardChromeObserver(
@@ -428,9 +428,35 @@ struct CameraView: View {
             .accessibilityHidden(true)
             switch session.auth {
             case .authorized:
-                ZStack {
-                    viewfinder
-                    viewfinderChromeHost
+                if innerSplit {
+                    HStack(spacing: 0) {
+                        ZStack {
+                            viewfinder
+                            viewfinderChromeHost
+                        }
+                        .frame(width: DuoLayoutPolicy.previewColumnWidth(totalWidth: size.width))
+                        DuoCameraInspector(
+                            session: session,
+                            optimizer: optimizer,
+                            workspace: workspace,
+                            lookIntensity: $drawerLookIntensity,
+                            onPickRecipe: { recipe in
+                                Task { @MainActor in _ = await session.apply(recipe: recipe) }
+                            },
+                            onLookApplied: { look in
+                                Analytics.shared.track("look_applied", props: ["look_id": look.id, "source": "duo_inspector"])
+                            },
+                            onOptimize: {
+                                Task { await runOptimize(trigger: "manual") }
+                            }
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    ZStack {
+                        viewfinder
+                        viewfinderChromeHost
+                    }
                 }
             case .notDetermined:
                 permissionCover(
@@ -463,6 +489,7 @@ struct CameraView: View {
                 )
             }
         }
+        .frame(width: size.width, height: size.height)
     }
 
     // MARK: - Full-bleed viewfinder
@@ -491,7 +518,7 @@ struct CameraView: View {
             fallback: (compact ? 56 : 64) + safeTop
         )
         return ZStack {
-            finderChromeLayer(size: size, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
+            finderChromeLayer(size: size, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: workspace.finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
             finderTransientLayer(size: size, bottomScrim: bottomScrim, safeBottom: safeBottom, keyboardHeight: keyboardHeight)
         }
         .ignoresSafeArea()
@@ -621,7 +648,7 @@ struct CameraView: View {
                         measuredTopChrome: measuredTopChromeH
                     ),
                     bottomInset: bottomScrim,
-                    drawerOpen: showControlsDrawer
+                    drawerOpen: workspace.showControlsDrawer
                 )
             )
             .transition(.opacity)
@@ -657,21 +684,24 @@ struct CameraView: View {
 
         // Side chrome: controls drawer (left) + filter rail (right),
         // between the top/bottom chrome and the capture feedback.
-        sideChrome(
-            compact: compact,
-            screenWidth: size.width,
-            topInset: SideChromeLayout.topInset(
-                fixedTopChrome: topChromeH,
-                measuredTopChrome: measuredTopChromeH
-            ),
-            bottomInset: bottomScrim + keyboardLift(
-                safeBottom: safeBottom,
-                keyboardHeight: keyboardHeight,
+        // Inner Duo keeps those tools in the inspector so the finder stays clear.
+        if !DuoLayoutPolicy.usesInnerSplit(horizontalSizeClass: horizontalSizeClass) {
+            sideChrome(
+                compact: compact,
+                screenWidth: size.width,
+                topInset: SideChromeLayout.topInset(
+                    fixedTopChrome: topChromeH,
+                    measuredTopChrome: measuredTopChromeH
+                ),
+                bottomInset: bottomScrim + keyboardLift(
+                    safeBottom: safeBottom,
+                    keyboardHeight: keyboardHeight,
+                    keyboardLatched: keyboardLatched
+                ),
                 keyboardLatched: keyboardLatched
-            ),
-            keyboardLatched: keyboardLatched
-        )
-        .zIndex(11)
+            )
+            .zIndex(11)
+        }
 
         // Bottom chrome sits above the look rail so a rail button cannot
         // steal the Video tap. Photo/Video stays in this stack, above
@@ -1303,7 +1333,7 @@ struct CameraView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Real TextField so STT partials stream into a visible text box (App Review).
-                TextField("Describe the scene…", text: $sceneNote, axis: .vertical)
+                TextField("Describe the scene…", text: $workspace.sceneNote, axis: .vertical)
                     .lineLimit(1...3)
                     .font(AppTheme.bodySm())
                     .foregroundStyle(AppTheme.ink)
@@ -1327,11 +1357,11 @@ struct CameraView: View {
                                     )
                             )
                     )
-                    .onChange(of: sceneNote) { _, new in
-                        sceneFromViewfinder = false
+                    .onChange(of: workspace.sceneNote) { _, new in
+                        workspace.sceneFromViewfinder = false
                         // Vertical-axis fields insert a newline on Return instead of submitting.
                         if new.contains("\n") {
-                            sceneNote = new.replacingOccurrences(of: "\n", with: " ")
+                            workspace.sceneNote = new.replacingOccurrences(of: "\n", with: " ")
                                 .trimmingCharacters(in: .whitespaces)
                             submitSceneQuery()
                         }
@@ -1532,14 +1562,14 @@ struct CameraView: View {
     private func lastPhotoButton(compact: Bool) -> some View {
         Button {
             Analytics.shared.track("last_photo_tap", props: ["source": "finder"])
-            if lastCaptureImage != nil {
+            if workspace.lastCaptureImage != nil {
                 showLastPhoto = true
             } else if let url = URL(string: "photos-redirect://") {
                 UIApplication.shared.open(url)
             }
         } label: {
             Group {
-                if let img = lastCaptureImage {
+                if let img = workspace.lastCaptureImage {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
@@ -1565,15 +1595,20 @@ struct CameraView: View {
 
     /// Opens the slide-out controls drawer on the given tab.
     private func openControlsDrawer(tab: ControlsSheet.Tab) {
-        drawerTab = tab
+        workspace.drawerTab = tab
         if tab == .looks, let active = session.activeCreativeLook {
             drawerLookIntensity = active.resolvedIntensity
         } else if tab == .looks, let suggested = optimizer.suggestedLook {
             drawerLookIntensity = suggested.resolvedIntensity
         }
+        if DuoLayoutPolicy.usesInnerSplit(horizontalSizeClass: horizontalSizeClass) {
+            workspace.inspectorTab = tab == .looks ? .looks : .controls
+            Analytics.shared.track("controls_drawer_open", props: ["tab": tab.rawValue, "layout": "duo_inner"])
+            return
+        }
         Analytics.shared.track("controls_drawer_open", props: ["tab": tab.rawValue])
         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-            showControlsDrawer = true
+            workspace.showControlsDrawer = true
         }
     }
 
@@ -1587,7 +1622,7 @@ struct CameraView: View {
     private func sideChrome(compact: Bool, screenWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat, keyboardLatched: Bool) -> some View {
         let drawerW = SideChromeLayout.drawerWidth(compact: compact, screenWidth: screenWidth)
         let showsRail = SideChromeLayout.showsRail(
-            drawerOpen: showControlsDrawer,
+            drawerOpen: workspace.showControlsDrawer,
             keyboardActive: keyboardLatched || sceneKeyboardActive
         )
         return ZStack(alignment: .leading) {
@@ -1601,8 +1636,8 @@ struct CameraView: View {
                     .padding(.leading, SideChromeLayout.handleGap)
             }
             .frame(maxHeight: .infinity)
-            .offset(x: showControlsDrawer ? 0 : -drawerW)
-            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: showControlsDrawer)
+            .offset(x: workspace.showControlsDrawer ? 0 : -drawerW)
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: workspace.showControlsDrawer)
 
             // Filter rail pinned to the right edge. Removed from the hierarchy
             // while the drawer or scene keyboard is up, so it cannot cover Optimize.
@@ -1622,16 +1657,16 @@ struct CameraView: View {
     /// Big, easy-to-tap handle for the controls drawer. Toggles open/closed.
     private func drawerHandleButton(compact: Bool) -> some View {
         Button {
-            if showControlsDrawer {
+            if workspace.showControlsDrawer {
                 Analytics.shared.track("controls_drawer_close", props: ["source": "handle"])
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                    showControlsDrawer = false
+                    workspace.showControlsDrawer = false
                 }
             } else {
-                openControlsDrawer(tab: drawerTab)
+                openControlsDrawer(tab: workspace.drawerTab)
             }
         } label: {
-            Image(systemName: showControlsDrawer ? "chevron.left" : "slider.horizontal.3")
+            Image(systemName: workspace.showControlsDrawer ? "chevron.left" : "slider.horizontal.3")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(AppTheme.ink)
                 .frame(width: 56, height: 56)
@@ -1639,7 +1674,7 @@ struct CameraView: View {
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(showControlsDrawer ? "Close controls" : "Open controls")
+        .accessibilityLabel(workspace.showControlsDrawer ? "Close controls" : "Open controls")
         .accessibilityHint("Slides the manual controls drawer in or out")
     }
 
@@ -1651,7 +1686,7 @@ struct CameraView: View {
                 Button {
                     Analytics.shared.track("controls_drawer_close", props: ["source": "chevron"])
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                        showControlsDrawer = false
+                        workspace.showControlsDrawer = false
                     }
                 } label: {
                     Image(systemName: "chevron.left")
@@ -1675,14 +1710,14 @@ struct CameraView: View {
                 HStack(spacing: 6) {
                     ForEach(ControlsSheet.Tab.allCases) { t in
                         Button {
-                            drawerTab = t
+                            workspace.drawerTab = t
                         } label: {
                             Text(t.rawValue)
                                 .font(AppTheme.caption().weight(.semibold))
-                                .foregroundStyle(drawerTab == t ? AppTheme.accentOnAccent : AppTheme.inkSecondary)
+                                .foregroundStyle(workspace.drawerTab == t ? AppTheme.accentOnAccent : AppTheme.inkSecondary)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(Capsule().fill(drawerTab == t ? AppTheme.accent : Color.white.opacity(0.08)))
+                                .background(Capsule().fill(workspace.drawerTab == t ? AppTheme.accent : Color.white.opacity(0.08)))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(t.rawValue) controls")
@@ -1696,7 +1731,7 @@ struct CameraView: View {
                 ControlsPanelView(
                     session: session,
                     optimizer: optimizer,
-                    tab: drawerTab,
+                    tab: workspace.drawerTab,
                     lookIntensity: $drawerLookIntensity,
                     onLookApplied: { look in
                         Analytics.shared.track("look_applied", props: ["look_id": look.id, "source": "drawer"])
@@ -1830,20 +1865,20 @@ struct CameraView: View {
     private func applyCameraVoicePartial(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if voiceDictationBase.isEmpty {
-            sceneNote = t
+            workspace.sceneNote = t
         } else if t.isEmpty {
-            sceneNote = voiceDictationBase
+            workspace.sceneNote = voiceDictationBase
         } else {
-            sceneNote = voiceDictationBase + " " + t
+            workspace.sceneNote = voiceDictationBase + " " + t
         }
-        sceneFromViewfinder = false
+        workspace.sceneFromViewfinder = false
     }
 
     /// Endpointed utterance (silence pause or tap-Stop): APPLY-FILTERS → Recommend SSE
     /// with **this utterance** as message (server #119 forces B&W → monoInk); else AO.
     /// Latest utterance cancels any in-flight Recommend/AO — looks don't stack.
     private func applyCameraVoiceFinal(_ text: String) {
-        // Partials already paint the full Speech transcript into sceneNote for display.
+        // Partials already paint the full Speech transcript into workspace.sceneNote for display.
         // Intent matching + Recommend message use **last utterance only**, not the note.
         let plan = ApplyFiltersIntent.planVoiceEndpoint(text)
         if plan.cancelInFlight {
@@ -1879,7 +1914,7 @@ struct CameraView: View {
     private func refreshSceneFromViewfinder(auto: Bool = true) async {
         if auto {
             // Automatic probes never clobber text the user typed themselves.
-            if !sceneNote.isEmpty && !sceneFromViewfinder { return }
+            if !workspace.sceneNote.isEmpty && !workspace.sceneFromViewfinder { return }
             // One automatic caption per camera visit is enough — tab switches
             // must not re-sense or burn anything.
             if let last = lastSceneDescribeAt, Date().timeIntervalSince(last) < 30 { return }
@@ -1894,7 +1929,7 @@ struct CameraView: View {
             var features = await SceneSensor.shared.current().features
             if await SceneSensor.shared.current().age > 1.0 {
                 let metering = session.meteringSample()
-                if let fresh = await SceneSensor.shared.refreshNow(metering: metering, note: sceneNote) {
+                if let fresh = await SceneSensor.shared.refreshNow(metering: metering, note: workspace.sceneNote) {
                     features = fresh
                 }
             }
@@ -1903,9 +1938,9 @@ struct CameraView: View {
             if case .recording = voice.phase { return }
             if case .uploading = voice.phase { return }
             if case .requestingPermission = voice.phase { return }
-            if sceneNote.isEmpty || sceneFromViewfinder {
-                sceneNote = caption
-                sceneFromViewfinder = true
+            if workspace.sceneNote.isEmpty || workspace.sceneFromViewfinder {
+                workspace.sceneNote = caption
+                workspace.sceneFromViewfinder = true
             }
         }
         describeTask = task
@@ -1930,7 +1965,7 @@ struct CameraView: View {
             print("[AO] tap ignored — already running phase=\(optimizer.phase.statusCopy)")
             return
         }
-        print("[AO] tap → run sceneNoteChars=\(sceneNote.count)")
+        print("[AO] tap → run sceneNoteChars=\(workspace.sceneNote.count)")
         let pin = AutoOptimizeController.recipePin(
             alsoTry: alsoTryRecipeId,
             staged: router.stagedRecipeId,
@@ -1941,7 +1976,7 @@ struct CameraView: View {
             entitlements: entitlements,
             preferStagedRecipeId: pin?.recipeId,
             pinReason: pin?.reason.rawValue,
-            sceneNote: sceneNote,
+            workspace.sceneNote: workspace.sceneNote,
             elevationDegrees: horizon.isAvailable ? horizon.cameraElevationDegrees : nil,
             handShake: horizon.isAvailable ? horizon.handShakeRadPerSec : nil,
             isTripodSteady: horizon.isAvailable ? horizon.isTripodSteady : nil,
@@ -1953,7 +1988,7 @@ struct CameraView: View {
             let title = optimizer.chosenRecipeTitle ?? session.appliedRecipeTitle ?? "recipe"
             print("[AO] ready recipe=\(title) diffs=\(optimizer.coreDiffs.count)")
             // Query applied — clear the box for the next one (user-initiated runs only).
-            if trigger == "manual" || trigger == "voice" { sceneNote = "" }
+            if trigger == "manual" || trigger == "voice" { workspace.sceneNote = "" }
             // Soft Pro nudge once after first success — never blocks the result.
             entitlements.presentSoftNudgeIfNeeded(trigger: "post_first_optimize")
             if session.activeCreativeLook != nil {
@@ -2077,7 +2112,7 @@ struct CameraView: View {
             recommendStreamPhase = nil
         }
 
-        let note = sceneNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = workspace.sceneNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let override = messageOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
         var jpeg: Data?
         do {
@@ -2150,7 +2185,7 @@ struct CameraView: View {
             }
             assertApplyFiltersLook(message: message, response: response)
             // Query applied — clear the box for the next one.
-            sceneNote = ""
+            workspace.sceneNote = ""
             // Voice auto-apply: toast look name; skip result sheet so no second tap.
             if fromVoice, session.activeCreativeLook != nil {
                 showRecommendResult = false
@@ -2197,7 +2232,7 @@ struct CameraView: View {
                 }
                 assertApplyFiltersLook(message: message, response: response)
                 // Query applied — clear the box for the next one.
-                sceneNote = ""
+                workspace.sceneNote = ""
                 if fromVoice, session.activeCreativeLook != nil {
                     showRecommendResult = false
                 } else {
@@ -2356,13 +2391,13 @@ struct CameraView: View {
             let metadata = ProTuneCaptureMetadata.snapshot(
                 session: session,
                 optimizer: optimizer,
-                scenePrompt: sceneNote
+                scenePrompt: workspace.sceneNote
             )
             let data = try await session.capturePhoto(metadata: metadata)
             // Refresh the finder last-photo thumbnail.
-            if let img = UIImage(data: data) { lastCaptureImage = img }
-            lastCaptureJPEG = data
-            lastCaptureIsVideo = false
+            if let img = UIImage(data: data) { workspace.lastCaptureImage = img }
+            workspace.lastCaptureJPEG = data
+            workspace.lastCaptureIsVideo = false
             LastCaptureStore.shared.saveStill(data)
             // Unlock shutter ASAP — feedback overlays must not gate the next shot.
             isCapturing = false
@@ -2506,7 +2541,7 @@ struct CameraView: View {
     /// (look request → Recommend, anything else → Auto Optimize).
     private func submitSceneQuery() {
         dismissSceneKeyboard()
-        let plan = ApplyFiltersIntent.planVoiceEndpoint(sceneNote)
+        let plan = ApplyFiltersIntent.planVoiceEndpoint(workspace.sceneNote)
         if plan.cancelInFlight {
             cancelInFlightVoiceIntent()
         }
@@ -2537,7 +2572,7 @@ struct CameraView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         presentLookToastIfNeeded()
         // Query applied — clear the box for the next one.
-        sceneNote = ""
+        workspace.sceneNote = ""
         return true
     }
 
@@ -2576,10 +2611,10 @@ struct CameraView: View {
     }
 
     private func switchMediaMode(_ mode: MediaMode) {
-        finderMediaMode = mode
+        workspace.finderMediaMode = mode
         Task {
             await session.setMediaMode(mode)
-            finderMediaMode = session.mediaMode
+            workspace.finderMediaMode = session.mediaMode
             // A failed session reconfigure reverts the mode. Surface
             // that error so a Video tap does not look like a miss.
             if session.mediaMode != mode {
@@ -2802,7 +2837,7 @@ struct CameraView: View {
     }
 
     private func handleShutter() async {
-        switch VideoCapturePolicy.shutterAction(mode: finderMediaMode, isRecording: session.isRecording) {
+        switch VideoCapturePolicy.shutterAction(mode: workspace.finderMediaMode, isRecording: session.isRecording) {
         case .takePhoto:
             await takePhoto()
         case .startRecording:
@@ -2849,11 +2884,11 @@ struct CameraView: View {
             let url = try await session.stopRecording()
             // The finder thumbnail is now the recording. Drop the previous still so Edit
             // cannot open that photo while the viewer shows the video.
-            lastCaptureIsVideo = true
-            lastCaptureJPEG = nil
+            workspace.lastCaptureIsVideo = true
+            workspace.lastCaptureJPEG = nil
             LastCaptureStore.shared.markLatestVideo()
             if let thumb = await VideoLookBaker.thumbnail(url: url) {
-                lastCaptureImage = thumb
+                workspace.lastCaptureImage = thumb
                 session.lastThumb = thumb
             }
             do {
@@ -2876,7 +2911,7 @@ struct CameraView: View {
     }
 
     private func cycleFlash() {
-        if VideoCapturePolicy.usesTorchInsteadOfFlash(finderMediaMode) {
+        if VideoCapturePolicy.usesTorchInsteadOfFlash(workspace.finderMediaMode) {
             session.setTorch(!session.torchOn)
             presentChromeToast(session.torchOn ? "Torch On" : "Torch Off")
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
