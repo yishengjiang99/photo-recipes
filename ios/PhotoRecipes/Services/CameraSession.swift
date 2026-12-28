@@ -926,6 +926,31 @@ final class CameraSession: NSObject, ObservableObject {
             await lockWhiteBalanceAfterExposureSettles()
         }
 
+        if preset.lockCurrentExposure {
+            if capabilities.supportsCustomExposure {
+                let live = currentExposure()
+                await settleAfterWrite(exposureDurationSeconds: live.shutterSeconds)
+                guard resetEpoch == epoch else { return }
+                let settled = currentExposure()
+                _ = await setCustom(duration: settled.shutterSeconds, iso: settled.iso)
+                applyNotes.append(
+                    "Exposure locked at \(RecipeCameraMapper.formatShutter(settled.shutterSeconds)), ISO \(RecipeCameraMapper.formatISO(settled.iso))."
+                )
+            } else {
+                applyNotes.append("This lens cannot lock exposure — keep the light steady and do not change settings between frames.")
+            }
+        }
+        guard resetEpoch == epoch else { return }
+
+        if let raw = preset.targets.shutter,
+           let want = RecipeCameraMapper.parseShutter(raw),
+           capabilities.maxExposureSeconds.isFinite,
+           want > capabilities.maxExposureSeconds + 1e-6 {
+            applyNotes.append(
+                "Recipe shutter \(RecipeCameraMapper.formatShutter(want)) is longer than this format’s \(RecipeCameraMapper.formatShutter(capabilities.maxExposureSeconds)) limit."
+            )
+        }
+
         if let note = preset.applyNote {
             applyNotes.append(note)
         }

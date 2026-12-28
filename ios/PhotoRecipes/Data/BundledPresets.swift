@@ -1,10 +1,11 @@
 import Foundation
 
 /// Faithful port of `src/data/presets.ts` (the ten `core` recipes — do not invent more there),
-/// plus iOS-only library packs: front-camera `selfie` (`SelfiePresets`) and rear/video packs
-/// (`everyday`, `night`, `colorLooks`, `video` — see `ScenePresets`). Pack recipes route
-/// through `CameraSession.apply(recipe:)`; they are not in the server recommender catalog
-/// and never chosen by Auto Optimize scoring.
+/// plus later book pages in `book` and iOS-only library packs: front-camera `selfie`
+/// (`SelfiePresets`) and rear/video packs (`everyday`, `night`, `colorLooks`, `video` —
+/// see `ScenePresets`). Pack and later-book recipes route through `CameraSession.apply(recipe:)`;
+/// they are not in the server recommender catalog and never chosen by Auto Optimize scoring.
+/// `core` stays 1:1 with the web catalog and the scorer.
 enum BundledPresets {
     static let core: [Recipe] = [
         leadingLines,
@@ -17,6 +18,16 @@ enum BundledPresets {
         panningSharpSubject,
         getDownLow,
         hdrBrightsDarks,
+    ]
+
+    /// Later pages from the same book. Kept out of `core` so the web catalog,
+    /// recommender, and Auto Optimize scorer stay on the original ten recipes.
+    static let book: [Recipe] = [
+        panoramaFitAll,
+        smoothWaterReflections,
+        motionBlurWater,
+        captureLightning,
+        shootSunset,
     ]
 
     /// Front-camera selfie pack — one recipe per `SelfiePresets` look.
@@ -58,7 +69,7 @@ enum BundledPresets {
         videoTalkingHead,
     ]
 
-    static let all: [Recipe] = core + selfie + everyday + night + colorLooks + video
+    static let all: [Recipe] = core + book + selfie + everyday + night + colorLooks + video
 
     static func recipe(id: String) -> Recipe? {
         all.first { $0.id == id }
@@ -75,6 +86,7 @@ enum BundledPresets {
 
     static let librarySections: [LibrarySection] = [
         LibrarySection(id: "core", title: "30 Recipes", recipes: core),
+        LibrarySection(id: "book", title: "More from the book", recipes: book),
         LibrarySection(id: "selfie", title: "Selfie", recipes: selfie),
         LibrarySection(id: "everyday", title: "Everyday", recipes: everyday),
         LibrarySection(id: "night", title: "Night", recipes: night),
@@ -82,7 +94,8 @@ enum BundledPresets {
         LibrarySection(id: "video", title: "Video", recipes: video),
     ]
 
-    /// Selfie + everyday + night + color looks + video. Never scored by Auto Optimize.
+    /// Later book pages + selfie + everyday + night + color looks + video.
+    /// Never scored by Auto Optimize. Core ids stay selectable by the scorer rules.
     static func isIOSOnlyLibraryRecipe(_ id: String) -> Bool {
         id.hasPrefix("selfie-") || ScenePresets.contains(recipeId: id)
     }
@@ -558,6 +571,177 @@ enum BundledPresets {
             ),
         ],
         phoneTip: "Most phone cameras have an HDR setting in the camera app that will fire off a few photos very quickly. Use a tripod so your phone doesn’t move while the shots are being taken."
+    )
+
+    // MARK: - Page 42 (later book pages; steps stop where the photographed page stops)
+
+    static let panoramaFitAll = Recipe(
+        id: "panorama-fit-all",
+        page: 42,
+        title: "Create a Panorama and Fit It All In",
+        blurb: "Cover a scene that will not fit in one frame by shooting a matched set of overlapping frames. ProTune does not stitch them.",
+        whenToUse: "A wide landscape, skyline, or interior that is larger than a single photo, when you want one high-resolution wide image or a print.",
+        tags: [.composition],
+        gear: [.camera, .phone, .tripod],
+        dials: DialSettings(
+            mode: .manual,
+            notes: "Lock focus and exposure before the first frame. Wide lens. Start at the left."
+        ),
+        steps: [
+            "Put the camera on a tripod in vertical orientation. Lock manual focus, shutter, and ISO so those settings stay put from the first frame to the last.",
+            "Begin at the left edge with a wide-angle lens. Leave sky above the scene and foreground below it.",
+        ],
+        tips: [
+            "A tripod keeps the overlap even. Handheld pans work, but the frames drift more easily.",
+            "The phone’s built-in Camera app can shoot a panorama. ProTune captures the locked frames; it does not stitch them.",
+            "This page stops after the first two steps. Later steps from the book are not included here.",
+        ],
+        equipmentChecklist: [
+            "Camera or phone",
+            "Tripod",
+            "Wide-angle lens, or the phone’s widest camera",
+        ],
+        phoneTip: "Apply locks focus on the widest rear lens and holds the current shutter and ISO when the phone allows it. Stitch the frames in another app."
+    )
+
+    // MARK: - Page 46
+
+    static let smoothWaterReflections = Recipe(
+        id: "smooth-water-reflections",
+        page: 46,
+        title: "Smooth Out Water to Create Amazing Reflections",
+        blurb: "A long exposure turns rippled water into a still mirror so the scene above it can reflect cleanly.",
+        whenToUse: "Lakes, harbors, and wet foregrounds with a strong subject above the water, especially when the surface is moving.",
+        tags: [.motion],
+        gear: [.camera, .tripod, .remote],
+        dials: DialSettings(
+            mode: .shutterPriority,
+            shutter: "3s",
+            iso: "low",
+            notes: "Tripod and a remote release. About 3 seconds. ND filter in bright daylight. Blue hour is easier."
+        ),
+        steps: [
+            "Find the composition, then mount the camera on a tripod.",
+            "Use shutter priority and a remote release so the press does not shake the camera. In daylight a neutral-density filter is what makes a multi-second shutter possible. After sunset, during the second half of blue hour, the long shutter is easier to reach.",
+            "Take a frame, check that the water went smooth, and read the histogram for exposure.",
+        ],
+        tips: [
+            "The example on this page used a 3-second shutter.",
+            "Flat water holds a reflection; ripples break it.",
+            "If this iPhone cannot hold 3 seconds, ProTune uses the longest shutter the current format allows and says so.",
+        ],
+        equipmentChecklist: [
+            "Camera",
+            "Tripod",
+            "Remote shutter release",
+            "Neutral-density filter for daylight",
+        ],
+        phoneTip: "Asks for a 3s shutter at ISO 100. If the format maxes out sooner, the shutter clamps and the note reports the limit. Use a tripod."
+    )
+
+    // MARK: - Page 48
+
+    static let motionBlurWater = Recipe(
+        id: "motion-blur-water",
+        page: 48,
+        title: "Motion Blur of Moving Water",
+        blurb: "Slow the shutter so a waterfall or stream turns soft, while the rocks and banks stay sharp.",
+        whenToUse: "Moving water you want to look calm. Too long a shutter washes the water into a blank streak and the motion disappears.",
+        tags: [.motion],
+        gear: [.camera, .phone, .tripod],
+        dials: DialSettings(
+            mode: .shutterPriority,
+            shutter: "1/4s",
+            iso: "low",
+            notes: "Tripod. Lowest ISO. Start at 1/4s; 1/2s is the slower end. ND filter if the scene is bright."
+        ),
+        steps: [
+            "Compose the water, mount the camera on a tripod, and use the lowest ISO.",
+            "Set shutter priority near 1/4 second, or as slow as 1/2 second. Review the blur and stop before the water loses its shape.",
+            "If the frame is too bright at that shutter, add a neutral-density filter rather than speeding the shutter back up.",
+        ],
+        tips: [
+            "Tripod first: a slow shutter blurs the whole frame if the camera moves.",
+            "1/4s to 1/2s is the range on this page. Longer than that can erase the texture of the water.",
+            "ProTune does not record Live Photos. The slow-shutter path here is the camera recipe; a Live Photo long exposure is a separate Camera-app trick.",
+        ],
+        equipmentChecklist: [
+            "Camera or phone",
+            "Tripod",
+            "Neutral-density filter when the light is bright",
+        ],
+        phoneTip: "Sets a 1/4s shutter and ISO 100. Use a tripod. If daylight is too bright, a clip-on ND filter is the phone’s substitute for a smaller aperture."
+    )
+
+    // MARK: - Page 52
+
+    static let captureLightning = Recipe(
+        id: "capture-lightning",
+        page: 52,
+        title: "Capture the Power of Lightning",
+        blurb: "A multi-second exposure from shelter can catch a strike. Stay out of the storm.",
+        whenToUse: "A lightning storm you can watch from a safe sheltered location, with a tripod and a clear view of the sky.",
+        tags: [.motion],
+        gear: [.camera, .tripod],
+        dials: DialSettings(
+            mode: .manual,
+            shutter: "5s",
+            iso: "low",
+            notes: "Shoot from a safe sheltered location. Tripod. About 5 seconds. Adjust ISO after a test frame."
+        ),
+        steps: [
+            "Shoot from a safe sheltered location. Do not stand outside in the storm.",
+            "Pick a foreground shape, mount the camera on a tripod, and aim where the last strike appeared.",
+            "Use manual exposure near 5 seconds, with an aperture that holds the depth you need. Take a test frame, check the histogram, and change ISO if the frame is too bright or too dark.",
+            "Shoot as soon as the shutter closes, then shoot again. Most frames will miss; keep going until a strike lands in the exposure.",
+        ],
+        tips: [
+            "Shoot from a safe sheltered location.",
+            "The example frame on this page was a long wait. Expect many empty frames.",
+            "If this iPhone cannot hold 5 seconds, ProTune uses the longest shutter the format allows.",
+        ],
+        equipmentChecklist: [
+            "Camera",
+            "Tripod",
+            "A safe sheltered place to stand",
+        ],
+        phoneTip: "Asks for a 5s shutter at ISO 100 from a safe sheltered location. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+    )
+
+    // MARK: - Page 54
+
+    static let shootSunset = Recipe(
+        id: "shoot-sunset",
+        page: 54,
+        title: "Shoot a Sunset",
+        blurb: "Protect the sky: low ISO, a starting shutter near 1/8s, and a stop of underexposure if the histogram clips.",
+        whenToUse: "Sunset or sunrise, especially the blue hour after the sun drops, when the sky is brighter than the land and auto exposure blows the highlights.",
+        tags: [.hdr],
+        gear: [.camera, .phone, .tripod],
+        dials: DialSettings(
+            mode: .aperturePriority,
+            aperture: "f/8",
+            shutter: "1/8s start",
+            iso: "low",
+            evBracket: "−1 EV if highlights clip",
+            notes: "Blue hour. Low ISO. Check the histogram. A graduated ND is optional."
+        ),
+        steps: [
+            "Arrive early. The most even light is often the blue hour, after the sun is below the horizon. A tripod and a graduated neutral-density filter help, and neither is required.",
+            "Use a low ISO and aperture priority near f/8. Start the shutter around 1/8 second and let it change as the light falls.",
+            "Take a frame and read the histogram. If the highlights are clipped, drop exposure by 1 EV and shoot again.",
+        ],
+        tips: [
+            "Do not blow out the highlights. Shadow detail is easier to lift later than a white sky.",
+            "f/8 is guidance on a phone — the lens aperture is fixed.",
+            "This is the book’s exposure recipe. Golden Hour & Sunset is the separate color preset that locks warm white balance.",
+        ],
+        equipmentChecklist: [
+            "Camera or phone",
+            "Tripod (helpful, not required)",
+            "Graduated neutral-density filter (optional)",
+        ],
+        phoneTip: "Sets −1.0 EV to hold sky highlights. Aperture stays fixed; f/8 and the 1/8s start are guidance. Check the histogram after the shot."
     )
 
     // MARK: - Selfie pack (front camera, iOS only)

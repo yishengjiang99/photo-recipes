@@ -32,8 +32,11 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(BundledPresets.night.count, 3)
         XCTAssertEqual(BundledPresets.colorLooks.count, 3)
         XCTAssertEqual(BundledPresets.video.count, 3)
-        XCTAssertEqual(ScenePresets.all.count, 14)
-        XCTAssertEqual(Set(ScenePresets.all.map(\.recipeId)), Set(packRecipes.map(\.id)))
+        XCTAssertEqual(ScenePresets.all.count, 19)
+        XCTAssertEqual(
+            Set(ScenePresets.all.map(\.recipeId)),
+            Set((BundledPresets.book + packRecipes).map(\.id))
+        )
         for recipe in packRecipes {
             XCTAssertTrue(BundledPresets.all.contains { $0.id == recipe.id }, recipe.id)
             XCTAssertEqual(recipe.page, 0, recipe.id)
@@ -41,7 +44,7 @@ final class ScenePresetsTests: XCTestCase {
             XCTAssertTrue(BundledPresets.isIOSOnlyLibraryRecipe(recipe.id), recipe.id)
         }
         XCTAssertEqual(BundledPresets.librarySections.map(\.id),
-                       ["core", "selfie", "everyday", "night", "colorLooks", "video"])
+                       ["core", "book", "selfie", "everyday", "night", "colorLooks", "video"])
         XCTAssertEqual(BundledPresets.librarySections.flatMap(\.recipes).map(\.id), ids)
     }
 
