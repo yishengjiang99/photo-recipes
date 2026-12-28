@@ -371,7 +371,6 @@ final class AutoOptimizeController: ObservableObject {
             return
         }
         pendingOverrideRunId = nil
-        overrideTrackedForRun = runId
         let session = pendingOverrideSession
         pendingOverrideSession = nil
         var props: [String: String] = [
@@ -389,11 +388,19 @@ final class AutoOptimizeController: ObservableObject {
                 hueDegrees: session.colorGrade.hueDegrees,
                 saturation: session.colorGrade.saturation,
                 luminosity: session.colorGrade.luminosity)
+            // Slider touch that landed back on the Ready values (or never
+            // moved a dial) is noise — do not emit +0.00 deltas, and leave
+            // the run unmarked so a later real override can still label.
+            if Self.isNoOpDialOverride(
+                applied: applied, current: current, inAutoExposure: session.isAutoExposure) {
+                return
+            }
             props.merge(Self.overrideLabelProps(
                 applied: applied,
                 current: current,
                 inAutoExposure: session.isAutoExposure)) { _, new in new }
         }
+        overrideTrackedForRun = runId
         // Join the closed-loop outcome so analysis can tell an exposure miss
         // from a wrong recipe without a second lookup.
         props.merge(lastVerifyTelemetry) { current, _ in current }
@@ -509,6 +516,31 @@ final class AutoOptimizeController: ObservableObject {
         p["saturation_delta"] = String(format: "%+.2f", current.saturation - applied.saturation)
         p["luminosity_delta"] = String(format: "%+.2f", current.luminosity - applied.luminosity)
         return p
+    }
+
+    /// True when every recorded dial delta is a formatted zero and the recipe
+    /// did not change. Matches the `+0.00` / `+0.0` / `+0` telemetry strings
+    /// so a slider touch that did not move the shot is not a training label.
+    nonisolated static func isNoOpDialOverride(
+        applied: AppliedDials,
+        current: AppliedDials,
+        inAutoExposure: Bool
+    ) -> Bool {
+        guard applied.recipeId == current.recipeId else { return false }
+        let props = overrideLabelProps(
+            applied: applied, current: current, inAutoExposure: inAutoExposure)
+        let keys = [
+            "exposure_delta_stops", "ev_delta", "shutter_delta_stops",
+            "iso_delta_stops", "wb_kelvin_delta", "hue_delta",
+            "saturation_delta", "luminosity_delta",
+        ]
+        for key in keys {
+            guard let raw = props[key] else { continue }
+            let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "+"))
+            guard let value = Double(trimmed) else { return false }
+            if abs(value) > 0 { return false }
+        }
+        return true
     }
 
     func dismissSuggestedLook() {
@@ -844,14 +876,20 @@ final class AutoOptimizeController: ObservableObject {
         // Hoisted: the run's metered anchor, carried into the Pass 2 context so
         // the server's absolute shutter/ISO are re-planned from it (Section B).
         var convergedEAuto = 0.0
+        var aeTimedOut = false
+        var aeTimeoutOffset: Float = 0
         do {
             let converge = try await session.convergeAutoExposure()
             convergedAt = converge.convergedAt
             convergedEAuto = converge.eAuto
+            aeTimedOut = converge.timedOut
+            aeTimeoutOffset = converge.exposureTargetOffset
             if converge.timedOut {
                 var aeProps: [String: String] = [
                     "run_id": runId,
                     "trigger": trigger,
+                    "exposure_target_offset": String(format: "%.2f", converge.exposureTargetOffset),
+                    "adjusting": converge.isAdjustingExposure ? "1" : "0",
                 ]
                 // wasLensSwitching: no reliable signal exists at this site
                 // today, so it is reported as "unknown", never fabricated.
@@ -863,7 +901,12 @@ final class AutoOptimizeController: ObservableObject {
                     exposureLocked: session.exposureLocked
                 )) { _, new in new }
                 Analytics.shared.track("ae_converge_timeout", props: aeProps)
-                stageTimer.recordFallback(reason: "ae_converge_timeout")
+                // A slow AE that still landed close is diagnostic only.
+                // Fallback is reserved for a meter that is still far off.
+                if AEConvergencePolicy.shouldRecordFallback(
+                    timedOut: true, offset: converge.exposureTargetOffset) {
+                    stageTimer.recordFallback(reason: "ae_converge_timeout")
+                }
             }
         } catch {
             if wasCancelled(stage: "converge") { return }
@@ -878,6 +921,21 @@ final class AutoOptimizeController: ObservableObject {
 
         stageTimer.endStage(.aeConvergence, next: .inference)
         // --- 1. Features -----------------------------------------------------
+        // If warmup is still compiling, wait here rather than letting the
+        // first Vision perform land inside this stage. Camera startup is
+        // never blocked on this wait.
+        let warmupFinishedBefore = VisionWarmup.isFinished
+        let warmupWaitStarted = Date()
+        await VisionWarmup.waitUntilReady()
+        if let warmupProps = VisionWarmup.firstAutoOptimizeTelemetry(
+            finishedBefore: warmupFinishedBefore,
+            waitedMs: Int(Date().timeIntervalSince(warmupWaitStarted) * 1000)
+        ) {
+            var props = warmupProps
+            props["run_id"] = runId
+            props["trigger"] = trigger
+            Analytics.shared.track("vision_warmup_ao", props: props)
+        }
         phase = .sensing("Reading scene…")
         let metering = session.meteringSample()
         // A not-yet-converged meter (timeout) under-reads the light.
@@ -888,6 +946,13 @@ final class AutoOptimizeController: ObservableObject {
             await SceneSensor.shared.updatePose(elevationDegrees: elevationDegrees, handShakeRadPerSec: handShake)
         }
 
+        // Inference-stage attribution: whether this run paid a synchronous
+        // `refreshNow` pass (vs scoring the cached snapshot) and, when it
+        // did, the pass's per-stage timings. Merged into the success (and
+        // post-sensing failure) props below; the aggregate `stage_inference_ms`
+        // on `optimize_latency_summary` is unchanged.
+        var inferenceUsedRefresh = false
+        var inferenceStageTimings: InferenceStageTimings?
         let features: SceneFeatures
         do {
             var snapshot = await SceneSensor.shared.current()
@@ -898,9 +963,10 @@ final class AutoOptimizeController: ObservableObject {
                 // Snapshot older than 1 s or predating convergence — one
                 // synchronous full pass before scoring.
                 phase = .sensing("Reading light…")
+                inferenceUsedRefresh = true
                 guard let fresh = await SceneSensor.shared.refreshNow(metering: metering, note: sceneNote) else {
                     phase = .error("Camera not ready — try again")
-                    Analytics.shared.track("auto_optimize_fail", props: [
+                    var failProps: [String: String] = [
                         "error_code": "no_frame", "error_class": "no_frame",
                         "path": "local", "trigger": trigger,
                         // Same run identity + tap→fail duration as
@@ -908,10 +974,19 @@ final class AutoOptimizeController: ObservableObject {
                         // run's `startedAt`), so failures time-box too.
                         "run_id": runId,
                         "latency_ms": "\(Int(Date().timeIntervalSince(startedAt) * 1000))",
-                    ])
+                    ]
+                    // The refresh was attempted and produced no frame; its
+                    // timings were reset at pass start, so the stage props
+                    // read "" rather than a previous pass's numbers.
+                    failProps.merge(Self.inferenceStageProps(
+                        usedRefreshNow: inferenceUsedRefresh,
+                        timings: await SceneSensor.shared.lastRefreshStageTimings
+                    )) { _, new in new }
+                    Analytics.shared.track("auto_optimize_fail", props: failProps)
                     AOPerf.end(perfId, outcome: "no-frame")
                     return
                 }
+                inferenceStageTimings = await SceneSensor.shared.lastRefreshStageTimings
                 snapshot = SceneSnapshot(features: fresh, age: 0, frameAt: Date())
             }
             var f = snapshot.features
@@ -950,7 +1025,7 @@ final class AutoOptimizeController: ObservableObject {
             stagedRecipeId: preferStagedRecipeId
         ) else {
             phase = .error("No recipe matched the scene — try again")
-            Analytics.shared.track("auto_optimize_fail", props: [
+            var failProps: [String: String] = [
                 "error_code": "no_recipe", "error_class": "no_recipe",
                 "path": "local", "trigger": trigger,
                 // Same run identity + tap→fail duration as
@@ -958,7 +1033,12 @@ final class AutoOptimizeController: ObservableObject {
                 // run's `startedAt`), so failures time-box too.
                 "run_id": runId,
                 "latency_ms": "\(Int(Date().timeIntervalSince(startedAt) * 1000))",
-            ])
+            ]
+            failProps.merge(Self.inferenceStageProps(
+                usedRefreshNow: inferenceUsedRefresh,
+                timings: inferenceStageTimings
+            )) { _, new in new }
+            Analytics.shared.track("auto_optimize_fail", props: failProps)
             AOPerf.end(perfId, outcome: "no-recipe")
             return
         }
@@ -975,7 +1055,7 @@ final class AutoOptimizeController: ObservableObject {
             fieldOfViewDegrees: session.activeFieldOfViewDegrees() ?? 70,
             currentWBGains: session.currentWhiteBalanceGains()
         )
-        let solution = SettingsSolver.solve(
+        var solution = SettingsSolver.solve(
             recipeId: recipe.id,
             features: features,
             capabilities: session.capabilities,
@@ -1003,6 +1083,23 @@ final class AutoOptimizeController: ObservableObject {
             // A previous AO run turned the front flash on; this run's look doesn't want it.
             session.flash = .off
             aoTurnedFlashOn = false
+        }
+
+        // Never write a custom exposure the live preview cannot survive:
+        // an untrustworthy post-timeout meter, or a plan already darker
+        // than the darkening guard allows. Stay on continuous auto instead
+        // of flashing near-black and reverting.
+        if entitlements.canApplyDials,
+           let skipReason = Self.customExposureSkipReason(
+            targets: selfieTargets.targets,
+            eAuto: convergedEAuto,
+            targetEV: solution.targetEV ?? 0,
+            aeTimedOut: aeTimedOut,
+            aeOffset: aeTimeoutOffset) {
+            selfieTargets.targets = ExposureSafetyGuard.strippingCustomExposure(selfieTargets.targets)
+            solution.phoneTargets = ExposureSafetyGuard.strippingCustomExposure(solution.phoneTargets)
+            solution.targetEV = nil
+            solution.clampMessages.append(skipReason)
         }
 
         stageTimer.endStage(.inference, next: .apply)
@@ -1061,6 +1158,10 @@ final class AutoOptimizeController: ObservableObject {
             ]
             successProps.merge(Self.recipeIdentityProps(
                 appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
+            )) { _, new in new }
+            successProps.merge(Self.inferenceStageProps(
+                usedRefreshNow: inferenceUsedRefresh,
+                timings: inferenceStageTimings
             )) { _, new in new }
             successProps.merge(Self.telemetryV2Props(
                 features: features,
@@ -1267,6 +1368,10 @@ final class AutoOptimizeController: ObservableObject {
         successProps.merge(Self.recipeIdentityProps(
             appliedRecipeId: recipe.id, scores: scores, wasStaged: decision.wasStaged
         )) { _, new in new }
+        successProps.merge(Self.inferenceStageProps(
+            usedRefreshNow: inferenceUsedRefresh,
+            timings: inferenceStageTimings
+        )) { _, new in new }
         successProps.merge(Self.telemetryV2Props(
             features: features,
             solution: solution,
@@ -1424,7 +1529,7 @@ final class AutoOptimizeController: ObservableObject {
 
         autoAppliedLookId = nil
         selfieAutoApplied = nil
-        var grade = ColorGradePlanner.plan(features: features)
+        var grade = ColorGradePlanner.planForAutoApply(features: features)
         if exposureReverted, grade.luminosity > 0 {
             // The darkening guard discarded the planned exposure and the
             // camera fell back to system AE, which already meters the scene
@@ -1467,14 +1572,16 @@ final class AutoOptimizeController: ObservableObject {
         // Look: ported heuristic — auto-apply ≥ 0.6 confidence, else a chip.
         if let suggested = LookSuggester.suggest(features: features) {
             if suggested.confidence >= LookSuggester.autoApplyThreshold {
-                session.setActiveLook(suggested.look)
-                autoAppliedLookId = suggested.look.id
+                let applied = CreativeLookCatalog.forAutoApply(suggested.look)
+                session.setActiveLook(applied)
+                autoAppliedLookId = applied.id
                 Analytics.shared.track("look_applied", props: [
-                    "look_id": suggested.look.id,
+                    "look_id": applied.id,
                     "source": "auto",
                     "rank": "1",
                     "auto_applied": "1",
                     "confidence": String(format: "%.2f", suggested.confidence),
+                    "intensity": String(format: "%.2f", applied.resolvedIntensity),
                     "run_id": runId,
                 ])
             } else {
@@ -1493,7 +1600,11 @@ final class AutoOptimizeController: ObservableObject {
         session: CameraSession
     ) -> SelfieAutoPolicy.Decision {
         var ao = solution.phoneTargets
-        if ao.creativeLook == nil { ao.creativeLook = LookSuggester.suggest(features: features)?.look }
+        if ao.creativeLook == nil {
+            ao.creativeLook = LookSuggester.suggest(features: features).map {
+                CreativeLookCatalog.forAutoApply($0.look)
+            }
+        }
         return SelfieAutoPolicy.decide(.init(
             isFrontCamera: session.isFront,
             features: features,
@@ -1518,6 +1629,30 @@ final class AutoOptimizeController: ObservableObject {
             coach = String(format: "f/%.1f guidance only — phone lens is fixed.", sa)
         }
         return (t, coach)
+    }
+
+    /// Why this run must not write custom shutter/ISO. Nil when the write
+    /// is safe. Pure — unit-tested.
+    nonisolated static func customExposureSkipReason(
+        targets: PhoneTargets,
+        eAuto: Double,
+        targetEV: Double,
+        aeTimedOut: Bool,
+        aeOffset: Float
+    ) -> String? {
+        let duration = targets.exposureDurationSec
+            ?? targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) }
+        let iso = targets.iso.flatMap { RecipeCameraMapper.parseISO($0) }
+        guard duration != nil || iso != nil else { return nil }
+        if !AEConvergencePolicy.meterIsTrustworthy(timedOut: aeTimedOut, offset: aeOffset) {
+            return "Light meter still settling — kept auto exposure"
+        }
+        if let d = duration, let i = iso,
+           ExposureSafetyGuard.customExposureWouldTripGuard(
+            shutterSeconds: d, iso: i, eAuto: eAuto, targetEV: targetEV) {
+            return "Custom exposure would come out too dark — kept auto exposure"
+        }
+        return nil
     }
 
     // MARK: - Outcome telemetry (same run id)
@@ -1790,6 +1925,29 @@ final class AutoOptimizeController: ObservableObject {
             shadowRan: shadowRan,
             fallbackReason: fallback)
         return RecipeScorePass(servedScores: servedScores, comparison: comparison)
+    }
+
+    /// Per-stage breakdown of the inference stage for
+    /// `auto_optimize_success` / `auto_optimize_fail` (additive — the
+    /// aggregate inference duration keeps riding `optimize_latency_summary`
+    /// as `stage_inference_ms`, unchanged). `inference_refresh_now` says
+    /// whether the run paid a synchronous `SceneSensor.refreshNow` pass or
+    /// scored the cached snapshot; the four stage props carry that pass's
+    /// wall times, "" for a stage that did not run (no frame pair → no
+    /// optical flow; probe fallback → no GPU stats; cached path → all "").
+    /// Exists so a slow first run (build 104: 19,660 ms inference with the
+    /// old aggregate-only telemetry) is attributable to one stage.
+    nonisolated static func inferenceStageProps(
+        usedRefreshNow: Bool,
+        timings: InferenceStageTimings?
+    ) -> [String: String] {
+        [
+            "inference_refresh_now": usedRefreshNow ? "1" : "0",
+            "inference_classification_ms": timings?.classificationMs.map { "\($0)" } ?? "",
+            "inference_subject_detection_ms": timings?.subjectDetectionMs.map { "\($0)" } ?? "",
+            "inference_optical_flow_ms": timings?.opticalFlowMs.map { "\($0)" } ?? "",
+            "inference_gpu_stats_ms": timings?.gpuStatsMs.map { "\($0)" } ?? "",
+        ]
     }
 
     /// Props for `auto_optimize_start` — the funnel's optimize-start stage.

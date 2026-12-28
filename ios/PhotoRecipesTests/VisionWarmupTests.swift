@@ -1,3 +1,5 @@
+import CoreVideo
+import Vision
 import XCTest
 @testable import PhotoRecipes
 
@@ -39,10 +41,12 @@ final class VisionWarmupTests: XCTestCase {
     func testGate_firstClaimSucceeds() {
         let gate = VisionWarmupGate()
         XCTAssertTrue(gate.claim())
+        XCTAssertTrue(gate.isClaimed)
     }
 
     func testGate_subsequentClaimsFail() {
         let gate = VisionWarmupGate()
+        XCTAssertFalse(gate.isClaimed)
         XCTAssertTrue(gate.claim())
         XCTAssertFalse(gate.claim())
         XCTAssertFalse(gate.claim())
@@ -69,5 +73,274 @@ final class VisionWarmupTests: XCTestCase {
         let b = VisionWarmupGate()
         XCTAssertTrue(a.claim())
         XCTAssertTrue(b.claim())
+    }
+
+    // MARK: - Request catalog matches the live extractor
+
+    func testCatalog_listsEveryExtractorRequest() {
+        XCTAssertEqual(
+            SceneVisionPipeline.requestNames,
+            [
+                "VNClassifyImageRequest",
+                "VNDetectFaceRectanglesRequest",
+                "VNDetectHumanRectanglesRequest",
+                "VNRecognizeAnimalsRequest",
+                "VNGenerateObjectnessBasedSaliencyImageRequest",
+                "VNGenerateOpticalFlowRequest",
+                "VNDetectFaceRectanglesRequest.paddedCIImage",
+            ]
+        )
+    }
+
+    func testCatalog_pinsDefaultRevisionsAndLiveOptions() {
+        let classify = SceneVisionPipeline.makeClassifyRequest()
+        XCTAssertEqual(classify.revision, VNClassifyImageRequest.defaultRevision)
+        XCTAssertFalse(classify.preferBackgroundProcessing)
+        XCTAssertFalse(classify.usesCPUOnly)
+
+        let face = SceneVisionPipeline.makeFaceRectanglesRequest()
+        XCTAssertEqual(face.revision, VNDetectFaceRectanglesRequest.defaultRevision)
+
+        let human = SceneVisionPipeline.makeHumanRectanglesRequest()
+        XCTAssertEqual(human.revision, VNDetectHumanRectanglesRequest.defaultRevision)
+        XCTAssertFalse(human.upperBodyOnly, "live path detects full bodies")
+
+        let animal = SceneVisionPipeline.makeAnimalsRequest()
+        XCTAssertEqual(animal.revision, VNRecognizeAnimalsRequest.defaultRevision)
+
+        let saliency = SceneVisionPipeline.makeSaliencyRequest()
+        XCTAssertEqual(saliency.revision, VNGenerateObjectnessBasedSaliencyImageRequest.defaultRevision)
+
+        guard let flowTarget = SceneVisionBuffer.makeBGRA(width: 192, height: 256) else {
+            return XCTFail("could not allocate optical-flow target")
+        }
+        let flow = SceneVisionPipeline.makeOpticalFlowRequest(targetedCVPixelBuffer: flowTarget)
+        XCTAssertEqual(flow.revision, VNGenerateOpticalFlowRequest.defaultRevision)
+        let fresh = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer: flowTarget)
+        XCTAssertEqual(flow.computationAccuracy, fresh.computationAccuracy)
+    }
+
+    func testCatalog_inputSizesMatchExtractorDownsamples() {
+        XCTAssertEqual(SceneVisionPipeline.classifyAndSubjectsLongSide, 768)
+        XCTAssertEqual(SceneVisionPipeline.opticalFlowLongSide, 256)
+        XCTAssertEqual(SceneVisionPipeline.pixelFormat, kCVPixelFormatType_32BGRA)
+        XCTAssertEqual(SceneVisionPipeline.orientation, .up)
+        XCTAssertTrue(SceneVisionPipeline.handlerOptions.isEmpty)
+    }
+
+    func testWarmupBuffers_areIOSurface32BGRAAndDownsampleLikeExtractor() throws {
+        let source = try XCTUnwrap(
+            SceneVisionBuffer.makeBGRA(
+                width: SceneVisionPipeline.warmupSourceWidth,
+                height: SceneVisionPipeline.warmupSourceHeight
+            )
+        )
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(source), kCVPixelFormatType_32BGRA)
+        XCTAssertTrue(
+            SceneVisionBuffer.isIOSurfaceBacked(source),
+            "camera frames are IOSurface-backed; warmup must match that backing"
+        )
+
+        let small = try XCTUnwrap(
+            FrameDownsampler.downsample(
+                source, maxLongSide: SceneVisionPipeline.classifyAndSubjectsLongSide)
+        )
+        XCTAssertEqual(
+            max(CVPixelBufferGetWidth(small), CVPixelBufferGetHeight(small)),
+            SceneVisionPipeline.classifyAndSubjectsLongSide
+        )
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(small), kCVPixelFormatType_32BGRA)
+
+        let tiny = try XCTUnwrap(
+            FrameDownsampler.downsample(
+                source, maxLongSide: SceneVisionPipeline.opticalFlowLongSide)
+        )
+        XCTAssertEqual(
+            max(CVPixelBufferGetWidth(tiny), CVPixelBufferGetHeight(tiny)),
+            SceneVisionPipeline.opticalFlowLongSide
+        )
+    }
+
+    // MARK: - Completion waiters
+
+    func testCompletion_waitReturnsAfterMarkFinished() async {
+        let completion = VisionWarmupCompletion()
+        XCTAssertFalse(completion.isFinished)
+        let waiter = Task { await completion.waitUntilFinished() }
+        completion.markFinished()
+        await waiter.value
+        XCTAssertTrue(completion.isFinished)
+        await completion.waitUntilFinished()
+    }
+
+    func testCompletion_waitIsIdempotentWhenAlreadyFinished() async {
+        let completion = VisionWarmupCompletion()
+        completion.markFinished()
+        await completion.waitUntilFinished()
+        XCTAssertTrue(completion.isFinished)
+    }
+
+    // MARK: - Telemetry
+
+    @MainActor
+    func testReportTelemetry_listsWarmedRequestsAndStayUnderPropCap() {
+        let report = VisionWarmup.Report(
+            durationMs: 812,
+            requests: [
+                .init(name: "classify", ok: true, durationMs: 400),
+                .init(name: "subjects", ok: true, durationMs: 180),
+                .init(name: "optical_flow", ok: true, durationMs: 150),
+                .init(name: "padded_face", ok: true, durationMs: 40),
+                .init(name: "gpu_stats", ok: true, durationMs: 30),
+                .init(name: "coreml_scorer", ok: true, durationMs: 0),
+            ],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: SceneVisionPipeline.revisionSummary()
+        )
+        let props = report.telemetryProps()
+        XCTAssertEqual(props["duration_ms"], "812")
+        XCTAssertEqual(
+            props["requests"],
+            "classify,subjects,optical_flow,padded_face,gpu_stats,coreml_scorer"
+        )
+        XCTAssertEqual(props["classify_long_side"], "768")
+        XCTAssertEqual(props["flow_long_side"], "256")
+        XCTAssertEqual(props["iosurface"], "1")
+        XCTAssertEqual(props["pixel_format"], "32BGRA")
+        XCTAssertEqual(props["orientation"], "up")
+        XCTAssertNil(props["failed"])
+        for (key, value) in props {
+            XCTAssertLessThanOrEqual(
+                value.count, Analytics.maxPropChars(for: key),
+                "\(key) exceeds analytics cap")
+            XCTAssertNil(
+                key.range(of: "email|phone|image|photo|base64|gps|token|password", options: .regularExpression),
+                "\(key) would be stripped by Analytics.sanitizeProps")
+        }
+        let cleaned = Analytics.sanitizeProps(props)
+        XCTAssertEqual(cleaned["requests"], props["requests"])
+        XCTAssertEqual(cleaned["revisions"], props["revisions"])
+    }
+
+    func testReportTelemetry_recordsFailedRequestNames() {
+        let report = VisionWarmup.Report(
+            durationMs: 10,
+            requests: [
+                .init(name: "classify", ok: true, durationMs: 8),
+                .init(name: "optical_flow", ok: false, durationMs: 2),
+            ],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: "classify=2"
+        )
+        XCTAssertEqual(report.telemetryProps()["failed"], "optical_flow")
+        XCTAssertEqual(report.warmedNames, "classify")
+    }
+
+    func testFirstAutoOptimizeTelemetry_recordsWhetherWarmupFinishedBeforeTap() {
+        let report = VisionWarmup.Report(
+            durationMs: 900,
+            requests: [.init(name: "classify", ok: true, durationMs: 900)],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: "classify=2"
+        )
+        let before = VisionWarmup.autoOptimizeTelemetryProps(
+            finishedBefore: true, waitedMs: 0, warmupFinished: true, report: report)
+        XCTAssertEqual(before["finished_before_ao"], "1")
+        XCTAssertEqual(before["waited_ms"], "0")
+        XCTAssertEqual(before["requests"], "classify")
+
+        let raced = VisionWarmup.autoOptimizeTelemetryProps(
+            finishedBefore: false, waitedMs: 640, warmupFinished: true, report: report)
+        XCTAssertEqual(raced["finished_before_ao"], "0")
+        XCTAssertEqual(raced["waited_ms"], "640")
+        XCTAssertEqual(raced["warmup_duration_ms"], "900")
+    }
+
+    // MARK: - Progress accounting (percent = real stage completions)
+
+    func testProgress_totalMatchesWarmupStageCount() {
+        // The publisher is built from the warmup's own stage count; pin the
+        // wiring so adding a stage without updating the UI math is caught.
+        let state = WarmupProgressState(totalStages: VisionWarmup.stageCount)
+        XCTAssertEqual(state.totalStages, 4)
+    }
+
+    func testProgress_initialStateIsIdle() {
+        let state = WarmupProgressState(totalStages: 4)
+        XCTAssertFalse(state.isWarming)
+        XCTAssertFalse(state.isComplete)
+        XCTAssertEqual(state.percentComplete, 0)
+    }
+
+    func testProgress_percentAdvancesPerCompletedStage() {
+        var state = WarmupProgressState(totalStages: 4)
+        state.begin()
+        XCTAssertTrue(state.isWarming)
+        XCTAssertEqual(state.percentComplete, 0)
+        state.advanceStage()
+        XCTAssertEqual(state.percentComplete, 25)
+        state.advanceStage()
+        XCTAssertEqual(state.percentComplete, 50)
+        state.advanceStage()
+        XCTAssertEqual(state.percentComplete, 75)
+        XCTAssertTrue(state.isWarming, "still warming until the last stage lands")
+        XCTAssertFalse(state.isComplete)
+    }
+
+    func testProgress_reaches100OnlyAfterAllStages() {
+        var state = WarmupProgressState(totalStages: 4)
+        state.begin()
+        for _ in 0..<3 { state.advanceStage() }
+        XCTAssertLessThan(state.percentComplete, 100)
+        state.advanceStage()
+        XCTAssertEqual(state.percentComplete, 100)
+        XCTAssertTrue(state.isComplete)
+        XCTAssertFalse(state.isWarming, "indicator hides itself at completion")
+    }
+
+    func testProgress_advanceBeyondTotalClamps() {
+        var state = WarmupProgressState(totalStages: 4)
+        state.begin()
+        for _ in 0..<6 { state.advanceStage() }
+        XCTAssertEqual(state.completedStages, 4)
+        XCTAssertEqual(state.percentComplete, 100)
+    }
+
+    func testProgress_advanceBeforeBeginIsIgnored() {
+        var state = WarmupProgressState(totalStages: 4)
+        state.advanceStage()
+        XCTAssertEqual(state.completedStages, 0)
+        XCTAssertFalse(state.isWarming)
+    }
+
+    func testProgress_finishStopsWarming() {
+        // Abort path (buffer allocation failed): the indicator must not
+        // hang on a partial percent for the rest of the process.
+        var state = WarmupProgressState(totalStages: 4)
+        state.begin()
+        state.advanceStage()
+        state.finish()
+        XCTAssertFalse(state.isWarming)
+        XCTAssertTrue(state.isComplete)
+        XCTAssertEqual(state.percentComplete, 100)
+    }
+
+    func testProgress_beginResetsForANewRun() {
+        var state = WarmupProgressState(totalStages: 4)
+        state.begin()
+        state.advanceStage()
+        state.advanceStage()
+        state.begin()
+        XCTAssertEqual(state.completedStages, 0)
+        XCTAssertTrue(state.isWarming)
     }
 }

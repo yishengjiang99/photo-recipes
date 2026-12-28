@@ -15,6 +15,9 @@ struct CameraView: View {
     private var horizon: HorizonMonitor { workspace.horizon }
     /// Opt-in bracket capture progress — shows the "Saving improvement data…" chip.
     @ObservedObject private var bracketCapture = AOBracketCapture.shared
+    /// Vision warmup progress — while the once-per-process warmup runs, the
+    /// caption under the Auto Optimize CTA reads "Warming up… N%".
+    @ObservedObject private var warmupProgress = VisionWarmupProgress.shared
 
     /// Snapshot of workspace.sceneNote when dictation starts — partials replace utterance, not append.
     @State private var voiceDictationBase = ""
@@ -1503,14 +1506,31 @@ struct CameraView: View {
 
             // Funnel proposal, first-session journey step 1: the Auto Optimize
             // action in the thumb zone carries one line of benefit copy.
-            Text(mediaMode == .video
-                 ? "Recipe settings apply while you record"
-                 : "One tap for better light and color")
+            // While the once-per-process Vision warmup is still running, the
+            // same caption slot (same font, same one line — no layout shift)
+            // carries the warmup percent instead, so a first tap that lands
+            // early reads as "still warming up", not as a hang. At 100% the
+            // benefit copy returns.
+            Text(aoCaptionCopy(mediaMode: mediaMode))
                 .font(AppTheme.caption())
                 .foregroundStyle(AppTheme.inkSecondary)
                 .allowsHitTesting(false)
+                .accessibilityIdentifier("camera.aoCaption")
         }
         .padding(.horizontal, hPad)
+    }
+
+    /// The one-line caption under the Auto Optimize CTA. Warmup progress
+    /// (truthful stage completions from `VisionWarmupProgress`) takes the
+    /// slot only while the warmup is actually running. `mediaMode` comes
+    /// from `shutterRow`, which is the only place this caption is shown.
+    private func aoCaptionCopy(mediaMode: MediaMode) -> String {
+        if warmupProgress.state.isWarming {
+            return "Warming up… \(warmupProgress.state.percentComplete)%"
+        }
+        return mediaMode == .video
+            ? "Recipe settings apply while you record"
+            : "One tap for better light and color"
     }
 
     /// Finder CTA label. Proposal failure behaviour: after a failed run the
@@ -2684,9 +2704,10 @@ struct CameraView: View {
         await SceneSensor.shared.start()
         await SceneSensor.shared.setVisible(true)
         // Pay Vision's one-time model load now, in the background, so the
-        // first Auto Optimize tap doesn't eat it inside its inference stage
-        // (measured 6.3 s cold vs ~20 ms warm). Once per process: no-op on
-        // camera re-entry and when thermal state skips classification.
+        // first Auto Optimize tap doesn't eat it inside its inference stage.
+        // Once per process: no-op if launch already started warmup, on
+        // camera re-entry, and when thermal state skips classification.
+        // Does not block the first frame or the shutter.
         VisionWarmup.warmUpIfNeeded()
         // Remote config: refresh the recipe scorer's weights for the runs
         // ahead (validated, disk-cached, bundled fallback — see

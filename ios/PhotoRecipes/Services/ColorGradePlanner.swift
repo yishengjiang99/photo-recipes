@@ -85,6 +85,28 @@ enum ColorGradePlanner {
         ).clamped(toAuto: true)
     }
 
+    /// How much of the planner's HSL move Auto Optimize actually writes.
+    /// Manual HSL dials stay on the full user range; this only softens the
+    /// silent grade that stacks on top of an auto-applied look.
+    static let autoApplyScale = 0.5
+
+    /// Auto Optimize grade: same planner, pulled halfway back to identity so
+    /// a look + HSL stack is not heavy-handed. User dialing is unchanged.
+    static func planForAutoApply(features: SceneFeatures) -> ColorGrade {
+        scaledTowardIdentity(plan(features: features), scale: autoApplyScale)
+            .clamped(toAuto: true)
+    }
+
+    /// Linear pull toward identity. `scale` 1 keeps the grade; 0 is identity.
+    static func scaledTowardIdentity(_ grade: ColorGrade, scale: Double) -> ColorGrade {
+        let s = min(max(scale, 0), 1)
+        return ColorGrade(
+            hueDegrees: grade.hueDegrees * s,
+            saturation: 1 + (grade.saturation - 1) * s,
+            luminosity: grade.luminosity * s
+        )
+    }
+
     /// How much of a positive luminosity lift survives at a given scene
     /// brightness. Unknown EV (nil) keeps the lift — the metering that feeds
     /// the planner normally supplies one, and daylight behavior is unchanged.
