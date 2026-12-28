@@ -1976,7 +1976,7 @@ struct CameraView: View {
             entitlements: entitlements,
             preferStagedRecipeId: pin?.recipeId,
             pinReason: pin?.reason.rawValue,
-            workspace.sceneNote: workspace.sceneNote,
+            sceneNote: workspace.sceneNote,
             elevationDegrees: horizon.isAvailable ? horizon.cameraElevationDegrees : nil,
             handShake: horizon.isAvailable ? horizon.handShakeRadPerSec : nil,
             isTripodSteady: horizon.isAvailable ? horizon.isTripodSteady : nil,
