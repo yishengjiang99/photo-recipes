@@ -1024,10 +1024,27 @@ struct MeteringSample {
     var isFrontCamera: Bool = false
 }
 
+/// Per-stage wall times for one extraction pass, filled in by
+/// `SceneFeatureExtractor.extract` when a sink is supplied. Reference type
+/// so the extractor can record into it across its synchronous stages; the
+/// owner reads it after the pass returns (the sensor's `visionQueue.sync`
+/// is the happens-before edge). A stage that did not run — classification
+/// thermally skipped, no usable frame pair for optical flow — stays nil,
+/// so telemetry can tell "not run" from "ran in 0 ms".
+final class SceneExtractionTimingSink {
+    var classificationMs: Int?
+    var subjectDetectionMs: Int?
+    var opticalFlowMs: Int?
+}
+
 /// One synchronous feature-extraction pass over the newest frame.
 /// Runs on the vision queue (never the capture queue, never the main actor).
 enum SceneFeatureExtractor {
     private static let log = Logger(subsystem: "com.ragnus.mvp", category: "SceneFeatures")
+
+    private static func elapsedMs(since start: UInt64) -> Int {
+        Int((DispatchTime.now().uptimeNanoseconds &- start) / 1_000_000)
+    }
 
     static func extract(
         pixelBuffer: CVPixelBuffer,
@@ -1043,7 +1060,11 @@ enum SceneFeatureExtractor {
         gpuStats: GPUFrameStats? = nil,
         /// Thermal `.serious` skips Vision classification (labels + semantic
         /// groups are reused from the previous tick by the sensor).
-        includeClassification: Bool = true
+        includeClassification: Bool = true,
+        /// Optional per-stage timing sink (Auto Optimize's `refreshNow`
+        /// passes one so a slow inference stage is attributable stage by
+        /// stage; the sensor's idle ticks pass nil and pay nothing).
+        timingSink: SceneExtractionTimingSink? = nil
     ) -> SceneFeatures {
         var features = SceneFeatures()
         features.cameraElevationDegrees = Float(pose.elevationDegrees)
@@ -1069,6 +1090,7 @@ enum SceneFeatureExtractor {
         // Semantic classification (upright frames → orientation .up).
         // Also captures the raw top-5 labels for the label→recipe mapper.
         if includeClassification {
+            let classificationStart = DispatchTime.now().uptimeNanoseconds
             do {
                 let request = VNClassifyImageRequest()
                 try VNImageRequestHandler(cvPixelBuffer: small, orientation: .up, options: [:])
@@ -1082,11 +1104,14 @@ enum SceneFeatureExtractor {
             } catch {
                 log.error("classification failed: \(error.localizedDescription, privacy: .public)")
             }
+            timingSink?.classificationMs = elapsedMs(since: classificationStart)
         }
 
         // Subjects: largest face → largest human → largest animal →
         // highest-confidence salient object. Boxes converted to UI space.
+        let subjectStart = DispatchTime.now().uptimeNanoseconds
         let subject = detectPrimarySubject(pixelBuffer: small)
+        timingSink?.subjectDetectionMs = elapsedMs(since: subjectStart)
         features.subjectKind = subject.kind
         features.faceCount = subject.faceCount
         if let box = subject.box {
@@ -1101,11 +1126,13 @@ enum SceneFeatureExtractor {
            let prevTS = previousTimestamp {
             let dt = timestamp.seconds - prevTS.seconds
             if dt >= 0.05, dt <= 0.5 {
+                let motionStart = DispatchTime.now().uptimeNanoseconds
                 let motion = computeMotion(
                     previous: prevTiny, current: tiny, dt: dt,
                     subjectBox: features.subjectBox?.cgRect,
                     fullFrameWidthPx: metering.fullFrameWidthPx ?? Double(CVPixelBufferGetWidth(pixelBuffer))
                 )
+                timingSink?.opticalFlowMs = elapsedMs(since: motionStart)
                 features.subjectSpeedPxPerSec = motion.subjectSpeedPxPerSec
                 features.backgroundSpeedPxPerSec = motion.backgroundSpeedPxPerSec
                 features.subjectRelativeSpeedPxPerSec = motion.subjectRelativeSpeedPxPerSec

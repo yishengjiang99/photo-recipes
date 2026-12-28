@@ -181,16 +181,33 @@ final class ScorerWeightsStore {
 
     /// Once per process, fire-and-forget. Call at session start (camera
     /// pipeline start); never blocks the caller, and a failed fetch leaves
-    /// the weights in effect untouched.
+    /// the weights in effect untouched. Emits `scorer_weights_refresh`
+    /// with the round-trip duration — the refresh is async and off the
+    /// optimize path, but until this event existed its cost was the one
+    /// uninstrumented gap in the first-run latency picture.
     func refreshIfNeeded() {
         guard refreshGate.claim() else { return }
         Task { [weak self] in
             guard let self else { return }
+            let started = DispatchTime.now().uptimeNanoseconds
+            let outcome: String
             do {
                 let payload = try await self.fetcher()
-                self.applyFetched(payload)
+                outcome = self.applyFetched(payload) ? "updated" : "unchanged"
             } catch {
                 Self.log.error("scorer weights refresh failed — keeping current weights: \(error.localizedDescription, privacy: .public)")
+                outcome = "failed"
+            }
+            let durationMs = Int(
+                (DispatchTime.now().uptimeNanoseconds &- started) / 1_000_000)
+            let snap = self.currentSnapshot()
+            Task { @MainActor in
+                Analytics.shared.track("scorer_weights_refresh", props: [
+                    "duration_ms": "\(durationMs)",
+                    "outcome": outcome,
+                    "weights_version": snap.version,
+                    "weights_source": snap.source.rawValue,
+                ])
             }
         }
     }

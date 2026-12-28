@@ -117,6 +117,57 @@ final class AutoOptimizeControllerTests: XCTestCase {
                 recipeId: "hdr-brights-darks", reason: "also_try", wasStaged: false))
     }
 
+    // MARK: - inferenceStageProps (per-stage inference attribution)
+
+    func testInferenceStageProps_cachedSnapshot_allStagesEmpty() {
+        // Cached path: no refreshNow pass ran, so there are no stage
+        // timings to attribute — every stage prop is "" and the flag is 0.
+        let props = AutoOptimizeController.inferenceStageProps(
+            usedRefreshNow: false, timings: nil)
+        XCTAssertEqual(props["inference_refresh_now"], "0")
+        XCTAssertEqual(props["inference_classification_ms"], "")
+        XCTAssertEqual(props["inference_subject_detection_ms"], "")
+        XCTAssertEqual(props["inference_optical_flow_ms"], "")
+        XCTAssertEqual(props["inference_gpu_stats_ms"], "")
+    }
+
+    func testInferenceStageProps_refreshPass_reportsEveryStage() {
+        let props = AutoOptimizeController.inferenceStageProps(
+            usedRefreshNow: true,
+            timings: InferenceStageTimings(
+                classificationMs: 120, subjectDetectionMs: 45,
+                opticalFlowMs: 19660, gpuStatsMs: 300))
+        XCTAssertEqual(props["inference_refresh_now"], "1")
+        XCTAssertEqual(props["inference_classification_ms"], "120")
+        XCTAssertEqual(props["inference_subject_detection_ms"], "45")
+        XCTAssertEqual(props["inference_optical_flow_ms"], "19660")
+        XCTAssertEqual(props["inference_gpu_stats_ms"], "300")
+    }
+
+    func testInferenceStageProps_stageThatDidNotRunIsEmptyNotZero() {
+        // Probe fallback: no GPU-stats analyze; first frame: no flow pair.
+        // "Did not run" must read "" — 0 would claim a free stage.
+        let props = AutoOptimizeController.inferenceStageProps(
+            usedRefreshNow: true,
+            timings: InferenceStageTimings(
+                classificationMs: 90, subjectDetectionMs: 30,
+                opticalFlowMs: nil, gpuStatsMs: nil))
+        XCTAssertEqual(props["inference_classification_ms"], "90")
+        XCTAssertEqual(props["inference_subject_detection_ms"], "30")
+        XCTAssertEqual(props["inference_optical_flow_ms"], "")
+        XCTAssertEqual(props["inference_gpu_stats_ms"], "")
+    }
+
+    func testInferenceStageProps_failedRefreshHasNoStaleTimings() {
+        // refreshNow resets its timings at pass start, so a failed pass
+        // hands the fail event nil timings even though the flag is set.
+        let props = AutoOptimizeController.inferenceStageProps(
+            usedRefreshNow: true, timings: nil)
+        XCTAssertEqual(props["inference_refresh_now"], "1")
+        XCTAssertEqual(props["inference_classification_ms"], "")
+        XCTAssertEqual(props["inference_gpu_stats_ms"], "")
+    }
+
     // MARK: - verifyNotes copy
 
     func testVerifyNotes_minorResidual() {

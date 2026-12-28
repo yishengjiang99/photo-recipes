@@ -150,6 +150,38 @@ struct SemanticHysteresis {
     }
 }
 
+/// Per-stage wall times of one `SceneSensor.refreshNow` pass — the
+/// breakdown of Auto Optimize's inference stage. Assembled from the
+/// extractor's `SceneExtractionTimingSink` plus the GPU-stats analyze the
+/// sensor times itself. A nil stage did not run in that pass (probe
+/// fallback has no GPU stats; a first frame has no optical-flow pair).
+struct InferenceStageTimings: Equatable, Sendable {
+    var classificationMs: Int?
+    var subjectDetectionMs: Int?
+    var opticalFlowMs: Int?
+    var gpuStatsMs: Int?
+
+    init(
+        classificationMs: Int? = nil,
+        subjectDetectionMs: Int? = nil,
+        opticalFlowMs: Int? = nil,
+        gpuStatsMs: Int? = nil
+    ) {
+        self.classificationMs = classificationMs
+        self.subjectDetectionMs = subjectDetectionMs
+        self.opticalFlowMs = opticalFlowMs
+        self.gpuStatsMs = gpuStatsMs
+    }
+
+    init(sink: SceneExtractionTimingSink, gpuStatsMs: Int?) {
+        self.init(
+            classificationMs: sink.classificationMs,
+            subjectDetectionMs: sink.subjectDetectionMs,
+            opticalFlowMs: sink.opticalFlowMs,
+            gpuStatsMs: gpuStatsMs)
+    }
+}
+
 /// Continuous on-device scene sensing, fed by the camera's video data output
 /// delegate. No network, no pixels leave the device.
 ///
@@ -197,6 +229,10 @@ actor SceneSensor {
     private var gpuStatsAt: Date?
 
     private var hysteresis = SemanticHysteresis()
+    /// Stage timings of the most recent `refreshNow` pass (nil until the
+    /// first one, and reset at the start of every pass so a failed refresh
+    /// never leaves a previous pass's timings behind to be misattributed).
+    private(set) var lastRefreshStageTimings: InferenceStageTimings?
     private var running = false
     private var visible = false
     private var loopTask: Task<Void, Never>?
@@ -262,6 +298,7 @@ actor SceneSensor {
     /// classification is not filtered with a previous scene's active set.
     private func resetPerceptionState() {
         hysteresis.reset()
+        lastRefreshStageTimings = nil
         slowFeatures = nil
         slowFeaturesAt = nil
         motionEMA = MotionFeatures(subjectSpeedPxPerSec: 0, backgroundSpeedPxPerSec: 0, subjectRelativeSpeedPxPerSec: 0)
@@ -501,10 +538,15 @@ actor SceneSensor {
     func refreshNow(metering: MeteringSample, note: String) async -> SceneFeatures? {
         self.metering = metering
         meteringAt = Date()
+        lastRefreshStageTimings = nil
         let pose = pose
         if let latest {
             let prev = previousForFlow
+            let gpuStart = DispatchTime.now().uptimeNanoseconds
             let stats = await GPUStatsEngine.shared.analyze(latest.buffer)
+            let gpuStatsMs = Int(
+                (DispatchTime.now().uptimeNanoseconds &- gpuStart) / 1_000_000)
+            let timingSink = SceneExtractionTimingSink()
             var features = visionQueue.sync {
                 SceneFeatureExtractor.extract(
                     pixelBuffer: latest.buffer,
@@ -515,9 +557,12 @@ actor SceneSensor {
                     pose: pose,
                     note: note,
                     gpuStats: stats,
-                    includeClassification: true
+                    includeClassification: true,
+                    timingSink: timingSink
                 )
             }
+            lastRefreshStageTimings = InferenceStageTimings(
+                sink: timingSink, gpuStatsMs: gpuStatsMs)
             applySemanticStabilization(&features, includeClassification: true)
             // Fold the fresh flow sample into the same EMA the 5 Hz tick
             // uses, then score from that EMA so train/serve motion stats
@@ -564,6 +609,7 @@ actor SceneSensor {
             log.error("refreshNow probe fallback failed")
             return nil
         }
+        let probeTimingSink = SceneExtractionTimingSink()
         var features = visionQueue.sync {
             SceneFeatureExtractor.extract(
                 pixelBuffer: buffer,
@@ -574,9 +620,13 @@ actor SceneSensor {
                 pose: pose,
                 note: note,
                 gpuStats: nil,
-                includeClassification: true
+                includeClassification: true,
+                timingSink: probeTimingSink
             )
         }
+        // Probe path: no GPU-stats analyze ran — gpuStatsMs stays nil.
+        lastRefreshStageTimings = InferenceStageTimings(
+            sink: probeTimingSink, gpuStatsMs: nil)
         applySemanticStabilization(&features, includeClassification: true)
         mergeMotionEMA(into: &features)
         features.applyMetering(metering)
