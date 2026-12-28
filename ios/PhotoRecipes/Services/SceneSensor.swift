@@ -393,6 +393,12 @@ actor SceneSensor {
 
     private func runMotionTick(latest: (buffer: CVPixelBuffer, timestamp: CMTime)) {
         defer { previousForFlow = latest }
+        // While the warmup's background flow stage is pending, the tick
+        // must not pay flow's first use on this serial vision queue — a
+        // multi-second perform here would stall a tap-time `refreshNow`
+        // queued behind it. The pair still advances (defer) so the
+        // first post-warm tick measures a fresh interval.
+        guard !VisionWarmup.opticalFlowWarmupPending else { return }
         guard let prev = previousForFlow else { return } // first tick seeds the pair
         let box = subjectBoxForFlow
         let metering = metering
@@ -563,6 +569,10 @@ actor SceneSensor {
                     note: note,
                     gpuStats: stats,
                     includeClassification: true,
+                    // While the warmup's flow stage is pending, the pass
+                    // runs without motion rather than paying flow's
+                    // first use inside the tap's inference stage.
+                    includeOpticalFlow: !VisionWarmup.opticalFlowWarmupPending,
                     timingSink: timingSink
                 )
             }
@@ -576,7 +586,10 @@ actor SceneSensor {
                 let dt = CMTimeGetSeconds(latest.timestamp) - CMTimeGetSeconds(prev.timestamp)
                 // Match SceneFeatureExtractor's usable flow window so a
                 // paused pair does not blend a zero reading into the EMA.
-                if dt >= 0.05, dt <= 0.5 {
+                // `opticalFlowMs != nil` is the "flow actually ran" proof:
+                // a flow-skipped pass carries default (zero) motion
+                // fields, and blending those would fake a still reading.
+                if dt >= 0.05, dt <= 0.5, timingSink.opticalFlowMs != nil {
                     blendMotionEMA(
                         MotionFeatures(
                             subjectSpeedPxPerSec: features.subjectSpeedPxPerSec,

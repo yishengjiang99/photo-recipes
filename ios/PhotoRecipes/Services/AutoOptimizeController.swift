@@ -922,8 +922,11 @@ final class AutoOptimizeController: ObservableObject {
         stageTimer.endStage(.aeConvergence, next: .inference)
         // --- 1. Features -----------------------------------------------------
         // If warmup is still compiling, wait here rather than letting the
-        // first Vision perform land inside this stage. Camera startup is
-        // never blocked on this wait.
+        // first Vision perform land inside this stage. The wait covers
+        // the gating stages only — optical flow warms in the background,
+        // and a first tap that beats it scores without motion features
+        // instead of waiting (see `VisionWarmup.opticalFlowWarmupPending`).
+        // Camera startup is never blocked on this wait.
         let warmupFinishedBefore = VisionWarmup.isFinished
         let warmupWaitStarted = Date()
         await VisionWarmup.waitUntilReady()

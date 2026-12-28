@@ -1,4 +1,5 @@
 import XCTest
+import CoreMedia
 import CoreVideo
 @testable import PhotoRecipes
 
@@ -227,6 +228,61 @@ final class SceneFeaturesTests: XCTestCase {
         let flow = makeFlowBuffer(w: 16, h: 16) { _, _ in (9, 9) }
         let m = OpticalFlowAggregator.aggregate(flow: flow, dt: 0, subjectBox: nil, fullFrameWidthPx: 160)
         XCTAssertEqual(m.backgroundSpeedPxPerSec, 0, accuracy: 0.001)
+    }
+
+    // MARK: - Extract: optical-flow gate (first tap before flow is warm)
+
+    /// One extract pass over a usable frame pair (dt 0.1 s), with
+    /// classification off so the test isolates the motion stage.
+    private func extractPair(includeOpticalFlow: Bool, sink: SceneExtractionTimingSink) throws -> SceneFeatures {
+        let prev = try XCTUnwrap(SceneVisionBuffer.makeBGRA(width: 320, height: 240))
+        let current = try XCTUnwrap(SceneVisionBuffer.makeBGRA(width: 320, height: 240, fill: 0x40))
+        return SceneFeatureExtractor.extract(
+            pixelBuffer: current,
+            previousPixelBuffer: prev,
+            previousTimestamp: CMTime(value: 0, timescale: 10),
+            timestamp: CMTime(value: 1, timescale: 10),
+            metering: MeteringSample(
+                exposureSeconds: nil, iso: nil, aperture: nil,
+                exposureTargetOffset: nil, wasCustom: false,
+                fieldOfViewDegrees: nil, fullFrameWidthPx: 320
+            ),
+            pose: (elevationDegrees: 0, handShakeRadPerSec: 0),
+            note: "",
+            gpuStats: nil,
+            includeClassification: false,
+            includeOpticalFlow: includeOpticalFlow,
+            timingSink: sink
+        )
+    }
+
+    func testExtract_flowNotReady_completesWithMotionAbsent() throws {
+        // The first-tap-before-flow-is-warm path: the pass must complete
+        // without performing the cold flow request, motion features stay
+        // at their absent defaults (the no-pair encoding the scorer and
+        // the motion floor already handle), and the timing sink records
+        // the stage as not run.
+        let sink = SceneExtractionTimingSink()
+        let features = try extractPair(includeOpticalFlow: false, sink: sink)
+        XCTAssertNil(sink.opticalFlowMs, "skipped stage must read as not-run, not 0 ms")
+        XCTAssertEqual(features.subjectSpeedPxPerSec, 0)
+        XCTAssertEqual(features.backgroundSpeedPxPerSec, 0)
+        XCTAssertEqual(features.subjectRelativeSpeedPxPerSec, 0)
+        // The motion floor's contract on absent motion: relative speed 0
+        // is drift, so the cap is infinite and the floor cannot engage.
+        XCTAssertEqual(
+            ExposurePlanner.subjectMotionCapSeconds(
+                relativeSpeedPxPerSec: Double(features.subjectRelativeSpeedPxPerSec)),
+            .infinity)
+    }
+
+    func testExtract_flowReady_runsFlowStage() throws {
+        // Control: with flow allowed, the same pair runs the stage and
+        // the sink records it (flat buffers read as stillness — the
+        // assertion is that the stage ran, not what it measured).
+        let sink = SceneExtractionTimingSink()
+        _ = try extractPair(includeOpticalFlow: true, sink: sink)
+        XCTAssertNotNil(sink.opticalFlowMs)
     }
 
     // MARK: - Intent matcher

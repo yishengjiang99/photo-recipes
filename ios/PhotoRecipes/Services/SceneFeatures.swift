@@ -1029,8 +1029,9 @@ struct MeteringSample {
 /// so the extractor can record into it across its synchronous stages; the
 /// owner reads it after the pass returns (the sensor's `visionQueue.sync`
 /// is the happens-before edge). A stage that did not run — classification
-/// thermally skipped, no usable frame pair for optical flow — stays nil,
-/// so telemetry can tell "not run" from "ran in 0 ms".
+/// thermally skipped, no usable frame pair for optical flow, optical flow
+/// skipped while its warmup is still pending — stays nil, so telemetry
+/// can tell "not run" from "ran in 0 ms".
 final class SceneExtractionTimingSink {
     var classificationMs: Int?
     var subjectDetectionMs: Int?
@@ -1061,6 +1062,12 @@ enum SceneFeatureExtractor {
         /// Thermal `.serious` skips Vision classification (labels + semantic
         /// groups are reused from the previous tick by the sensor).
         includeClassification: Bool = true,
+        /// False while the warmup's background optical-flow stage is
+        /// still pending: the motion block is skipped entirely so the
+        /// cold flow request cannot land inside this pass. Motion fields
+        /// keep their defaults — the same absent encoding as a pass with
+        /// no frame pair (or a failed flow request, which reads zeros).
+        includeOpticalFlow: Bool = true,
         /// Optional per-stage timing sink (Auto Optimize's `refreshNow`
         /// passes one so a slow inference stage is attributable stage by
         /// stage; the sensor's idle ticks pass nil and pay nothing).
@@ -1123,7 +1130,11 @@ enum SceneFeatureExtractor {
         }
 
         // Motion: optical flow on 256px frames, ~100–150 ms apart.
-        if let prev = previousPixelBuffer,
+        // Skipped while flow warmup is pending (`includeOpticalFlow`):
+        // motion fields stay at their absent defaults and the timing
+        // sink's `opticalFlowMs` stays nil ("not run", not "0 ms").
+        if includeOpticalFlow,
+           let prev = previousPixelBuffer,
            let prevTiny = FrameDownsampler.downsample(
             prev, maxLongSide: SceneVisionPipeline.opticalFlowLongSide),
            let prevTS = previousTimestamp {
