@@ -236,7 +236,7 @@ enum SettingsSolver {
                let meteredISO = features.meteredISO {
                 // targetEV already includes learnedEVOffset (folded in per branch).
                 // A meter that hadn't converged (AE ramping up from a
-                // previous dark custom write, 600 ms timeout) under-reads the
+                // previous dark custom write, AE timeout) under-reads the
                 // light: fold the residual offset back in so a re-run never
                 // stacks darkness on darkness.
                 let eAuto = ExposurePlanner.compensatedEAuto(

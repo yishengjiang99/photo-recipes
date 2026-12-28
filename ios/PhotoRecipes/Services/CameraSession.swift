@@ -2147,6 +2147,10 @@ final class CameraSession: NSObject, ObservableObject {
         var convergedAt: Date = Date()
         /// `exposureSeconds × iso` — the anchor for the exposure planner.
         var eAuto: Double { exposureSeconds * Double(iso) }
+        /// Meter residual at the end of the wait (− = darker than AE target).
+        var exposureTargetOffset: Float = 0
+        /// True when the device was still hunting at the end of the wait.
+        var isAdjustingExposure: Bool = false
     }
 
     /// Meters from a converged auto state, before sensing.
@@ -2154,13 +2158,17 @@ final class CameraSession: NSObject, ObservableObject {
     /// Switches the device to `.continuousAutoExposure` at zero bias — this
     /// also clears any stale custom-exposure lock a previous run left behind
     /// — then waits until `!isAdjustingExposure &&
-    /// abs(exposureTargetOffset) < 0.15 EV`, with a ~600 ms timeout. On
+    /// abs(exposureTargetOffset) < 0.15 EV`, with a ~1 s timeout. On
     /// timeout it proceeds anyway; the caller tracks `ae_converge_timeout`.
     ///
     /// Never blocks the capture queue: the waits yield the actor between polls.
-    func convergeAutoExposure(timeoutNanoseconds: UInt64 = 600_000_000) async throws -> AEConvergeResult {
+    func convergeAutoExposure(
+        timeoutNanoseconds: UInt64 = AEConvergencePolicy.timeoutNanoseconds
+    ) async throws -> AEConvergeResult {
         guard let device = input?.device else {
-            return AEConvergeResult(exposureSeconds: exposureSeconds, iso: iso, timedOut: true)
+            return AEConvergeResult(
+                exposureSeconds: exposureSeconds, iso: iso, timedOut: true,
+                exposureTargetOffset: 0, isAdjustingExposure: false)
         }
         configure(device) {
             if device.isExposureModeSupported(.continuousAutoExposure) {
@@ -2181,18 +2189,28 @@ final class CameraSession: NSObject, ObservableObject {
 
         let deadline = Date().addingTimeInterval(Double(timeoutNanoseconds) / 1_000_000_000)
         var converged = false
+        var lastOffset: Float = 0
+        var lastAdjusting = false
         while Date() < deadline {
             try Task.checkCancellation()
             guard let device = input?.device else { break }
-            if !device.isAdjustingExposure && abs(device.exposureTargetOffset) < 0.15 {
+            lastOffset = device.exposureTargetOffset
+            lastAdjusting = device.isAdjustingExposure
+            if AEConvergencePolicy.isConverged(
+                isAdjustingExposure: lastAdjusting, offset: lastOffset) {
                 converged = true
                 break
             }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await Task.sleep(nanoseconds: AEConvergencePolicy.pollNanoseconds)
         }
         refreshReadouts()
+        if let device = input?.device {
+            lastOffset = device.exposureTargetOffset
+            lastAdjusting = device.isAdjustingExposure
+        }
         return AEConvergeResult(
-            exposureSeconds: exposureSeconds, iso: iso, timedOut: !converged)
+            exposureSeconds: exposureSeconds, iso: iso, timedOut: !converged,
+            exposureTargetOffset: lastOffset, isAdjustingExposure: lastAdjusting)
     }
 
     /// Closed-loop verify + correct after a custom-exposure apply.

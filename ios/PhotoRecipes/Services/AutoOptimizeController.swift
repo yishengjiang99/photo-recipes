@@ -371,7 +371,6 @@ final class AutoOptimizeController: ObservableObject {
             return
         }
         pendingOverrideRunId = nil
-        overrideTrackedForRun = runId
         let session = pendingOverrideSession
         pendingOverrideSession = nil
         var props: [String: String] = [
@@ -389,11 +388,19 @@ final class AutoOptimizeController: ObservableObject {
                 hueDegrees: session.colorGrade.hueDegrees,
                 saturation: session.colorGrade.saturation,
                 luminosity: session.colorGrade.luminosity)
+            // Slider touch that landed back on the Ready values (or never
+            // moved a dial) is noise — do not emit +0.00 deltas, and leave
+            // the run unmarked so a later real override can still label.
+            if Self.isNoOpDialOverride(
+                applied: applied, current: current, inAutoExposure: session.isAutoExposure) {
+                return
+            }
             props.merge(Self.overrideLabelProps(
                 applied: applied,
                 current: current,
                 inAutoExposure: session.isAutoExposure)) { _, new in new }
         }
+        overrideTrackedForRun = runId
         // Join the closed-loop outcome so analysis can tell an exposure miss
         // from a wrong recipe without a second lookup.
         props.merge(lastVerifyTelemetry) { current, _ in current }
@@ -509,6 +516,31 @@ final class AutoOptimizeController: ObservableObject {
         p["saturation_delta"] = String(format: "%+.2f", current.saturation - applied.saturation)
         p["luminosity_delta"] = String(format: "%+.2f", current.luminosity - applied.luminosity)
         return p
+    }
+
+    /// True when every recorded dial delta is a formatted zero and the recipe
+    /// did not change. Matches the `+0.00` / `+0.0` / `+0` telemetry strings
+    /// so a slider touch that did not move the shot is not a training label.
+    nonisolated static func isNoOpDialOverride(
+        applied: AppliedDials,
+        current: AppliedDials,
+        inAutoExposure: Bool
+    ) -> Bool {
+        guard applied.recipeId == current.recipeId else { return false }
+        let props = overrideLabelProps(
+            applied: applied, current: current, inAutoExposure: inAutoExposure)
+        let keys = [
+            "exposure_delta_stops", "ev_delta", "shutter_delta_stops",
+            "iso_delta_stops", "wb_kelvin_delta", "hue_delta",
+            "saturation_delta", "luminosity_delta",
+        ]
+        for key in keys {
+            guard let raw = props[key] else { continue }
+            let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "+"))
+            guard let value = Double(trimmed) else { return false }
+            if abs(value) > 0 { return false }
+        }
+        return true
     }
 
     func dismissSuggestedLook() {
@@ -844,14 +876,20 @@ final class AutoOptimizeController: ObservableObject {
         // Hoisted: the run's metered anchor, carried into the Pass 2 context so
         // the server's absolute shutter/ISO are re-planned from it (Section B).
         var convergedEAuto = 0.0
+        var aeTimedOut = false
+        var aeTimeoutOffset: Float = 0
         do {
             let converge = try await session.convergeAutoExposure()
             convergedAt = converge.convergedAt
             convergedEAuto = converge.eAuto
+            aeTimedOut = converge.timedOut
+            aeTimeoutOffset = converge.exposureTargetOffset
             if converge.timedOut {
                 var aeProps: [String: String] = [
                     "run_id": runId,
                     "trigger": trigger,
+                    "exposure_target_offset": String(format: "%.2f", converge.exposureTargetOffset),
+                    "adjusting": converge.isAdjustingExposure ? "1" : "0",
                 ]
                 // wasLensSwitching: no reliable signal exists at this site
                 // today, so it is reported as "unknown", never fabricated.
@@ -863,7 +901,12 @@ final class AutoOptimizeController: ObservableObject {
                     exposureLocked: session.exposureLocked
                 )) { _, new in new }
                 Analytics.shared.track("ae_converge_timeout", props: aeProps)
-                stageTimer.recordFallback(reason: "ae_converge_timeout")
+                // A slow AE that still landed close is diagnostic only.
+                // Fallback is reserved for a meter that is still far off.
+                if AEConvergencePolicy.shouldRecordFallback(
+                    timedOut: true, offset: converge.exposureTargetOffset) {
+                    stageTimer.recordFallback(reason: "ae_converge_timeout")
+                }
             }
         } catch {
             if wasCancelled(stage: "converge") { return }
@@ -975,7 +1018,7 @@ final class AutoOptimizeController: ObservableObject {
             fieldOfViewDegrees: session.activeFieldOfViewDegrees() ?? 70,
             currentWBGains: session.currentWhiteBalanceGains()
         )
-        let solution = SettingsSolver.solve(
+        var solution = SettingsSolver.solve(
             recipeId: recipe.id,
             features: features,
             capabilities: session.capabilities,
@@ -1003,6 +1046,23 @@ final class AutoOptimizeController: ObservableObject {
             // A previous AO run turned the front flash on; this run's look doesn't want it.
             session.flash = .off
             aoTurnedFlashOn = false
+        }
+
+        // Never write a custom exposure the live preview cannot survive:
+        // an untrustworthy post-timeout meter, or a plan already darker
+        // than the darkening guard allows. Stay on continuous auto instead
+        // of flashing near-black and reverting.
+        if entitlements.canApplyDials,
+           let skipReason = Self.customExposureSkipReason(
+            targets: selfieTargets.targets,
+            eAuto: convergedEAuto,
+            targetEV: solution.targetEV ?? 0,
+            aeTimedOut: aeTimedOut,
+            aeOffset: aeTimeoutOffset) {
+            selfieTargets.targets = ExposureSafetyGuard.strippingCustomExposure(selfieTargets.targets)
+            solution.phoneTargets = ExposureSafetyGuard.strippingCustomExposure(solution.phoneTargets)
+            solution.targetEV = nil
+            solution.clampMessages.append(skipReason)
         }
 
         stageTimer.endStage(.inference, next: .apply)
@@ -1424,7 +1484,7 @@ final class AutoOptimizeController: ObservableObject {
 
         autoAppliedLookId = nil
         selfieAutoApplied = nil
-        var grade = ColorGradePlanner.plan(features: features)
+        var grade = ColorGradePlanner.planForAutoApply(features: features)
         if exposureReverted, grade.luminosity > 0 {
             // The darkening guard discarded the planned exposure and the
             // camera fell back to system AE, which already meters the scene
@@ -1467,14 +1527,16 @@ final class AutoOptimizeController: ObservableObject {
         // Look: ported heuristic — auto-apply ≥ 0.6 confidence, else a chip.
         if let suggested = LookSuggester.suggest(features: features) {
             if suggested.confidence >= LookSuggester.autoApplyThreshold {
-                session.setActiveLook(suggested.look)
-                autoAppliedLookId = suggested.look.id
+                let applied = CreativeLookCatalog.forAutoApply(suggested.look)
+                session.setActiveLook(applied)
+                autoAppliedLookId = applied.id
                 Analytics.shared.track("look_applied", props: [
-                    "look_id": suggested.look.id,
+                    "look_id": applied.id,
                     "source": "auto",
                     "rank": "1",
                     "auto_applied": "1",
                     "confidence": String(format: "%.2f", suggested.confidence),
+                    "intensity": String(format: "%.2f", applied.resolvedIntensity),
                     "run_id": runId,
                 ])
             } else {
@@ -1493,7 +1555,11 @@ final class AutoOptimizeController: ObservableObject {
         session: CameraSession
     ) -> SelfieAutoPolicy.Decision {
         var ao = solution.phoneTargets
-        if ao.creativeLook == nil { ao.creativeLook = LookSuggester.suggest(features: features)?.look }
+        if ao.creativeLook == nil {
+            ao.creativeLook = LookSuggester.suggest(features: features).map {
+                CreativeLookCatalog.forAutoApply($0.look)
+            }
+        }
         return SelfieAutoPolicy.decide(.init(
             isFrontCamera: session.isFront,
             features: features,
@@ -1518,6 +1584,30 @@ final class AutoOptimizeController: ObservableObject {
             coach = String(format: "f/%.1f guidance only — phone lens is fixed.", sa)
         }
         return (t, coach)
+    }
+
+    /// Why this run must not write custom shutter/ISO. Nil when the write
+    /// is safe. Pure — unit-tested.
+    nonisolated static func customExposureSkipReason(
+        targets: PhoneTargets,
+        eAuto: Double,
+        targetEV: Double,
+        aeTimedOut: Bool,
+        aeOffset: Float
+    ) -> String? {
+        let duration = targets.exposureDurationSec
+            ?? targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) }
+        let iso = targets.iso.flatMap { RecipeCameraMapper.parseISO($0) }
+        guard duration != nil || iso != nil else { return nil }
+        if !AEConvergencePolicy.meterIsTrustworthy(timedOut: aeTimedOut, offset: aeOffset) {
+            return "Light meter still settling — kept auto exposure"
+        }
+        if let d = duration, let i = iso,
+           ExposureSafetyGuard.customExposureWouldTripGuard(
+            shutterSeconds: d, iso: i, eAuto: eAuto, targetEV: targetEV) {
+            return "Custom exposure would come out too dark — kept auto exposure"
+        }
+        return nil
     }
 
     // MARK: - Outcome telemetry (same run id)

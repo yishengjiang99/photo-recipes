@@ -152,6 +152,15 @@ enum ExposureVerifyLoop {
         var error = readStableError(targetEV: targetEV, clock: clock)
         let initialError = error ?? 0
         while let e = error, abs(e) > convergenceToleranceEV, iterations < maxIterations, !Task.isCancelled {
+            // Never darken a frame the meter already reads as near-black.
+            // `error = offset − targetEV`, so a large negative residual with
+            // a positive "overexposed" sign is the wrong-way case; a
+            // negative error still brightens. Implied offset uses the
+            // already-read error so the fake clock is not consumed twice.
+            let impliedOffset = e + targetEV
+            if e > 0, impliedOffset <= ExposureSafetyGuard.nearBlackOffset {
+                break
+            }
             let current = clock.currentExposure()
             let target = correctionTarget(
                 error: e, priority: priority, shutterCapSeconds: shutterCapSeconds,
