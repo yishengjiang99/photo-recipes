@@ -1528,7 +1528,7 @@ struct CameraView: View {
         if warmupProgress.state.isWarming {
             return "Warming up… \(warmupProgress.state.percentComplete)%"
         }
-        return mediaMode == .video
+        return workspace.finderMediaMode == .video
             ? "Recipe settings apply while you record"
             : "One tap for better light and color"
     }
