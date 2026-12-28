@@ -431,6 +431,36 @@ final class AOTelemetryTests: XCTestCase {
         XCTAssertLessThanOrEqual(logged.count, Analytics.featureVectorMaxPropChars)
     }
 
+    func testProductionTelemetryUploadGate() {
+        XCTAssertFalse(Analytics.shouldUploadProductionTelemetry(isDebugBuild: true, isSimulator: false, build: "201"))
+        XCTAssertFalse(Analytics.shouldUploadProductionTelemetry(isDebugBuild: false, isSimulator: true, build: "201"))
+        XCTAssertFalse(Analytics.shouldUploadProductionTelemetry(isDebugBuild: false, isSimulator: false, build: "50"))
+        XCTAssertTrue(Analytics.shouldUploadProductionTelemetry(isDebugBuild: false, isSimulator: false, build: "201"))
+        // Unit tests themselves run DEBUG + simulator, so the live gate stays closed.
+        XCTAssertFalse(Analytics.uploadsProductionTelemetry)
+    }
+
+    func testLookUndonePropsCarryRunRecipeAndLookIds() {
+        let props = AutoOptimizeController.lookUndoneProps(
+            lookId: "warmGlow",
+            autoApplied: true,
+            source: "chip",
+            runId: "run-look",
+            recipeId: "portrait-pop"
+        )
+        XCTAssertEqual(props["look_id"], "warmGlow")
+        XCTAssertEqual(props["run_id"], "run-look")
+        XCTAssertEqual(props["recipe_id"], "portrait-pop")
+        XCTAssertEqual(props["auto_applied"], "1")
+        XCTAssertEqual(props["source"], "chip")
+        let missing = AutoOptimizeController.lookUndoneProps(
+            lookId: nil, autoApplied: false, source: "filter_rail", runId: nil, recipeId: nil)
+        XCTAssertNil(missing["look_id"])
+        XCTAssertEqual(missing["run_id"], "")
+        XCTAssertEqual(missing["recipe_id"], "")
+        XCTAssertEqual(missing["auto_applied"], "0")
+    }
+
     func testAnalyticsSanitizeKeepsFeatureVectorAndDropsOtherLongProps() {
         let vector = AutoOptimizeController.quantizedVector(SceneFeatures())
         let cleaned = Analytics.sanitizeProps([

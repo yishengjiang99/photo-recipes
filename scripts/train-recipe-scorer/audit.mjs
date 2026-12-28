@@ -39,6 +39,8 @@ export function auditEvents(events, weights) {
   const entropy = shannon(labeledCounts, totalLabeled)
 
   const joinedOutcomes = joined.joined.filter(hasAnyOutcome).length
+  const lookUndoJoins = joined.joined.filter((r) => (r.outcomes.lookUndone || []).length > 0).length
+  const recipeUndoJoins = joined.joined.filter((r) => r.outcomes.undone.length > 0).length
   const exposure = top1ExposureFrequency(joined.joined)
   const top1Shares = Object.values(exposure.frequency).map((x) => x.share)
   const maxShare = top1Shares.length ? Math.max(...top1Shares) : 0
@@ -82,6 +84,8 @@ export function auditEvents(events, weights) {
     featuresV: joined.featuresV,
     outcomeJoinRate: joined.joined.length ? joinedOutcomes / joined.joined.length : 0,
     joinedOutcomes,
+    lookUndoJoins,
+    recipeUndoJoins,
     ruleCounts,
     labeledRows: totalLabeled,
     labeledPerRecipe,
@@ -115,6 +119,8 @@ export function formatAuditReport(report) {
   lines.push(`auto_optimize_success rows: ${report.successes}`)
   lines.push(`usable successes (schema + vector): ${report.usableSuccesses}`)
   lines.push(`outcome join rate: ${(report.outcomeJoinRate * 100).toFixed(1)}% (${report.joinedOutcomes}/${report.usableSuccesses})`)
+  lines.push(`optimize_undone joins: ${report.recipeUndoJoins}`)
+  lines.push(`look_undone joins: ${report.lookUndoJoins}`)
   lines.push(`labeled training rows: ${report.labeledRows}`)
   lines.push('')
   lines.push('features_v distribution (all success rows):')

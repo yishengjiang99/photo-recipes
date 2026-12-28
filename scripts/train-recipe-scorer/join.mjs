@@ -11,7 +11,7 @@ import {
   TELEMETRY_MAX_PROP_STRING,
   isCandidate,
 } from './contract.mjs'
-import { propNumber, propString } from './io.mjs'
+import { isDevTelemetry, propNumber, propString } from './io.mjs'
 
 export function parseFeatureVector(raw) {
   const text = raw == null ? '' : String(raw)
@@ -70,6 +70,7 @@ function outcomeBucket() {
   return {
     captured: [],
     undone: [],
+    lookUndone: [],
     dialOverride: [],
     recipeSwitched: [],
     alsoTry: [],
@@ -89,6 +90,7 @@ export function indexOutcomes(events) {
     if (!runId) continue
     if (ev.event === 'optimize_photo_captured') ensure(runId).captured.push(ev)
     else if (ev.event === 'optimize_undone') ensure(runId).undone.push(ev)
+    else if (ev.event === 'look_undone') ensure(runId).lookUndone.push(ev)
     else if (ev.event === 'optimize_dial_override') ensure(runId).dialOverride.push(ev)
     else if (ev.event === 'optimize_recipe_switched') ensure(runId).recipeSwitched.push(ev)
     else if (ev.event === 'also_try_tap') ensure(runId).alsoTry.push(ev)
@@ -99,8 +101,9 @@ export function indexOutcomes(events) {
 }
 
 export function joinSuccesses(events, { minFeaturesV = MIN_FEATURES_V, captureWindowSec = CAPTURE_WINDOW_SEC } = {}) {
-  const outcomes = indexOutcomes(events)
-  const successes = events.filter((ev) => ev.event === SUCCESS_EVENT)
+  const usable = events.filter((ev) => !isDevTelemetry(ev.props || {}))
+  const outcomes = indexOutcomes(usable)
+  const successes = usable.filter((ev) => ev.event === SUCCESS_EVENT)
   const joined = []
   const drops = {
     missing_run_id: 0,
@@ -181,6 +184,7 @@ export function joinSuccesses(events, { minFeaturesV = MIN_FEATURES_V, captureWi
       outcomes: {
         captured,
         undone: bucket.undone,
+        lookUndone: bucket.lookUndone,
         dialOverride: bucket.dialOverride,
         recipeSwitched: bucket.recipeSwitched,
         alsoTry: bucket.alsoTry,
@@ -204,6 +208,7 @@ export function hasAnyOutcome(row) {
   return (
     o.captured.length +
       o.undone.length +
+      (o.lookUndone?.length || 0) +
       o.dialOverride.length +
       o.recipeSwitched.length +
       o.alsoTry.length +

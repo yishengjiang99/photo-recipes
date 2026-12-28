@@ -17,6 +17,15 @@ export function loadWeights(filePath = DEFAULT_WEIGHTS_PATH) {
   return JSON.parse(readFileSync(filePath, 'utf8'))
 }
 
+export function isAutoAppliedLookUndo(ev) {
+  const props = ev?.props || {}
+  const auto = propString(props, 'auto_applied')
+  if (auto === '0') return false
+  if (auto === '1') return true
+  const source = propString(props, 'source')
+  return source === 'undo' || source === 'chip' || source === ''
+}
+
 export function classifyDialOverride(overrideEvent, successRow, weights) {
   const cfg = weights.dialOverride || {}
   const props = overrideEvent?.props || {}
@@ -62,6 +71,14 @@ export function labelJoinedRow(row, weights) {
 
   if (o.undone.length) {
     return decision(row, weights, 'undo', null)
+  }
+
+  // Auto-applied look undo is a rejection of the AO result when the user did
+  // not go on to capture. A later capture still wins: clearing a look is not
+  // automatically a recipe miss. Manual (auto_applied=0) look clears are ignored.
+  const autoLookUndo = (o.lookUndone || []).some((ev) => isAutoAppliedLookUndo(ev))
+  if (autoLookUndo && !o.captured.length && !o.recipeSwitched.length && !o.alsoTry.length) {
+    return decision(row, weights, 'look_undo', null)
   }
 
   if (o.recipeSwitched.length) {

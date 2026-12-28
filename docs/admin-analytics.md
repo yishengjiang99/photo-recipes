@@ -111,7 +111,8 @@ explicitly.
   boundary semantics live client-side — the panel trusts the prop and
   labels it as such (see data gaps).
 - **Optimize → capture** = correlated runs: `optimize_latency_summary`
-  with `outcome=success` that have a `capture_after_optimize` with
+  with a successful terminal outcome (`ready`, `ready_coach_only`, or
+  legacy `success`) that have a `capture_after_optimize` with
   `classification=afterComplete` on the same `run_id`, with the capture at
   or after the summary timestamp, / successful runs.
 - **D1/D7 retention** = install cohorts from `install_devices.first_seen_at`
@@ -237,8 +238,9 @@ transaction ids are never exported.
 ### Optimize performance
 
 Runs = `optimize_latency_summary` rows (one per run reaching a terminal
-outcome). Outcomes from the `outcome` prop (success / failure /
-cancelled / fallback). Stage latencies come from `stage_*_ms` props
+outcome). Outcomes from the `outcome` prop: iOS emits `ready` /
+`ready_coach_only` / `cancelled`; the panel also accepts legacy
+`success` / `failure` / `fallback`. Stage latencies come from `stage_*_ms` props
 (`requested`, `aeConvergence`, `inference`, `apply`, `verify` in the
 current client; `cameraReadyWait` / `meteringPrep` are not separately
 anchored — they sit inside the convergence segment). Slowest stage is
@@ -312,11 +314,13 @@ fresher than 24 h. Delayed ingestion or missing instrumentation yields
 
 ## Data gaps & instrumentation dependencies
 
-1. **Purchase telemetry v2 defaults OFF** (`purchase_telemetry_v2_enabled`
-   = false in the client). Until it is enabled, `purchase_verified` /
-   `entitlement_activated` do not exist and the paywall-verified,
-   reconciliation, and purchase-alert views report not-instrumented.
-   Legacy `purchase_success` cannot substitute (see above).
+1. **Purchase telemetry v2 defaults ON** (`purchase_telemetry_v2_enabled`
+   = true in the client). Builds that still have the flag off emit only
+   legacy `purchase_success` (no `telemetry_v=2`), so paywall-verified,
+   reconciliation, and purchase-alert views stay not-instrumented for
+   those rows. Legacy `purchase_success` cannot substitute (see above).
+   Dataset queries also drop iOS build-50 / `is_test` installs so DEBUG,
+   simulator, and unstamped CI traffic cannot drag retention or AO rates.
 2. **Capture failures are not emitted.** There is no `capture_failed`
    event in the client; the failure-rate KPI and its alert stay
    not-instrumented/unknown until one is added.

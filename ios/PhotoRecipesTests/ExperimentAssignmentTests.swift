@@ -97,7 +97,7 @@ final class ExperimentAssignmentTests: XCTestCase {
         XCTAssertTrue(flags.firstPhotoPreoptimizeEnabled)
         XCTAssertTrue(flags.captureReadyUIEnabled)
         XCTAssertTrue(flags.paywallValueExperimentEnabled)
-        XCTAssertFalse(flags.purchaseTelemetryV2Enabled) // changes legacy success gating — opt-in
+        XCTAssertTrue(flags.purchaseTelemetryV2Enabled)
         XCTAssertTrue(flags.optimizeStageTimingEnabled)
         XCTAssertFalse(flags.optimizeSafeTimeoutEnabled)
         XCTAssertFalse(flags.firstPhotoExperimentKilled)

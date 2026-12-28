@@ -1242,12 +1242,13 @@ struct CameraView: View {
                 onClear: {
                     if let look = session.activeCreativeLook {
                         let auto = look.id == optimizer.autoAppliedLookId
-                        Analytics.shared.track("look_undone", props: [
-                            "look_id": look.id,
-                            "auto_applied": auto ? "1" : "0",
-                            "rank": "1",
-                            "source": "chip",
-                        ])
+                        Analytics.shared.track("look_undone", props: AutoOptimizeController.lookUndoneProps(
+                            lookId: look.id,
+                            autoApplied: auto,
+                            source: "chip",
+                            runId: optimizer.joinableRunId,
+                            recipeId: optimizer.chosenRecipeId
+                        ))
                         if auto { optimizer.autoAppliedLookId = nil }
                     }
                     session.clearActiveLook()
@@ -1837,11 +1838,19 @@ struct CameraView: View {
     }
 
     private func clearRailLook() {
-        if let look = session.activeCreativeLook, look.id == optimizer.autoAppliedLookId {
+        let look = session.activeCreativeLook
+        let auto = look?.id == optimizer.autoAppliedLookId
+        if auto {
             optimizer.autoAppliedLookId = nil
         }
         session.clearActiveLook()
-        Analytics.shared.track("look_undone", props: ["source": "filter_rail"])
+        Analytics.shared.track("look_undone", props: AutoOptimizeController.lookUndoneProps(
+            lookId: look?.id,
+            autoApplied: auto,
+            source: "filter_rail",
+            runId: optimizer.joinableRunId,
+            recipeId: optimizer.chosenRecipeId
+        ))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 

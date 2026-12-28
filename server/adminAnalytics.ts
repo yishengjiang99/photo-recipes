@@ -24,6 +24,7 @@
 import type mysql from 'mysql2/promise'
 import { getMysqlPool } from './mysql.ts'
 import { REAL_APP } from './appFilter.ts'
+import { excludeDevTelemetrySql } from './installDevices.ts'
 
 export const ANALYTICS_APP = REAL_APP
 export const ANALYTICS_TIMEZONE = 'UTC'
@@ -528,7 +529,18 @@ function latencySummaryRows(rows: AnalyticsRow[]): AnalyticsRow[] {
 export function isOptimizeSuccessOutcome(outcome: string | null): boolean {
   if (!outcome) return false
   const o = outcome.toLowerCase()
-  return o === 'success' || o === 'succeeded' || o === 'complete' || o === 'completed' || o === 'ok'
+  // iOS OptimizeStageTimer emits `ready` / `ready_coach_only` on a finished
+  // run. Older fixtures and docs used `success`. Accept both so Admin
+  // Analytics counts current payloads without dropping historical ones.
+  return (
+    o === 'success' ||
+    o === 'succeeded' ||
+    o === 'complete' ||
+    o === 'completed' ||
+    o === 'ok' ||
+    o === 'ready' ||
+    o === 'ready_coach_only'
+  )
 }
 export function isOptimizeFailureOutcome(outcome: string | null): boolean {
   if (!outcome) return false
@@ -725,7 +737,7 @@ export function computeOverview(
       numerator: ocCur.capturedRuns,
       denominator: ocCur.successRuns,
       n: ocCur.successRuns,
-      unit: 'correlated runs: optimize_latency_summary(outcome=success) with capture_after_optimize(classification=afterComplete) on the same run_id',
+      unit: 'correlated runs: optimize_latency_summary(outcome=ready|ready_coach_only|success) with capture_after_optimize(classification=afterComplete) on the same run_id',
       instrumented: ocCur.instrumented,
       note: ocCur.instrumented ? undefined : 'no run_id-correlated optimize/capture data in this period — see legacy aggregates (not a funnel)',
     }),
@@ -1335,7 +1347,7 @@ export function computeReconciliation(cur: AnalyticsRow[]): ReconciliationResult
   const instrumented = verified.size > 0 || entitlements.size > 0 || byEvent(cur, 'purchase_start').length > 0
   if (!byEvent(cur, 'purchase_verified').length && !byEvent(cur, 'entitlement_activated').length) {
     notes.push(
-      'purchase telemetry v2 events (purchase_verified / entitlement_activated) are absent in this period — purchase_telemetry_v2_enabled defaults OFF in the client, so reconciliation is not instrumented until it is enabled. Legacy purchase_success counts cannot substitute.',
+      'purchase telemetry v2 events (purchase_verified / entitlement_activated) are absent in this period — older clients may still have purchase_telemetry_v2_enabled off, so reconciliation is not instrumented until those events appear. Legacy purchase_success counts cannot substitute.',
     )
   }
   notes.push(
@@ -1926,6 +1938,14 @@ export async function fetchAnalyticsDataset(
       `SELECT created_at, event, anon_id, session_id, app_version, platform, props_json
        FROM telemetry_events
        WHERE app = ? AND created_at >= FROM_UNIXTIME(?) AND created_at < FROM_UNIXTIME(?)${versionClause}
+         AND ${excludeDevTelemetrySql('')}
+         AND NOT EXISTS (
+           SELECT 1 FROM install_devices d
+           WHERE d.anon_id = telemetry_events.anon_id
+             AND d.app = telemetry_events.app
+             AND d.platform = telemetry_events.platform
+             AND d.is_test = 1
+         )
        ORDER BY created_at ASC
        LIMIT ${ROW_CAP + 1}`,
       params,
@@ -1949,7 +1969,7 @@ export async function fetchAnalyticsDataset(
       const installStart = startMs - 9 * 24 * 60 * 60 * 1000
       const [iraw] = await pool.query(
         `SELECT anon_id, first_seen_at FROM install_devices
-         WHERE app = ? AND first_seen_at >= FROM_UNIXTIME(?) AND first_seen_at < FROM_UNIXTIME(?)
+         WHERE app = ? AND is_test = 0 AND first_seen_at >= FROM_UNIXTIME(?) AND first_seen_at < FROM_UNIXTIME(?)
          LIMIT ${ROW_CAP}`,
         [ANALYTICS_APP, installStart / 1000, endMs / 1000],
       )

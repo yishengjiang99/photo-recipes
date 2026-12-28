@@ -18,6 +18,13 @@ export const TELEMETRY_MAX_PROP_STRING = 200
 /** `feature_vector` is allowlisted above the default cap so 45-dim rows stay intact. */
 export const TELEMETRY_FEATURE_VECTOR_MAX = 512
 
+/**
+ * Scorer / feature-vector recipe order. This is `SceneFeatures.recipeOrder`
+ * and `BundledPresets.core` only — the ten recipes that stay 1:1 with
+ * `src/data/presets.ts`. Later library packs (`BundledPresets.book`, selfie,
+ * everyday, night, color looks, video) are intentionally absent: they are
+ * never auto-selected and must not change FEATURE_DIM or intent one-hots.
+ */
 export const RECIPE_ORDER = [
   'sharp-front-to-back',
   'blur-moving-subjects',
@@ -32,6 +39,15 @@ export const RECIPE_ORDER = [
 ]
 
 export const LIBRARY_ONLY_RECIPES = ['exposure-triangle-cheatsheet', 'get-down-low']
+
+/** PR #199 later book pages. Library-only; not scorer candidates. */
+export const BOOK_LIBRARY_RECIPES = [
+  'panorama-fit-all',
+  'smooth-water-reflections',
+  'motion-blur-water',
+  'capture-lightning',
+  'shoot-sunset',
+]
 
 export const AUTO_SELECT_CANDIDATES = RECIPE_ORDER.filter(
   (id) => !LIBRARY_ONLY_RECIPES.includes(id),
@@ -89,6 +105,7 @@ export const SUCCESS_EVENT = 'auto_optimize_success'
 export const OUTCOME_EVENTS = [
   'optimize_photo_captured',
   'optimize_undone',
+  'look_undone',
   'optimize_dial_override',
   'optimize_recipe_switched',
   'also_try_tap',

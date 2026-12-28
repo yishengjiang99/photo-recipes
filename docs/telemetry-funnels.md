@@ -49,7 +49,8 @@ purely because the platform mix moved, with no change in the product funnel.
   funnel, `web` is reported separately alongside it, and the blended
   all-platform figure is a non-alarm-bearing continuity line only (see the
   platform split note above); **app fixed to `photo-recipes`**.
-  `telemetry_events` is shared with other apps (`omr-sheet-cam`,
+  iOS rows with `build=50` or `is_test=1` (DEBUG / simulator / unstamped CI)
+  are excluded. `telemetry_events` is shared with other apps (`omr-sheet-cam`,
   `grepawk-photos`, …), and their rows must never enter the ProTune funnel —
   every canonical query filters `app = 'photo-recipes'` (the server's
   `REAL_APP` constant; `fetchCanonicalFunnel` and `GET /api/telemetry/funnels`

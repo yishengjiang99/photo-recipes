@@ -33,11 +33,19 @@ export { REAL_APP }
 /**
  * Test/dev heuristics:
  *  - server-side pseudo ids (server-api-error) or platform=server
- *  - iOS 1.2 build 50: the repo's default MARKETING_VERSION/CURRENT_PROJECT_VERSION
- *    (ios/project.yml) — only local/simulator builds report it; store builds are
- *    stamped by CI. It first appeared Oct 10, after 1.4(72) shipped.
+ *  - iOS build 50: the repo's default CURRENT_PROJECT_VERSION (ios/project.yml).
+ *    Local, simulator, and CI binaries keep that number; store / TestFlight
+ *    archives stamp CURRENT_PROJECT_VERSION from the GitHub run number.
+ *    Marketing version is ignored so both historical `1.2 b50` and current
+ *    `2.0 b50` traffic are excluded.
  *  - ids listed in TELEMETRY_TEST_ANON_IDS (comma-separated)
  */
+export const UNSTAMPED_IOS_DEV_BUILD = '50'
+
+export function isUnstampedIosDevBuild(build?: string | null): boolean {
+  return String(build ?? '').trim() === UNSTAMPED_IOS_DEV_BUILD
+}
+
 export function isTestInstall(r: {
   anonId: string
   platform: string
@@ -45,7 +53,7 @@ export function isTestInstall(r: {
   build?: string | null
 }): boolean {
   if (r.platform === 'server' || r.anonId.startsWith('server-')) return true
-  if (r.platform === 'ios' && r.appVersion === '1.2' && r.build === '50') return true
+  if (r.platform === 'ios' && isUnstampedIosDevBuild(r.build)) return true
   const extra = (process.env.TELEMETRY_TEST_ANON_IDS || '')
     .split(',')
     .map((s) => s.trim())
@@ -54,7 +62,21 @@ export function isTestInstall(r: {
 }
 
 export const IS_TEST_SQL = `(platform = 'server' OR anon_id LIKE 'server-%'
-  OR (platform = 'ios' AND first_app_version = '1.2' AND first_build = '50'))`
+  OR (platform = 'ios' AND first_build = '50'))`
+
+/** SQL fragment excluding iOS build-50 / tagged test events from a telemetry_events alias. */
+export function excludeDevTelemetrySql(alias = 'e'): string {
+  const a = alias ? `${alias}.` : ''
+  // COALESCE keeps missing JSON keys from turning the predicate into NULL.
+  // MySQL WHERE drops NULL rows, which would otherwise exclude every
+  // production iOS event that has no is_test / build prop.
+  return `NOT (
+    ${a}platform = 'ios' AND (
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.build')), '') = '50'
+      OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.is_test')), '') IN ('1', 'true')
+    )
+  )`
+}
 
 const s = (v: unknown, n: number) =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : typeof v === 'number' ? String(v).slice(0, n) : null
@@ -194,7 +216,7 @@ export async function fetchKnownApps(
 export function devicesDefinition(app: AppScope): string {
   const scope = app === null ? 'all apps' : `app ${app}`
   const plat = iosOnlyScope(app) ? 'iOS only' : 'all platforms'
-  return `One row per install (anon_id × app × platform) in install_devices. New = first_seen_at on that PT day. Real = ${scope}, is_test=0 (excludes server pseudo-ids and 1.2(50) dev builds). Daily counts are ${plat}. anon_id resets on reinstall, so a reinstall counts as a new install.`
+  return `One row per install (anon_id × app × platform) in install_devices. New = first_seen_at on that PT day. Real = ${scope}, is_test=0 (excludes server pseudo-ids and iOS build-50 dev builds). Daily counts are ${plat}. anon_id resets on reinstall, so a reinstall counts as a new install.`
 }
 
 /** PT day helpers are passed in to avoid a circular import with telemetry.ts. */

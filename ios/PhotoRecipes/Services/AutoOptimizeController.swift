@@ -564,13 +564,13 @@ final class AutoOptimizeController: ObservableObject {
             "run_id": lastRunId ?? "",
         ])
         if let lookId, lookId == autoAppliedLookId {
-            Analytics.shared.track("look_undone", props: [
-                "look_id": lookId,
-                "auto_applied": "1",
-                "rank": "1",
-                "source": "undo",
-                "run_id": lastRunId ?? "",
-            ])
+            Analytics.shared.track("look_undone", props: Self.lookUndoneProps(
+                lookId: lookId,
+                autoApplied: true,
+                source: "undo",
+                runId: joinableRunId ?? lastRunId,
+                recipeId: chosenRecipeId
+            ))
         }
         UserDefaults.standard.set(true, forKey: Self.userUndidKey)
         session.clearRecipe()
@@ -1847,6 +1847,26 @@ final class AutoOptimizeController: ObservableObject {
     }
 
     /// Also-try chip tap. `run_id` is the parent success that offered the chip.
+    /// Join keys for `look_undone`: `run_id` + `recipe_id` attach the look
+    /// rejection to the Auto Optimize run that applied it.
+    nonisolated static func lookUndoneProps(
+        lookId: String?,
+        autoApplied: Bool,
+        source: String,
+        runId: String?,
+        recipeId: String?
+    ) -> [String: String] {
+        var props: [String: String] = [
+            "auto_applied": autoApplied ? "1" : "0",
+            "rank": "1",
+            "source": source,
+            "run_id": runId ?? "",
+            "recipe_id": recipeId ?? "",
+        ]
+        if let lookId, !lookId.isEmpty { props["look_id"] = lookId }
+        return props
+    }
+
     nonisolated static func alsoTryTapProps(
         recipeId: String,
         fromRecipeId: String,

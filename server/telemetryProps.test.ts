@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { sanitizeProps } = await import('./telemetry.ts')
+const { sanitizeProps, tagTestTelemetry } = await import('./telemetry.ts')
 
 test('sanitizeProps keeps the full auto_optimize_success prop set', () => {
   // AOTelemetrySerializer.readyProps alone sends 23 keys; merged with the
@@ -67,4 +67,27 @@ test('sanitizeProps rejects non-objects and empty results', () => {
   assert.equal(sanitizeProps(null), null)
   assert.equal(sanitizeProps([1, 2]), null)
   assert.equal(sanitizeProps({}), null)
+})
+
+test('tagTestTelemetry marks iOS build-50 rows and leaves store builds alone', () => {
+  const tagged = tagTestTelemetry({
+    app: 'photo-recipes',
+    platform: 'ios',
+    event: 'session_start',
+    anon_id: 'ABCDEFGH-1',
+    session_id: 's1',
+    props: { app_version: '2.0', build: '50' },
+    ip_hash: null,
+  })
+  assert.equal(tagged.props?.is_test, 1)
+  const store = tagTestTelemetry({
+    app: 'photo-recipes',
+    platform: 'ios',
+    event: 'session_start',
+    anon_id: 'ABCDEFGH-1',
+    session_id: 's1',
+    props: { app_version: '2.0', build: '201' },
+    ip_hash: null,
+  })
+  assert.equal(store.props?.is_test, undefined)
 })

@@ -47,6 +47,48 @@ final class Analytics {
         ]
     }()
 
+    /// Unstamped local / CI / simulator binaries keep `CURRENT_PROJECT_VERSION`
+    /// 50 from `ios/project.yml`. Store and TestFlight archives overwrite it
+    /// with the GitHub run number, so production builds never report 50.
+    static let unstampedDevBuild = "50"
+
+    static var isDebugBuild: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+
+    static var isSimulatorRuntime: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Production telemetry is Release + physical device + a CI-stamped build.
+    /// DEBUG, simulator, and the repo-default build 50 stay off the wire so
+    /// they cannot inflate Admin Analytics or retention.
+    static func shouldUploadProductionTelemetry(
+        isDebugBuild: Bool,
+        isSimulator: Bool,
+        build: String
+    ) -> Bool {
+        if isDebugBuild || isSimulator { return false }
+        if build == unstampedDevBuild { return false }
+        return true
+    }
+
+    static var uploadsProductionTelemetry: Bool {
+        shouldUploadProductionTelemetry(
+            isDebugBuild: isDebugBuild,
+            isSimulator: isSimulatorRuntime,
+            build: baseProps["build"] ?? ""
+        )
+    }
+
     func bootstrap() {
         guard !didBoot else { return }
         didBoot = true
@@ -89,6 +131,7 @@ final class Analytics {
     }
 
     func track(_ event: String, props: [String: String] = [:]) {
+        guard Self.uploadsProductionTelemetry else { return }
         // Event contract: every event carries app_version + build (+ install age) so
         // journeys reconstruct by version. Explicit props win.
         var merged = Self.baseProps

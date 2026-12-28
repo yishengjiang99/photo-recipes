@@ -166,7 +166,7 @@ legacy event names; quota policy (success-only consumption).
 | `first_photo_preoptimize_enabled` | true | arm decides behavior |
 | `capture_ready_ui_enabled` | true | banner + capture-ready events |
 | `paywall_value_experiment_enabled` | true | |
-| `purchase_telemetry_v2_enabled` | **false** | changes legacy `purchase_success` gating — opt-in rollout |
+| `purchase_telemetry_v2_enabled` | **true** | `purchase_success` fires only after verification + entitlement activation |
 | `optimize_stage_timing_enabled` | true | telemetry-only |
 | `optimize_safe_timeout_enabled` | false | bounded-wait selection only; **the AE timeout is deliberately NOT shortened** — convergence correctness (metering from a converged auto state) is worth more than the tail latency, and no device data yet justifies changing it |
 | `firstPhotoExperimentKilled` / `paywallExperimentKilled` | false | emergency kill; never resets assignment |
@@ -327,9 +327,9 @@ first real run is CI's; treat a red CI as the expected first feedback loop.
 
 ## 7. Rollout / rollback
 
-1. Land with defaults as above (v2 telemetry OFF, timing ON).
-2. Enable `purchase_telemetry_v2_enabled` for internal installs first;
-   verify the §4 reconciliation checks for a few days before widening.
+1. Land with defaults as above (v2 telemetry ON, timing ON).
+2. Watch `purchase_verified` / reconciliation after the default-on
+   rollout; an explicit UserDefaults false still disables v2.
 3. Watch guardrails: `optimize_capture_abandoned` rate, `ae_converge_timeout`
    rate by lens, capture_success rate, crash-free sessions. The experiments
    must not move capture_success or failed-capture rates adversely.
