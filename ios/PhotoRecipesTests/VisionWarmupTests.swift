@@ -253,16 +253,113 @@ final class VisionWarmupTests: XCTestCase {
             revisions: "classify=2"
         )
         let before = VisionWarmup.autoOptimizeTelemetryProps(
-            finishedBefore: true, waitedMs: 0, warmupFinished: true, report: report)
+            finishedBefore: true, waitedMs: 0, warmupFinished: true,
+            flowReady: true, report: report)
         XCTAssertEqual(before["finished_before_ao"], "1")
         XCTAssertEqual(before["waited_ms"], "0")
         XCTAssertEqual(before["requests"], "classify")
+        XCTAssertEqual(before["flow_ready"], "1")
 
         let raced = VisionWarmup.autoOptimizeTelemetryProps(
-            finishedBefore: false, waitedMs: 640, warmupFinished: true, report: report)
+            finishedBefore: false, waitedMs: 640, warmupFinished: true,
+            flowReady: false, report: report)
         XCTAssertEqual(raced["finished_before_ao"], "0")
         XCTAssertEqual(raced["waited_ms"], "640")
         XCTAssertEqual(raced["warmup_duration_ms"], "900")
+        XCTAssertEqual(
+            raced["flow_ready"], "0",
+            "a first run that beat the flow stage must be identifiable")
+    }
+
+    // MARK: - Split readiness (optical flow off the gate)
+
+    func testFlowPending_onlyWhileClaimedAndFlowUnfinished() {
+        // Never claimed (thermal skip): the live path keeps its
+        // pre-warmup behavior — flow is not "pending", it runs inline.
+        XCTAssertFalse(VisionWarmup.opticalFlowPending(
+            warmupClaimed: false, flowFinished: false))
+        XCTAssertFalse(VisionWarmup.opticalFlowPending(
+            warmupClaimed: false, flowFinished: true))
+        // Claimed and landed (success or failure): nothing pending.
+        XCTAssertFalse(VisionWarmup.opticalFlowPending(
+            warmupClaimed: true, flowFinished: true))
+        // Claimed and still running: the one pending case — the live
+        // path must skip its cold flow request.
+        XCTAssertTrue(VisionWarmup.opticalFlowPending(
+            warmupClaimed: true, flowFinished: false))
+    }
+
+    func testReportTelemetry_marksFlowPendingAndOmitsFlowDuration() {
+        let report = VisionWarmup.Report(
+            durationMs: 480,
+            requests: [
+                .init(name: "classify", ok: true, durationMs: 200),
+                .init(name: "subjects", ok: true, durationMs: 180),
+                .init(name: "padded_face", ok: true, durationMs: 40),
+                .init(name: "gpu_stats", ok: true, durationMs: 30),
+                .init(name: "coreml_scorer", ok: true, durationMs: 0),
+            ],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: "classify=2",
+            flowPending: true
+        )
+        let props = report.telemetryProps()
+        XCTAssertEqual(props["flow_pending"], "1")
+        XCTAssertNil(
+            props["optical_flow_ms"],
+            "a pending stage has no duration yet — it arrives on vision_warmup_flow")
+        XCTAssertEqual(
+            props["requests"], "classify,subjects,padded_face,gpu_stats,coreml_scorer")
+    }
+
+    func testReportTelemetry_noFlowPendingPropByDefault() {
+        let report = VisionWarmup.Report(
+            durationMs: 10,
+            requests: [.init(name: "classify", ok: true, durationMs: 8)],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: "classify=2"
+        )
+        XCTAssertNil(report.telemetryProps()["flow_pending"])
+    }
+
+    func testReport_includingFlowResult_mergesAtHistoricalPosition() {
+        let gateReport = VisionWarmup.Report(
+            durationMs: 480,
+            requests: [
+                .init(name: "classify", ok: true, durationMs: 200),
+                .init(name: "subjects", ok: true, durationMs: 180),
+                .init(name: "padded_face", ok: true, durationMs: 40),
+                .init(name: "gpu_stats", ok: true, durationMs: 30),
+                .init(name: "coreml_scorer", ok: true, durationMs: 0),
+            ],
+            ioSurface: true,
+            classifyLongSide: 768,
+            flowLongSide: 256,
+            pixelFormat: "32BGRA",
+            revisions: "classify=2",
+            flowPending: true
+        )
+        let flow = VisionWarmup.RequestResult(
+            name: "optical_flow", ok: true, durationMs: 18_474)
+        let merged = gateReport.includingFlowResult(flow)
+        XCTAssertEqual(
+            merged.warmedNames,
+            "classify,subjects,optical_flow,padded_face,gpu_stats,coreml_scorer")
+        XCTAssertFalse(merged.flowPending)
+        XCTAssertEqual(merged.telemetryProps()["optical_flow_ms"], "18474")
+        XCTAssertNil(merged.telemetryProps()["flow_pending"])
+        // Idempotent: a report already carrying flow is unchanged.
+        XCTAssertEqual(merged.includingFlowResult(flow), merged)
+        // A non-flow result is never merged by this path.
+        let other = VisionWarmup.RequestResult(
+            name: "classify", ok: true, durationMs: 1)
+        XCTAssertEqual(gateReport.includingFlowResult(other), gateReport)
     }
 
     // MARK: - Progress accounting (percent = real stage completions)
@@ -342,5 +439,18 @@ final class VisionWarmupTests: XCTestCase {
         state.begin()
         XCTAssertEqual(state.completedStages, 0)
         XCTAssertTrue(state.isWarming)
+    }
+
+    func testProgress_reaches100OnTheGatingSetAlone() {
+        // The caption's contract after the split gate: advancing exactly
+        // the gating stages (`VisionWarmup.stageCount` — optical flow is
+        // not one of them) reaches 100%, i.e. "ready to optimize", even
+        // while flow is still warming in the background.
+        var state = WarmupProgressState(totalStages: VisionWarmup.stageCount)
+        state.begin()
+        for _ in 0..<VisionWarmup.stageCount { state.advanceStage() }
+        XCTAssertEqual(state.percentComplete, 100)
+        XCTAssertTrue(state.isComplete)
+        XCTAssertFalse(state.isWarming)
     }
 }
