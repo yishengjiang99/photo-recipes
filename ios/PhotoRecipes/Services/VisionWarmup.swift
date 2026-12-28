@@ -1,3 +1,4 @@
+import Combine
 import CoreVideo
 import Foundation
 import Vision
@@ -89,11 +90,24 @@ final class VisionWarmupCompletion: @unchecked Sendable {
 /// - tap-time `refreshNow` also runs `VNGenerateOpticalFlowRequest` at 256
 /// - a faceless frame takes the `PaddedFaceRetry` `CIImage` handler path
 ///
+/// The set covers all four stages of the first real `refreshNow` pass, in
+/// the order the pass runs them (build 104, 2026-12-28: the first optimize
+/// still paid 19,660 ms of inference *after* a 328 ms warmup, because the
+/// old set never touched optical flow or the GPU-stats Metal pipeline):
+///   1. classification (`VNClassifyImageRequest`)
+///   2. subject detection (face / human / animal / saliency batch)
+///   3. optical flow (`VNGenerateOpticalFlowRequest`)
+///   4. GPU stats (`GPUStatsEngine.analyze` — Metal device + pipeline)
+/// `VisionWarmupProgress` counts these stages; 100% means every one is
+/// done, so the first optimize has no first-use cost left to pay.
+///
 /// Warmup now performs those exact requests (same factories, revisions,
 /// options, orientation, pixel format, and downsample sizes) on
 /// IOSurface-backed buffers, off the main thread, without blocking camera
 /// startup. The sensor and the first AO inference wait for warmup so the
-/// compile cannot land inside `stage_inference_ms`.
+/// compile cannot land inside `stage_inference_ms`. The padded-face retry
+/// and optional Core ML scorer load still run before warmup is marked
+/// finished, so a first tap finds those paths warm as well.
 enum VisionWarmup {
     private static let log = Logger(subsystem: "com.ragnus.mvp", category: "VisionWarmup")
     private static let gate = VisionWarmupGate()
@@ -107,6 +121,10 @@ enum VisionWarmup {
     /// Kept for source compatibility with the previous 256 px constant.
     /// Live classification uses `SceneVisionPipeline.classifyAndSubjectsLongSide`.
     static let bufferSize = SceneVisionPipeline.opticalFlowLongSide
+
+    /// Number of warmup stages, in run order. `VisionWarmupProgress`
+    /// derives its percent from this count.
+    static let stageCount = 4
 
     struct RequestResult: Equatable {
         var name: String
@@ -220,12 +238,14 @@ enum VisionWarmup {
         let started = Date()
         var results: [RequestResult] = []
         var ioSurface = false
+        Task { @MainActor in VisionWarmupProgress.shared.begin() }
 
         guard let source = SceneVisionBuffer.makeBGRA(
             width: SceneVisionPipeline.warmupSourceWidth,
             height: SceneVisionPipeline.warmupSourceHeight
         ) else {
             log.error("warmup skipped: could not allocate synthetic buffer")
+            Task { @MainActor in VisionWarmupProgress.shared.finish() }
             finish(report: nil)
             return
         }
@@ -249,17 +269,20 @@ enum VisionWarmup {
             try SceneVisionPipeline.pixelBufferHandler(small)
                 .perform([SceneVisionPipeline.makeClassifyRequest()])
         })
+        Task { @MainActor in VisionWarmupProgress.shared.advanceStage() }
 
         results.append(perform("subjects", on: small) {
             let reqs = SceneVisionPipeline.subjectRequests()
             try SceneVisionPipeline.pixelBufferHandler(small)
                 .perform([reqs.face, reqs.human, reqs.animal, reqs.saliency])
         })
+        Task { @MainActor in VisionWarmupProgress.shared.advanceStage() }
 
         results.append(perform("optical_flow", on: tiny) {
             let request = SceneVisionPipeline.makeOpticalFlowRequest(targetedCVPixelBuffer: tinyB)
             try SceneVisionPipeline.pixelBufferHandler(tiny).perform([request])
         })
+        Task { @MainActor in VisionWarmupProgress.shared.advanceStage() }
 
         results.append(perform("padded_face", on: small) {
             // Exact close-up retry path: padded CIImage + face rectangles.
@@ -268,6 +291,7 @@ enum VisionWarmup {
 
         results.append(warmGPUStats(source))
         results.append(warmCoreMLIfBundled())
+        Task { @MainActor in VisionWarmupProgress.shared.advanceStage() }
 
         let durationMs = Int(Date().timeIntervalSince(started) * 1000)
         let report = Report(
@@ -340,4 +364,65 @@ enum VisionWarmup {
 /// Heap box so the GPU warmup Task can publish a result across the semaphore.
 private final class GPUWarmupBox: @unchecked Sendable {
     var ok = false
+}
+
+// MARK: - Progress
+
+/// Pure stage accounting for the warmup. The percent is completed stages
+/// over total stages — it only moves when a stage actually finishes, and
+/// it can only reach 100 once every stage of the extended set (including
+/// optical flow and GPU stats) is done. No smoothing, no estimates: a
+/// stage that takes 15 s holds the percent still rather than lying.
+struct WarmupProgressState: Equatable {
+    let totalStages: Int
+    private(set) var completedStages = 0
+    private(set) var isWarming = false
+
+    init(totalStages: Int) {
+        self.totalStages = max(0, totalStages)
+    }
+
+    var isComplete: Bool {
+        totalStages > 0 && completedStages >= totalStages
+    }
+
+    var percentComplete: Int {
+        guard totalStages > 0 else { return 100 }
+        return min(100, completedStages * 100 / totalStages)
+    }
+
+    mutating func begin() {
+        completedStages = 0
+        isWarming = true
+    }
+
+    mutating func advanceStage() {
+        guard isWarming else { return }
+        completedStages = min(totalStages, completedStages + 1)
+        if isComplete { isWarming = false }
+    }
+
+    /// Abort path (e.g. the synthetic buffer could not be allocated):
+    /// stop showing progress. The warmup gate is already claimed, so this
+    /// process will not warm up — the indicator must not hang.
+    mutating func finish() {
+        completedStages = totalStages
+        isWarming = false
+    }
+}
+
+/// Published warmup progress for the camera UI (same observation pattern
+/// as `AOBracketCapture`: a `@MainActor` ObservableObject singleton the
+/// view observes directly). Mutated only from `VisionWarmup`, via
+/// main-actor hops off the warmup queue.
+@MainActor
+final class VisionWarmupProgress: ObservableObject {
+    static let shared = VisionWarmupProgress()
+
+    @Published private(set) var state = WarmupProgressState(
+        totalStages: VisionWarmup.stageCount)
+
+    func begin() { state.begin() }
+    func advanceStage() { state.advanceStage() }
+    func finish() { state.finish() }
 }

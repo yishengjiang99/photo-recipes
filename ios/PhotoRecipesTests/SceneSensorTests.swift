@@ -117,6 +117,21 @@ final class SceneSensorTests: XCTestCase {
         XCTAssertNil(result)
     }
 
+    func testRefreshNow_withoutFrames_leavesNoStageTimings() async {
+        // A failed pass must not leave timings behind: the controller reads
+        // `lastRefreshStageTimings` after a failed refreshNow for the fail
+        // event, and a previous pass's numbers would be misattributed.
+        let sensor = SceneSensor()
+        let metering = MeteringSample(
+            exposureSeconds: 1 / 60, iso: 100, aperture: 1.8,
+            exposureTargetOffset: nil, wasCustom: false,
+            fieldOfViewDegrees: 70, fullFrameWidthPx: 1920
+        )
+        _ = await sensor.refreshNow(metering: metering, note: "")
+        let timings = await sensor.lastRefreshStageTimings
+        XCTAssertNil(timings)
+    }
+
     func testIngestAndVisibilityLifecycle() async {
         let sensor = SceneSensor()
         await sensor.start()
