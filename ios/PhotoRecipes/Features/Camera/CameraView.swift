@@ -1510,7 +1510,7 @@ struct CameraView: View {
             // carries the warmup percent instead, so a first tap that lands
             // early reads as "still warming up", not as a hang. At 100% the
             // benefit copy returns.
-            Text(aoCaptionCopy)
+            Text(aoCaptionCopy(mediaMode: mediaMode))
                 .font(AppTheme.caption())
                 .foregroundStyle(AppTheme.inkSecondary)
                 .allowsHitTesting(false)
@@ -1521,8 +1521,9 @@ struct CameraView: View {
 
     /// The one-line caption under the Auto Optimize CTA. Warmup progress
     /// (truthful stage completions from `VisionWarmupProgress`) takes the
-    /// slot only while the warmup is actually running.
-    private var aoCaptionCopy: String {
+    /// slot only while the warmup is actually running. `mediaMode` comes
+    /// from `shutterRow`, which is the only place this caption is shown.
+    private func aoCaptionCopy(mediaMode: MediaMode) -> String {
         if warmupProgress.state.isWarming {
             return "Warming up… \(warmupProgress.state.percentComplete)%"
         }
