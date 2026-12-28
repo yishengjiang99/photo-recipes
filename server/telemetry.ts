@@ -5,7 +5,7 @@
 import crypto from 'node:crypto'
 import type { Express, Request, Response } from 'express'
 import { getMysqlPool, isMysqlConfigured } from './mysql.ts'
-import { REAL_APP, upsertInstallDevice } from './installDevices.ts'
+import { REAL_APP, excludeDevTelemetrySql, isTestInstall, upsertInstallDevice } from './installDevices.ts'
 import { appAnd, appLabel, iosOnlyScope, parseAppParam, type AppScope } from './appFilter.ts'
 
 const BLOCKED_PROP_KEYS = /^(email|e_?mail|phone|password|token|authorization|cookie|image|photo|frame|base64|gps|lat|lng|longitude|latitude|ssn|name|full.?name)$/i
@@ -88,31 +88,41 @@ export type TelemetryRow = {
   ip_hash: string | null
 }
 
+export function tagTestTelemetry(row: TelemetryRow): TelemetryRow {
+  const props = { ...(row.props ?? {}) }
+  const appVersion = typeof props.app_version === 'string' ? props.app_version : null
+  const build = props.build == null ? null : String(props.build)
+  if (!isTestInstall({ anonId: row.anon_id, platform: row.platform, appVersion, build })) return row
+  props.is_test = 1
+  return { ...row, props }
+}
+
 export async function insertTelemetry(row: TelemetryRow): Promise<boolean> {
   const pool = getMysqlPool()
   if (!pool) return false
   try {
+    const tagged = tagTestTelemetry(row)
     const appVersion =
-      row.props && typeof row.props.app_version === 'string'
-        ? String(row.props.app_version).slice(0, 32)
+      tagged.props && typeof tagged.props.app_version === 'string'
+        ? String(tagged.props.app_version).slice(0, 32)
         : null
     await pool.execute(
       `INSERT INTO telemetry_events
         (app, platform, event, anon_id, session_id, app_version, props_json, ip_hash)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        row.app,
-        row.platform,
-        row.event,
-        row.anon_id,
-        row.session_id,
+        tagged.app,
+        tagged.platform,
+        tagged.event,
+        tagged.anon_id,
+        tagged.session_id,
         appVersion,
-        row.props ? JSON.stringify(row.props) : null,
-        row.ip_hash,
+        tagged.props ? JSON.stringify(tagged.props) : null,
+        tagged.ip_hash,
       ],
     )
     try {
-      await upsertInstallDevice(pool, row)
+      await upsertInstallDevice(pool, tagged)
     } catch (err) {
       console.warn('[install_devices] upsert failed:', err instanceof Error ? err.message : err)
     }
@@ -539,8 +549,8 @@ export function dailyActiveDefinition(app: AppScope): string {
         : `real installs of app=${app} on any platform (anon_id × platform, install_devices.is_test=0)`
   const excl =
     app === REAL_APP
-      ? 'Excludes web, other apps (FinalCap/omr), server pseudo-ids and dev builds (1.2 build 50).'
-      : 'Excludes server pseudo-ids and dev builds (1.2 build 50).'
+      ? 'Excludes web, other apps (FinalCap/omr), server pseudo-ids and iOS build-50 dev builds.'
+      : 'Excludes server pseudo-ids and iOS build-50 dev builds.'
   return `DAU = distinct ${who} with ≥1 event that PT calendar day (midnight–midnight America/Los_Angeles, DST-aware). New = install first seen that PT day; returning = first seen earlier. ${excl} anon_id is a per-install UUID in UserDefaults (resets on reinstall).`
 }
 
@@ -809,7 +819,8 @@ export async function fetchSessionStageFunnel(
          COUNT(DISTINCT session_id) AS sessions${eventStages.length ? `,\n         ${selectCols}` : ''}
        FROM telemetry_events
        WHERE session_id IS NOT NULL AND session_id <> ''
-         AND created_at >= FROM_UNIXTIME(?) AND created_at < FROM_UNIXTIME(?)${inApp.and}`,
+         AND created_at >= FROM_UNIXTIME(?) AND created_at < FROM_UNIXTIME(?)${inApp.and}
+         AND ${excludeDevTelemetrySql('')}`,
       [...eventStages, w.startSec, w.endSec, ...inApp.params],
     )) as unknown as [Array<Record<string, number>>]
     if (row) {

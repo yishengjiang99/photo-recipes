@@ -34,11 +34,22 @@ export function parseProps(raw) {
   return {}
 }
 
+/** Unstamped local / CI / simulator iOS binaries report CFBundleVersion 50. */
+export const UNSTAMPED_IOS_DEV_BUILD = '50'
+
+export function isDevTelemetry(props) {
+  const build = propString(props, 'build')
+  if (build === UNSTAMPED_IOS_DEV_BUILD) return true
+  const tagged = propString(props, 'is_test').toLowerCase()
+  return tagged === '1' || tagged === 'true'
+}
+
 export function normalizeEvent(row) {
   if (!row || typeof row !== 'object') return null
   const event = String(row.event || '').trim()
   if (!event) return null
   const props = parseProps(row.props ?? row.props_json)
+  if (isDevTelemetry(props)) return null
   const t = parseTime(row.created_at ?? row.ts ?? row.timestamp ?? row.t)
   return { event, t, props, raw: row }
 }

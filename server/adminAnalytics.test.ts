@@ -283,6 +283,26 @@ test('computeActivation: empty dataset -> not instrumented, no fake zeros-as-rat
 // Capture-ready correlation
 // ---------------------------------------------------------------------------
 
+test('isOptimizeSuccessOutcome accepts iOS ready outcomes and legacy success', () => {
+  assert.equal(A.isOptimizeSuccessOutcome('ready'), true)
+  assert.equal(A.isOptimizeSuccessOutcome('ready_coach_only'), true)
+  assert.equal(A.isOptimizeSuccessOutcome('success'), true)
+  assert.equal(A.isOptimizeSuccessOutcome('cancelled'), false)
+  const rows: Row[] = [
+    ev(START + 10_000, 'optimize_latency_summary', 'ready1', { run_id: 'rr1', outcome: 'ready', total_ms: 800 }),
+    ev(START + 11_000, 'capture_after_optimize', 'ready1', { run_id: 'rr1', classification: 'afterComplete', seconds_after_ready: 2 }),
+    ev(START + 12_000, 'optimize_latency_summary', 'coach1', { run_id: 'rr2', outcome: 'ready_coach_only', total_ms: 700 }),
+    ev(START + 13_000, 'optimize_latency_summary', 'cancel1', { run_id: 'rr3', outcome: 'cancelled', total_ms: 200 }),
+  ]
+  const correlated = A.correlatedCaptureRuns(rows)
+  assert.equal(correlated.successRuns, 2)
+  assert.equal(correlated.capturedRuns, 1)
+  const perf = A.computeOptimizePerformance(rows, [], PERIOD)
+  assert.equal(perf.outcomes.success, 2)
+  assert.equal(perf.outcomes.cancelled, 1)
+  assert.equal(perf.outcomes.other, 0)
+})
+
 test('computeCapture: run_id-correlated ordered funnel; out-of-order and wrong classification excluded', () => {
   const c = A.computeCapture(CUR)
   assert.equal(c.instrumented, true)
@@ -581,6 +601,11 @@ test('HTTP: invalid and excessive ranges -> 400; valid custom range -> 200 with 
     const q = capturedSql.find((c) => /FROM telemetry_events/.test(c.sql) && /ORDER BY created_at/.test(c.sql))
     assert.ok(q)
     assert.equal(q.params[0], 'photo-recipes')
+    assert.match(q.sql, /first_build|props_json, '\$\.build'|\$\.build/)
+    assert.match(q.sql, /is_test/)
+    const installsQ = capturedSql.find((c) => /SELECT anon_id, first_seen_at FROM install_devices/.test(c.sql))
+    assert.ok(installsQ)
+    assert.match(installsQ.sql, /is_test = 0/)
   })
 })
 

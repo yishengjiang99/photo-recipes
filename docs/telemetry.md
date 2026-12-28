@@ -35,6 +35,9 @@ plus `idx_telemetry_created (created_at)` if missing (`ALGORITHM=INPLACE, LOCK=N
 
 - Web: `src/lib/analytics.ts` — `initAnalytics()` / `track(event, props)`
 - iOS: `Analytics.shared.track` → `APIClient.postTelemetry`
+- DEBUG, simulator, and unstamped build-50 binaries do not POST. Ingest
+  still tags any `build=50` iOS row with `is_test=1`, and Admin Analytics
+  / DAU exclude those installs (including historical `1.2 b50` and `2.0 b50`).
 
 ## Auto Optimize analyses
 

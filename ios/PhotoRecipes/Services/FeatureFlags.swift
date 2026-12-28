@@ -17,10 +17,11 @@ extension Analytics: AnalyticsEventSink {}
 /// paywall-value / purchase-telemetry-v2 / optimize-timing workstreams.
 ///
 /// - Safe defaults: UI experiments default ON (their *arms* still gate actual
-///   behavior), purchase telemetry v2 defaults OFF because it changes when the
-///   legacy `purchase_success` event may fire, and the safe-timeout flag
-///   defaults OFF (it only selects a bounded-wait constant; it never shortens
-///   the AE convergence timeout — see docs/activation-experiments.md).
+///   behavior), purchase telemetry v2 defaults ON so `purchase_success` fires
+///   only after StoreKit verification and entitlement activation, and the
+///   safe-timeout flag defaults OFF (it only selects a bounded-wait constant;
+///   it never shortens the AE convergence timeout — see
+///   docs/activation-experiments.md).
 /// - Kill switches are independent of experiment assignment: flipping a kill
 ///   switch disables behavior but NEVER clears a persisted assignment, so
 ///   re-enabling restores the same arm.
@@ -50,10 +51,12 @@ struct FeatureFlags {
         bool("featureFlags.paywallValueExperimentEnabled", default: true)
     }
 
-    /// Default OFF: when ON, the legacy `purchase_success` event is held to the
-    /// same verified + entitlement-activated bar as the v2 events.
+    /// Default ON: `purchase_success` is held to the verified +
+    /// entitlement-activated bar and `purchase_verified` /
+    /// `entitlement_activated` are emitted. An explicit UserDefaults false
+    /// still disables it.
     var purchaseTelemetryV2Enabled: Bool {
-        bool("featureFlags.purchaseTelemetryV2Enabled", default: false)
+        bool("featureFlags.purchaseTelemetryV2Enabled", default: true)
     }
 
     /// Telemetry-only; safe to enable independently of any UI experiment.

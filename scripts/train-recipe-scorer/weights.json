@@ -51,6 +51,11 @@
       "include": false,
       "note": "optimize_undone rejects the applied recipe but does not name a winner, so the row is excluded from multinomial CSV training and counted in the audit."
     },
+    "look_undo": {
+      "weight": 0,
+      "include": false,
+      "note": "look_undone on an auto-applied look, with no later capture/switch/also-try, rejects the AO result without naming a winner. Counted in the audit and excluded from the CSV."
+    },
     "dial_override_recipe_changed": {
       "weight": 0,
       "include": false,

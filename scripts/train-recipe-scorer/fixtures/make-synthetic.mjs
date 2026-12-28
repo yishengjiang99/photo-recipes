@@ -111,6 +111,9 @@ export function syntheticTelemetry({ perRecipe = 12, seedJitter = true } = {}) {
         was_staged: extra.was_staged || '0',
         applied_recipe_id: extra.applied_recipe_id || recipeId,
         scored_recipe_id: extra.scored_recipe_id || recipeId,
+        ...(extra.build ? { build: extra.build } : {}),
+        ...(extra.app_version ? { app_version: extra.app_version } : {}),
+        ...(extra.is_test ? { is_test: extra.is_test } : {}),
       }),
     )
   }
@@ -218,6 +221,26 @@ export function syntheticTelemetry({ perRecipe = 12, seedJitter = true } = {}) {
   t += 60_000
   pushSuccess('run-also-try-empty', 'portrait-pop')
   events.push(ev('also_try_tap', t + 1800, { recipe_id: 'sharp-and-in-focus', from_recipe_id: 'portrait-pop', run_id: '' }))
+
+  t += 60_000
+  pushSuccess('run-look-undo', 'portrait-pop')
+  events.push(
+    ev('look_undone', t + 1500, {
+      look_id: 'warmGlow',
+      recipe_id: 'portrait-pop',
+      run_id: 'run-look-undo',
+      auto_applied: '1',
+      source: 'chip',
+    }),
+  )
+
+  t += 60_000
+  pushSuccess('run-book-library', 'panorama-fit-all')
+  events.push(ev('optimize_photo_captured', t + 1000, { recipe_id: 'panorama-fit-all', run_id: 'run-book-library', seconds_after_ready: '1' }))
+
+  t += 60_000
+  pushSuccess('run-dev-build-50', 'portrait-pop', { build: '50', app_version: '2.0' })
+  events.push(ev('optimize_photo_captured', t + 1000, { recipe_id: 'portrait-pop', run_id: 'run-dev-build-50', seconds_after_ready: '1', build: '50' }))
 
   return events
 }

@@ -13,9 +13,11 @@ test('inlined install_devices DDL matches migrations/004', () => {
   assert.equal(norm(sql), norm(INSTALL_DEVICES_DDL))
 })
 
-test('isTestInstall flags server ids and 1.2(50) dev builds only', () => {
+test('isTestInstall flags server ids and iOS build-50 dev builds only', () => {
   assert.equal(isTestInstall({ anonId: 'server-api-error', platform: 'ios' }), true)
   assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'ios', appVersion: '1.2', build: '50' }), true)
+  assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'ios', appVersion: '2.0', build: '50' }), true)
   assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'ios', appVersion: '1.4', build: '72' }), false)
-  assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'web' }), false)
+  assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'ios', appVersion: '2.0', build: '201' }), false)
+  assert.equal(isTestInstall({ anonId: 'ABCDEFGH-1', platform: 'web', build: '50' }), false)
 })

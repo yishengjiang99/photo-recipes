@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   AUTO_SELECT_CANDIDATES,
+  BOOK_LIBRARY_RECIPES,
   CSV_COLUMNS,
   FEATURE_DIM,
   MIN_FEATURES_V,
@@ -17,9 +18,9 @@ import { auditEvents } from './audit.mjs'
 import { parseCsv, formatCsv } from './csv.mjs'
 import { applyDebiasWeights, top1ExposureFrequency } from './debias.mjs'
 import { exportTrainingRows } from './export.mjs'
-import { loadEventsFromText } from './io.mjs'
+import { isDevTelemetry, loadEventsFromText } from './io.mjs'
 import { isStagedSuccess, joinSuccesses, parseFeatureVector, parseTop3 } from './join.mjs'
-import { classifyDialOverride, labelJoinedRows, loadWeights } from './labels.mjs'
+import { classifyDialOverride, isAutoAppliedLookUndo, labelJoinedRows, loadWeights } from './labels.mjs'
 import {
   expectedCalibrationError,
   fitTemperature,
@@ -48,6 +49,21 @@ test('contract matches SceneFeatures.swift and recipe-scorer-v1.json', () => {
   assert.ok(!AUTO_SELECT_CANDIDATES.includes('exposure-triangle-cheatsheet'))
 })
 
+test('contract stays scoped to BundledPresets.core; PR #199 book recipes are library-only', () => {
+  const bundled = read('ios/PhotoRecipes/Data/BundledPresets.swift')
+  const scene = read('ios/PhotoRecipes/Models/ScenePresets.swift')
+  assert.equal(RECIPE_ORDER.length, 10)
+  assert.match(bundled, /static let core: \[Recipe\]/)
+  assert.match(bundled, /static let book: \[Recipe\]/)
+  for (const id of BOOK_LIBRARY_RECIPES) {
+    assert.equal(RECIPE_ORDER.includes(id), false, id)
+    assert.equal(AUTO_SELECT_CANDIDATES.includes(id), false, id)
+    assert.match(bundled, new RegExp(`id: "${id}"`))
+    assert.match(scene, new RegExp(`recipeId: "${id}"`))
+  }
+  assert.match(bundled, /`core` stays 1:1 with the web catalog and the scorer/)
+})
+
 test('telemetry event and prop names exist in the iOS emitters', () => {
   const controller = read('ios/PhotoRecipes/Services/AutoOptimizeController.swift')
   const serializer = read('ios/PhotoRecipes/Services/AOTelemetrySerializer.swift')
@@ -57,6 +73,7 @@ test('telemetry event and prop names exist in the iOS emitters', () => {
   for (const name of [
     'auto_optimize_success',
     'optimize_undone',
+    'look_undone',
     'optimize_dial_override',
     'features_v',
     'feature_vector',
@@ -78,6 +95,8 @@ test('telemetry event and prop names exist in the iOS emitters', () => {
     assert.match(camera, new RegExp(name))
   }
   assert.match(camera, /joinableRunId/)
+  assert.match(controller, /lookUndoneProps/)
+  assert.match(camera, /lookUndoneProps/)
   assert.match(analytics, /featureVectorMaxPropChars = 512/)
   assert.match(analytics, /longPropKeys: Set<String> = \["feature_vector"\]/)
   assert.match(telemetry, /MAX_PROP_STRING = 200/)
@@ -109,7 +128,7 @@ test('join drops features_v < 4, truncated vectors, library-only recipes, and st
   const joined = joinSuccesses(events)
   assert.ok(joined.drops.features_v_below_min >= 1)
   assert.ok(joined.drops.truncated_feature_vector >= 1)
-  assert.ok(joined.drops.non_candidate_recipe >= 1)
+  assert.ok(joined.drops.non_candidate_recipe >= 2)
   assert.ok(joined.drops.staged_pinned >= 1)
   assert.ok(joined.joined.every((r) => r.featuresV >= 4))
   assert.ok(joined.joined.every((r) => r.features.length === 45))
@@ -202,6 +221,10 @@ test('weak-supervision rules emit winning recipe labels and skip undo/abandon', 
   const undo = labeled.find((r) => r.rule === 'undo')
   assert.equal(undo.include, false)
 
+  const lookUndo = byRule['run-look-undo']
+  assert.equal(lookUndo.rule, 'look_undo')
+  assert.equal(lookUndo.include, false)
+
   const abandoned = labeled.find((r) => r.rule === 'abandoned')
   assert.equal(abandoned.include, false)
 
@@ -232,6 +255,9 @@ test('export CSV has f0..f44,label,weight and audit reports imbalance + exposure
   assert.ok(report.featuresV['4'] >= 1)
   assert.ok(report.drops.truncated_feature_vector >= 1)
   assert.ok(report.drops.staged_pinned >= 1)
+  assert.ok(report.lookUndoJoins >= 1)
+  assert.equal(joinedHasRun(events, 'run-dev-build-50'), false)
+  assert.equal(joinedHasRun(events, 'run-book-library'), false)
   assert.ok(report.warnings.some((w) => w.includes('truncated feature_vector')))
   assert.ok(report.warnings.some((w) => w.includes('staged/pinned')))
   for (const id of AUTO_SELECT_CANDIDATES) {
@@ -343,6 +369,30 @@ test('dummy Core ML weights stay in the test bundle; the app loads RecipeScorer.
   const project = read('ios/project.yml')
   assert.match(project, /path: PhotoRecipes/)
   assert.match(coreml, /UserDefaults.standard.bool\(forKey: useCoreMLDefaultsKey\)/)
+})
+
+function joinedHasRun(events, runId) {
+  return joinSuccesses(events).joined.some((r) => r.runId === runId)
+}
+
+test('look_undone joins by run_id and auto-applied undos are labeled look_undo', () => {
+  const events = loadEventsFromText(syntheticJsonl({ perRecipe: 2 }))
+  const joined = joinSuccesses(events)
+  const row = joined.joined.find((r) => r.runId === 'run-look-undo')
+  assert.ok(row)
+  assert.equal(row.outcomes.lookUndone.length, 1)
+  assert.equal(row.outcomes.lookUndone[0].props.recipe_id, 'portrait-pop')
+  assert.equal(isAutoAppliedLookUndo(row.outcomes.lookUndone[0]), true)
+  const labeled = labelJoinedRows(joined.joined, weights)
+  assert.equal(labeled.find((r) => r.runId === 'run-look-undo')?.rule, 'look_undo')
+})
+
+test('loader drops iOS build-50 / is_test telemetry before join', () => {
+  assert.equal(isDevTelemetry({ build: '50' }), true)
+  assert.equal(isDevTelemetry({ is_test: '1' }), true)
+  assert.equal(isDevTelemetry({ build: '201' }), false)
+  const events = loadEventsFromText(syntheticJsonl({ perRecipe: 2 }))
+  assert.equal(events.some((e) => e.props?.run_id === 'run-dev-build-50'), false)
 })
 
 test('JSONL loader accepts MySQL-shaped props_json rows', () => {

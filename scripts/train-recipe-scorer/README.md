@@ -75,6 +75,7 @@ Outcome events on the same `run_id` (verified against the iOS emitters):
 |---|---|---|
 | `optimize_photo_captured` | `CameraView.playCaptureFeedback` | `run_id`, `recipe_id`, `seconds_after_ready` (≤ 30) |
 | `optimize_undone` | `AutoOptimizeController.undo` | `run_id`, `recipe_id` |
+| `look_undone` | `AutoOptimizeController.undo`, look chip, filter rail | `run_id`, `recipe_id`, `look_id`, `auto_applied`, `source` |
 | `optimize_dial_override` | `AutoOptimizeController.recordPendingOverrideLabel` | `run_id`, `recipe_id`, `recipe_unchanged`, `exposure_delta_stops`, `ev_delta`, `shutter_delta_stops`, `iso_delta_stops`, `wb_kelvin_delta`, `hue_delta`, `saturation_delta`, `luminosity_delta` |
 | `optimize_recipe_switched` | `CameraView.applyStagingIfNeeded` | `run_id`, `from_recipe_id`, `to_recipe_id`, `source` |
 | `also_try_tap` | also-try chip in `CameraView` | `run_id` (parent), `recipe_id` (runner-up), `from_recipe_id` |
@@ -93,7 +94,7 @@ auto-select recipe id.
 | `capture_after_incidental_override` | 0.80 | applied `recipe_id` |
 | `recipe_switched` | 0.90 | `to_recipe_id` |
 | `also_try_tap` | 0.35 | runner-up `recipe_id` on the parent run |
-| `undo` / `abandoned` / override-without-capture | 0 (excluded) | no winner |
+| `undo` / `look_undo` / `abandoned` / override-without-capture | 0 (excluded) | no winner |
 
 **Dial override is not automatically a recipe miss.** The override event
 records the final dial state versus Ready. If `recipe_unchanged=1` and the
@@ -110,8 +111,11 @@ outrank it. Priority when several outcomes share a `run_id`: undo →
 recipe switch → also-try → capture (with override classification) →
 override-only → abandon.
 
-Undo and abandon reject the applied recipe but do not name a winner, so
-they are counted in the audit and left out of the multinomial CSV.
+Undo, auto-applied look undo (no later capture), and abandon reject the
+applied recipe but do not name a winner, so they are counted in the audit
+and left out of the multinomial CSV. Loader drops iOS `build=50` /
+`is_test=1` rows before join. Book / pack library recipes stay outside
+`RECIPE_ORDER` and are dropped as `non_candidate_recipe`.
 
 ## Pipeline
 
