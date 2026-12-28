@@ -12,5 +12,8 @@ struct ContentView: View {
         .environmentObject(EntitlementsStore())
         .environmentObject(APIClient.shared)
         .environmentObject(StoreKitManager(entitlements: EntitlementsStore()))
+        .environmentObject(CameraRouter())
+        .environmentObject(CameraWorkspace())
+        .environmentObject(EditorSessionStore())
         .preferredColorScheme(.dark)
 }

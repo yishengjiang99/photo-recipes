@@ -29,6 +29,8 @@ struct PhotoRecipesApp: App {
             .environmentObject(appModel.api)
             .environmentObject(appModel.storeKit)
             .environmentObject(appModel.cameraRouter)
+            .environmentObject(appModel.cameraWorkspace)
+            .environmentObject(appModel.editorSession)
             .environmentObject(appModel.push)
             .preferredColorScheme(.dark)
             // Paywall sheet is on MainTabView so it observes EntitlementsStore.
@@ -58,6 +60,8 @@ final class AppModel: ObservableObject {
     let entitlements: EntitlementsStore
     let storeKit: StoreKitManager
     let cameraRouter = CameraRouter()
+    let cameraWorkspace = CameraWorkspace()
+    let editorSession = EditorSessionStore()
     let push = PushNotificationManager.shared
 
     init() {

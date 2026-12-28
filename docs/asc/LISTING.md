@@ -178,6 +178,8 @@ not filled twice.
 | 6.7" alternate for `APP_IPHONE_67` (not uploaded) | 1290 × 2796 | `screenshots/en-US/iphone-67-0{1-5}-*.png` |
 | `APP_IPHONE_65` (6.5" iPhone) | 1242 × 2688 | `screenshots/en-US/iphone-65-0{1-5}-*.png` |
 | `APP_IPAD_PRO_3GEN_129` (13" iPad) | 2064 × 2752 | `screenshots/en-US/ipad-13-0{1-5}-*.png` |
+| iPhone Duo outer (not uploaded) | 1398 × 2034 | `screenshots/en-US/iphone-duo-outer-0{1-5}-*.png` |
+| iPhone Duo inner (not uploaded) | 2007 × 2853 | `screenshots/en-US/iphone-duo-inner-0{1-5}-*.png` |
 
 The older sets under `assets/app-store/screenshots/` (build16 HTML mocks, 6.7"/6.1") are
 superseded for ASC upload. Keep them for reference until after upload.

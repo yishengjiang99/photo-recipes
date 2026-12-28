@@ -2,6 +2,8 @@ import SwiftUI
 
 struct LibraryView: View {
     @EnvironmentObject private var entitlements: EntitlementsStore
+    @EnvironmentObject private var router: CameraRouter
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedTag: TechniqueTag?
     @State private var selectedPackId: String?
     @State private var showFavoritesOnly = false
@@ -22,25 +24,75 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        if DuoLayoutPolicy.usesInnerSplit(horizontalSizeClass: horizontalSizeClass) {
+            innerSplitLibrary
+        } else {
+            stackedLibrary
+        }
+    }
+
+    private var stackedLibrary: some View {
         NavigationStack {
-            ZStack {
-                AppTheme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: AppTheme.space5) {
-                        headerRow
-                        titleBlock
-                        FieldCoachPanel(compact: true)
-                        filterRow
-                        packFilterRow
-                        LazyVStack(alignment: .leading, spacing: AppTheme.space5) {
-                            ForEach(visibleSections) { section in
-                                VStack(alignment: .leading, spacing: AppTheme.space3) {
-                                    Text(section.title.uppercased())
-                                        .font(AppTheme.overline())
-                                        .tracking(0.8)
-                                        .foregroundStyle(AppTheme.inkTertiary)
-                                    LazyVStack(spacing: AppTheme.space4) {
-                                        ForEach(section.recipes) { recipe in
+            libraryList(selectsInPlace: false)
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Recipe.self) { recipe in
+                    RecipeDetailView(recipe: recipe)
+                }
+        }
+    }
+
+    /// Inner display: recipe list beside the selected recipe, Mail-style.
+    private var innerSplitLibrary: some View {
+        HStack(spacing: 0) {
+            NavigationStack {
+                libraryList(selectsInPlace: true)
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+            .frame(minWidth: 300, idealWidth: 340, maxWidth: 380)
+            Divider().overlay(AppTheme.border)
+            NavigationStack {
+                if let id = router.librarySelectedRecipeId, let recipe = BundledPresets.recipe(id: id) {
+                    RecipeDetailView(recipe: recipe)
+                } else {
+                    ZStack {
+                        AppTheme.bg.ignoresSafeArea()
+                        Text("Choose a recipe")
+                            .font(AppTheme.bodySm())
+                            .foregroundStyle(AppTheme.inkSecondary)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("duo.library.split")
+    }
+
+    private func libraryList(selectsInPlace: Bool) -> some View {
+        ZStack {
+            AppTheme.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppTheme.space5) {
+                    headerRow
+                    titleBlock
+                    FieldCoachPanel(compact: true)
+                    filterRow
+                    packFilterRow
+                    LazyVStack(alignment: .leading, spacing: AppTheme.space5) {
+                        ForEach(visibleSections) { section in
+                            VStack(alignment: .leading, spacing: AppTheme.space3) {
+                                Text(section.title.uppercased())
+                                    .font(AppTheme.overline())
+                                    .tracking(0.8)
+                                    .foregroundStyle(AppTheme.inkTertiary)
+                                LazyVStack(spacing: AppTheme.space4) {
+                                    ForEach(section.recipes) { recipe in
+                                        if selectsInPlace {
+                                            Button {
+                                                router.librarySelectedRecipeId = recipe.id
+                                            } label: {
+                                                RecipeCard(recipe: recipe)
+                                            }
+                                            .buttonStyle(.plain)
+                                        } else {
                                             NavigationLink(value: recipe) {
                                                 RecipeCard(recipe: recipe)
                                             }
@@ -50,20 +102,16 @@ struct LibraryView: View {
                                 }
                             }
                         }
-                        Text("Educational dials · not a camera controller. Shoot safely.")
-                            .font(AppTheme.caption())
-                            .foregroundStyle(AppTheme.inkTertiary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, AppTheme.space2)
-                            .padding(.bottom, AppTheme.space6)
                     }
-                    .padding(.horizontal, AppTheme.space4)
-                    .padding(.top, AppTheme.space3)
+                    Text("Educational dials · not a camera controller. Shoot safely.")
+                        .font(AppTheme.caption())
+                        .foregroundStyle(AppTheme.inkTertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, AppTheme.space2)
+                        .padding(.bottom, AppTheme.space6)
                 }
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Recipe.self) { recipe in
-                RecipeDetailView(recipe: recipe)
+                .padding(.horizontal, AppTheme.space4)
+                .padding(.top, AppTheme.space3)
             }
         }
     }

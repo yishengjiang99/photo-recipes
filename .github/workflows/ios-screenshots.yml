@@ -48,6 +48,8 @@ jobs:
               "iphone-65": (1242, 2688),
               "iphone-67": (1290, 2796),
               "ipad-13": (2064, 2752),
+              "iphone-duo-outer": (1398, 2034),
+              "iphone-duo-inner": (2007, 2853),
           }
           frames = ["01-hero", "02-auto-optimize-hsl", "03-creative-looks", "04-video-mode", "05-edit-tab"]
           missing = []
@@ -78,6 +80,8 @@ jobs:
             docs/asc/screenshots/en-US/iphone-69-*.png
             docs/asc/screenshots/en-US/iphone-67-*.png
             docs/asc/screenshots/en-US/iphone-65-*.png
+            docs/asc/screenshots/en-US/iphone-duo-outer-*.png
+            docs/asc/screenshots/en-US/iphone-duo-inner-*.png
             docs/asc/screenshots/en-US/ipad-13-*.png
 
   sim-shots:

@@ -19,6 +19,8 @@ final class CameraRouter: ObservableObject {
     @Published var pendingAutoOptimize = false
     /// Push / deep link asked for the Pro sheet (MainTabView presents it via EntitlementsStore).
     @Published var pendingPaywall = false
+    /// Library recipe shown in the inner-display detail pane. Survives fold/unfold.
+    @Published var librarySelectedRecipeId: String?
 
     func openCamera(staging recipe: Recipe, apply: Bool = true, phoneTargets: PhoneTargets? = nil) {
         stagedRecipeId = recipe.id
