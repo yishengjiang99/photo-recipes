@@ -1510,7 +1510,7 @@ struct CameraView: View {
             // carries the warmup percent instead, so a first tap that lands
             // early reads as "still warming up", not as a hang. At 100% the
             // benefit copy returns.
-            Text(aoCaptionCopy)
+            Text(aoCaptionCopy(mediaMode: mediaMode))
                 .font(AppTheme.caption())
                 .foregroundStyle(AppTheme.inkSecondary)
                 .allowsHitTesting(false)
@@ -1521,8 +1521,9 @@ struct CameraView: View {
 
     /// The one-line caption under the Auto Optimize CTA. Warmup progress
     /// (truthful stage completions from `VisionWarmupProgress`) takes the
-    /// slot only while the warmup is actually running.
-    private var aoCaptionCopy: String {
+    /// slot only while the warmup is actually running. `mediaMode` comes
+    /// from `shutterRow`, which is the only place this caption is shown.
+    private func aoCaptionCopy(mediaMode: MediaMode) -> String {
         if warmupProgress.state.isWarming {
             return "Warming up… \(warmupProgress.state.percentComplete)%"
         }
@@ -2694,9 +2695,10 @@ struct CameraView: View {
         await SceneSensor.shared.start()
         await SceneSensor.shared.setVisible(true)
         // Pay Vision's one-time model load now, in the background, so the
-        // first Auto Optimize tap doesn't eat it inside its inference stage
-        // (measured 6.3 s cold vs ~20 ms warm). Once per process: no-op on
-        // camera re-entry and when thermal state skips classification.
+        // first Auto Optimize tap doesn't eat it inside its inference stage.
+        // Once per process: no-op if launch already started warmup, on
+        // camera re-entry, and when thermal state skips classification.
+        // Does not block the first frame or the shutter.
         VisionWarmup.warmUpIfNeeded()
         // Remote config: refresh the recipe scorer's weights for the runs
         // ahead (validated, disk-cached, bundled fallback — see

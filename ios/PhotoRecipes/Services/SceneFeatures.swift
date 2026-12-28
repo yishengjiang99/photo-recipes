@@ -1084,16 +1084,18 @@ enum SceneFeatureExtractor {
         )
         features.recipeIntent = IntentMatcher.match(note: note)
 
-        let small = FrameDownsampler.downsample(pixelBuffer, maxLongSide: 768) ?? pixelBuffer
-        let tiny = FrameDownsampler.downsample(pixelBuffer, maxLongSide: 256) ?? pixelBuffer
+        let small = FrameDownsampler.downsample(
+            pixelBuffer, maxLongSide: SceneVisionPipeline.classifyAndSubjectsLongSide) ?? pixelBuffer
+        let tiny = FrameDownsampler.downsample(
+            pixelBuffer, maxLongSide: SceneVisionPipeline.opticalFlowLongSide) ?? pixelBuffer
 
         // Semantic classification (upright frames → orientation .up).
         // Also captures the raw top-5 labels for the label→recipe mapper.
         if includeClassification {
             let classificationStart = DispatchTime.now().uptimeNanoseconds
             do {
-                let request = VNClassifyImageRequest()
-                try VNImageRequestHandler(cvPixelBuffer: small, orientation: .up, options: [:])
+                let request = SceneVisionPipeline.makeClassifyRequest()
+                try SceneVisionPipeline.pixelBufferHandler(small)
                     .perform([request])
                 let results = request.results ?? []
                 let mapped = SceneLabelMapper.map(results)
@@ -1122,7 +1124,8 @@ enum SceneFeatureExtractor {
 
         // Motion: optical flow on 256px frames, ~100–150 ms apart.
         if let prev = previousPixelBuffer,
-           let prevTiny = FrameDownsampler.downsample(prev, maxLongSide: 256),
+           let prevTiny = FrameDownsampler.downsample(
+            prev, maxLongSide: SceneVisionPipeline.opticalFlowLongSide),
            let prevTS = previousTimestamp {
             let dt = timestamp.seconds - prevTS.seconds
             if dt >= 0.05, dt <= 0.5 {
@@ -1204,11 +1207,12 @@ enum SceneFeatureExtractor {
     }
 
     private static func detectPrimarySubject(pixelBuffer: CVPixelBuffer) -> DetectedSubject {
-        let faceReq = VNDetectFaceRectanglesRequest()
-        let humanReq = VNDetectHumanRectanglesRequest()
-        let animalReq = VNRecognizeAnimalsRequest()
-        let saliencyReq = VNGenerateObjectnessBasedSaliencyImageRequest()
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        let reqs = SceneVisionPipeline.subjectRequests()
+        let faceReq = reqs.face
+        let humanReq = reqs.human
+        let animalReq = reqs.animal
+        let saliencyReq = reqs.saliency
+        let handler = SceneVisionPipeline.pixelBufferHandler(pixelBuffer)
         do {
             try handler.perform([faceReq, humanReq, animalReq, saliencyReq])
         } catch {
@@ -1257,8 +1261,10 @@ enum SceneFeatureExtractor {
     ) -> MotionFeatures? {
         let dt = timestamp.seconds - previousTimestamp.seconds
         guard dt >= 0.05, dt <= 0.5 else { return nil }
-        guard let prevTiny = FrameDownsampler.downsample(previousPixelBuffer, maxLongSide: 256),
-              let tiny = FrameDownsampler.downsample(pixelBuffer, maxLongSide: 256)
+        guard let prevTiny = FrameDownsampler.downsample(
+                previousPixelBuffer, maxLongSide: SceneVisionPipeline.opticalFlowLongSide),
+              let tiny = FrameDownsampler.downsample(
+                pixelBuffer, maxLongSide: SceneVisionPipeline.opticalFlowLongSide)
         else { return nil }
         let width = fullFrameWidthPx ?? Double(CVPixelBufferGetWidth(pixelBuffer))
         let motion = computeMotion(
@@ -1279,8 +1285,8 @@ enum SceneFeatureExtractor {
         fullFrameWidthPx: Double
     ) -> MotionFeatures {
         do {
-            let request = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer: current)
-            try VNImageRequestHandler(cvPixelBuffer: previous, orientation: .up, options: [:])
+            let request = SceneVisionPipeline.makeOpticalFlowRequest(targetedCVPixelBuffer: current)
+            try SceneVisionPipeline.pixelBufferHandler(previous)
                 .perform([request])
             guard let flowPB = (request.results?.first as? VNPixelBufferObservation)?.pixelBuffer else {
                 return MotionFeatures(subjectSpeedPxPerSec: 0, backgroundSpeedPxPerSec: 0, subjectRelativeSpeedPxPerSec: 0)
@@ -1401,9 +1407,9 @@ enum PaddedFaceRetry {
         let canvas = CGRect(x: 0, y: 0, width: e.width, height: e.height)
         let padded = shrunk.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas))
             .cropped(to: canvas)
-        let req = VNDetectFaceRectanglesRequest()
+        let req = SceneVisionPipeline.makeFaceRectanglesRequest()
         do {
-            try VNImageRequestHandler(ciImage: padded, orientation: .up, options: [:]).perform([req])
+            try SceneVisionPipeline.ciImageHandler(padded).perform([req])
         } catch {
             return nil
         }
