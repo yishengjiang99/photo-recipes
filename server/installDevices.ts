@@ -67,10 +67,13 @@ export const IS_TEST_SQL = `(platform = 'server' OR anon_id LIKE 'server-%'
 /** SQL fragment excluding iOS build-50 / tagged test events from a telemetry_events alias. */
 export function excludeDevTelemetrySql(alias = 'e'): string {
   const a = alias ? `${alias}.` : ''
+  // COALESCE keeps missing JSON keys from turning the predicate into NULL.
+  // MySQL WHERE drops NULL rows, which would otherwise exclude every
+  // production iOS event that has no is_test / build prop.
   return `NOT (
     ${a}platform = 'ios' AND (
-      JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.build')) = '50'
-      OR JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.is_test')) IN ('1', 'true')
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.build')), '') = '50'
+      OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${a}props_json, '$.is_test')), '') IN ('1', 'true')
     )
   )`
 }
