@@ -928,10 +928,10 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		173C59D3E3F0ADA46883E4ED /* XCRemoteSwiftPackageReference "facebook-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/facebook/facebook-ios-sdk";
+			repositoryURL = "https://github.com/meta/facebook-ios-sdk";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 18.1.1;
+				minimumVersion = 19.1.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

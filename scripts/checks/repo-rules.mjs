@@ -71,6 +71,32 @@ export function budgets(files) {
   return out
 }
 
+const IOS_XCODE_WORKFLOWS = [
+  '.github/workflows/ios-testflight.yml',
+  '.github/workflows/ios-unit-tests.yml',
+  '.github/workflows/ios-screenshots.yml',
+]
+
+/** iOS jobs must pin the xcode-27 runner and select-xcode-27.sh; no older-SDK fallback. */
+export function iosWorkflowsUseXcode27(files = IOS_XCODE_WORKFLOWS, readFile = read) {
+  const out = []
+  for (const f of files) {
+    const src = readFile(f)
+    if (!src.includes('runs-on: xcode-27')) out.push(`${f} must use runs-on: xcode-27`)
+    if (/\bruns-on:\s*macos-/.test(src)) out.push(`${f} must not run iOS builds on a macos-* image`)
+    if (!src.includes('scripts/select-xcode-27.sh')) out.push(`${f} must call scripts/select-xcode-27.sh`)
+    if (/Xcode_1[0-9]|Xcode_26/.test(src)) out.push(`${f} must not select Xcode 16 or Xcode 26`)
+  }
+  const selector = readFile('scripts/select-xcode-27.sh')
+  if (!selector.includes('exit 1')) out.push('scripts/select-xcode-27.sh must fail when Xcode 27 / iOS 27 SDK is missing')
+  if (/Xcode_1[0-9]|Xcode_26/.test(selector)) out.push('scripts/select-xcode-27.sh must not fall back to Xcode 16 or 26')
+  const deployment = readFile('ios/project.yml')
+  if (!/IPHONEOS_DEPLOYMENT_TARGET:\s*"17\.0"/.test(deployment)) {
+    out.push('ios/project.yml must keep IPHONEOS_DEPLOYMENT_TARGET 17.0')
+  }
+  return out
+}
+
 function walk(dir, exts, acc = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name.startsWith('.')) continue
@@ -86,7 +112,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = walk(path.join(root, 'server'), ['.ts']).filter((f) => !f.endsWith('.test.ts')).map((f) => [path.relative(root, f), readFileSync(f, 'utf8')])
   // AGENT_TEXT_EVAL=1 skips the doc-text rules so ablation conditions with different docs run identical checks.
   const docRules = process.env.AGENT_TEXT_EVAL === '1' ? [] : [...docPathsExist(docs), ...pricesMatch(docs), ...budgets(docs)]
-  const errors = [...serverTestsRegistered(), ...noSecretLogging(code), ...docRules]
+  const errors = [...serverTestsRegistered(), ...noSecretLogging(code), ...iosWorkflowsUseXcode27(), ...docRules]
   for (const e of errors) console.error(`ERROR rules: ${e}`)
   if (errors.length) process.exit(1)
   console.log(`repo rules: ok (${docs.length} agent text files)`)
