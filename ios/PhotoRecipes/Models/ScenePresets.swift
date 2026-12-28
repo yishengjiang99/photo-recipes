@@ -1,12 +1,13 @@
 import Foundation
 
-/// iOS-only rear-camera / video library packs. Like `SelfiePresets`, these
-/// recipes are not in `src/data/presets.ts`, the server recommender, or the
-/// Auto Optimize scorer. `CameraSession.apply(recipe:)` routes them here so
-/// Library / picker Apply writes real camera dials.
+/// Later book pages plus iOS-only rear-camera / video library packs. Like
+/// `SelfiePresets`, these recipes are not in `src/data/presets.ts`, the server
+/// recommender, or the Auto Optimize scorer. `CameraSession.apply(recipe:)`
+/// routes them here so Library / picker Apply writes real camera dials.
 enum ScenePresets {
 
     enum Pack: String, CaseIterable, Identifiable {
+        case book
         case everyday
         case night
         case colorLooks
@@ -16,6 +17,7 @@ enum ScenePresets {
 
         var title: String {
             switch self {
+            case .book: return "More from the book"
             case .everyday: return "Everyday"
             case .night: return "Night"
             case .colorLooks: return "Color looks"
@@ -51,9 +53,68 @@ enum ScenePresets {
         var showGrid: Bool = false
         /// Coach note appended after apply (tripod, freeze, etc.).
         var applyNote: String? = nil
+        /// After the lens switch, hold the settled shutter and ISO (panorama).
+        var lockCurrentExposure: Bool = false
     }
 
-    static let all: [Preset] = everyday + night + colorLooks + video
+    static let all: [Preset] = book + everyday + night + colorLooks + video
+
+    /// Later book pages. Real dials where the phone can set them; long shutters
+    /// clamp to the active format's maximum.
+    static let book: [Preset] = [
+        Preset(
+            recipeId: "panorama-fit-all",
+            pack: .book,
+            targets: PhoneTargets(
+                focusMode: "locked",
+                cameraDevice: "ultrawide"
+            ),
+            applyNote: "Widest rear lens, focus locked, exposure held so each frame matches. ProTune does not stitch panoramas.",
+            lockCurrentExposure: true
+        ),
+        Preset(
+            recipeId: "smooth-water-reflections",
+            pack: .book,
+            targets: PhoneTargets(
+                shutter: "3",
+                iso: "100",
+                focusMode: "continuous"
+            ),
+            isoCap: 200,
+            applyNote: "Tripod, 3s shutter, ISO 100. If this format cannot hold 3s, the shutter clamps to its longest exposure. Daylight usually needs an ND filter; blue hour is easier."
+        ),
+        Preset(
+            recipeId: "motion-blur-water",
+            pack: .book,
+            targets: PhoneTargets(
+                shutter: "1/4",
+                iso: "100",
+                focusMode: "continuous"
+            ),
+            isoCap: 200,
+            applyNote: "Tripod, 1/4s shutter, ISO 100. Slow toward 1/2s if the water still looks frozen. ProTune does not record Live Photos."
+        ),
+        Preset(
+            recipeId: "capture-lightning",
+            pack: .book,
+            targets: PhoneTargets(
+                shutter: "5",
+                iso: "100",
+                focusMode: "continuous"
+            ),
+            isoCap: 400,
+            applyNote: "Shoot from a safe sheltered location. Tripod, 5s shutter, ISO 100. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+        ),
+        Preset(
+            recipeId: "shoot-sunset",
+            pack: .book,
+            targets: PhoneTargets(
+                ev: "-1.0",
+                focusMode: "continuous"
+            ),
+            applyNote: "−1.0 EV holds sunset highlights. Low ISO and a 1/8s start are guidance; check the histogram. This does not lock the warm white balance used by Golden Hour & Sunset."
+        ),
+    ]
 
     static let everyday: [Preset] = [
         Preset(

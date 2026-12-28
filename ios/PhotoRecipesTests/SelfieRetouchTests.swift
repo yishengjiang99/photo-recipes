@@ -54,7 +54,8 @@ final class SelfieRetouchTests: XCTestCase {
             XCTAssertEqual(preset.retouch, preset.retouch.clamped(), preset.lookId)
         }
         XCTAssertEqual(BundledPresets.core.count, 10)
-        XCTAssertEqual(BundledPresets.all.count, BundledPresets.core.count + BundledPresets.selfie.count
+        XCTAssertEqual(BundledPresets.all.count, BundledPresets.core.count + BundledPresets.book.count
+                       + BundledPresets.selfie.count
                        + BundledPresets.everyday.count + BundledPresets.night.count
                        + BundledPresets.colorLooks.count + BundledPresets.video.count)
         XCTAssertEqual(Set(BundledPresets.all.map(\.id)).count, BundledPresets.all.count)
