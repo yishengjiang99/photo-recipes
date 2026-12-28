@@ -480,8 +480,9 @@ enum RecipeExplainer {
 // MARK: - Look suggestion (ported from the v1 heuristic scorer)
 
 /// Suggests a Creative Look with a confidence. ≥ `autoApplyThreshold` the
-/// controller auto-applies it; below that it becomes an Apply/Dismiss chip.
-/// Same behavior contract as the previous heuristic scorer.
+/// controller auto-applies it at `CreativeLookCatalog.autoApplyIntensity`;
+/// below that it becomes an Apply/Dismiss chip at the suggested intensity.
+/// Same look-id contract as the previous heuristic scorer.
 enum LookSuggester {
     static let autoApplyThreshold = 0.6
 

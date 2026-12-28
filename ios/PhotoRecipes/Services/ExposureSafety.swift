@@ -153,6 +153,74 @@ enum ExposureSafetyGuard {
         let n = max(1, Int(abs(stops).rounded()))
         return "Custom exposure came out ~\(n) \(n == 1 ? "stop" : "stops") darker — kept auto exposure"
     }
+
+    /// True when writing this shutter/ISO would already trip the post-apply
+    /// darkening guard. Skip the custom write so the live preview never
+    /// goes near-black and then reverts.
+    static func customExposureWouldTripGuard(
+        shutterSeconds: Double,
+        iso: Float,
+        eAuto: Double,
+        targetEV: Double
+    ) -> Bool {
+        let product = shutterSeconds * Double(iso)
+        guard eAuto.isFinite, eAuto > 0, product.isFinite, product > 0 else { return false }
+        let stops = log2(product / eAuto)
+        let allowed = min(targetEV.isFinite ? targetEV : 0, 0) - maxExtraDarkeningStops
+        return stops < allowed
+    }
+
+    /// Drop custom shutter/ISO so the device stays on continuous auto.
+    static func strippingCustomExposure(_ targets: PhoneTargets) -> PhoneTargets {
+        var t = targets
+        t.exposureDurationSec = nil
+        t.shutter = nil
+        t.iso = nil
+        return t
+    }
+}
+
+// MARK: - AE convergence timing
+
+/// How Auto Optimize waits for continuous AE before metering `E_auto`.
+///
+/// Build 91 timeouts landed at 615–652 ms, just past the old 600 ms cap, and
+/// every timeout was recorded as `optimize_fallback`. A longer wait catches
+/// those near-misses; a timeout whose meter is still close is diagnostic
+/// only; a timeout whose meter is still far must not drive custom exposure.
+enum AEConvergencePolicy {
+    /// Wait budget. The poll loop still exits as soon as AE converges.
+    static let timeoutNanoseconds: UInt64 = 1_000_000_000
+    static let pollNanoseconds: UInt64 = 50_000_000
+    /// Same deadband as `ExposureVerifyLoop.convergenceToleranceEV`.
+    static let convergedOffsetEV: Float = 0.15
+    /// After timeout, a meter this close still anchors `E_auto` — log the
+    /// timeout, do not count it as `optimize_fallback`.
+    static let usableTimeoutOffsetEV: Float = 0.35
+    /// After timeout, a meter this far from target must not drive a custom
+    /// shutter/ISO write (compensation clamps at ±4 stops and can still
+    /// leave the plan stops under).
+    static let untrustworthyOffsetEV: Float = 0.50
+
+    static func isConverged(isAdjustingExposure: Bool, offset: Float) -> Bool {
+        !isAdjustingExposure && offset.isFinite && abs(offset) < convergedOffsetEV
+    }
+
+    /// `optimize_fallback` only when the timeout left a meter that is not
+    /// close enough to trust. A slow-but-settled AE is not a fallback.
+    static func shouldRecordFallback(timedOut: Bool, offset: Float?) -> Bool {
+        guard timedOut else { return false }
+        guard let offset, offset.isFinite else { return true }
+        return abs(offset) >= usableTimeoutOffsetEV
+    }
+
+    /// Custom exposure is safe when AE converged, or timed out but the
+    /// residual offset is still small enough for `compensatedEAuto`.
+    static func meterIsTrustworthy(timedOut: Bool, offset: Float?) -> Bool {
+        guard timedOut else { return true }
+        guard let offset, offset.isFinite else { return false }
+        return abs(offset) < untrustworthyOffsetEV
+    }
 }
 
 // MARK: - (c) Session restart never restores a locked / custom exposure

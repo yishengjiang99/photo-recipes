@@ -51,6 +51,19 @@ struct LookSection: Equatable, Identifiable {
 
 enum CreativeLookCatalog {
     static let defaultIntensity: Double = 0.55
+    /// Auto Optimize's silent apply. Manual picks, the suggested-look chip,
+    /// and voice-forced looks keep `defaultIntensity` (0.55). External
+    /// telemetry (Dec 21–28) showed `look_undone` on 45% of AO runs when
+    /// the auto look landed at 0.45–0.55 on top of an HSL grade.
+    static let autoApplyIntensity: Double = 0.28
+
+    /// Caps a suggested look to the auto-apply strength. Never raises a
+    /// look that was already subtler than the cap.
+    static func forAutoApply(_ look: CreativeLook) -> CreativeLook {
+        var copy = look
+        copy.intensity = min(look.resolvedIntensity, autoApplyIntensity)
+        return copy
+    }
 
     /// Exact V1 ids from server `V1_CREATIVE_LOOK_IDS` / design-handoff-capabilities-comms-v1.
     /// The voice utterance matrix (`ApplyFiltersIntent.lookUtteranceMatrix`) covers exactly these.
