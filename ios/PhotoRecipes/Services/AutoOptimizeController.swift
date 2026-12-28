@@ -878,6 +878,21 @@ final class AutoOptimizeController: ObservableObject {
 
         stageTimer.endStage(.aeConvergence, next: .inference)
         // --- 1. Features -----------------------------------------------------
+        // If warmup is still compiling, wait here rather than letting the
+        // first Vision perform land inside this stage. Camera startup is
+        // never blocked on this wait.
+        let warmupFinishedBefore = VisionWarmup.isFinished
+        let warmupWaitStarted = Date()
+        await VisionWarmup.waitUntilReady()
+        if let warmupProps = VisionWarmup.firstAutoOptimizeTelemetry(
+            finishedBefore: warmupFinishedBefore,
+            waitedMs: Int(Date().timeIntervalSince(warmupWaitStarted) * 1000)
+        ) {
+            var props = warmupProps
+            props["run_id"] = runId
+            props["trigger"] = trigger
+            Analytics.shared.track("vision_warmup_ao", props: props)
+        }
         phase = .sensing("Reading scene…")
         let metering = session.meteringSample()
         // A not-yet-converged meter (timeout) under-reads the light.

@@ -73,6 +73,10 @@ final class AppModel: ObservableObject {
                 || d.bool(forKey: OnboardingStore.completedKey)
         )
         Analytics.shared.bootstrap()
+        // Start Vision model compile at process launch, off the main thread,
+        // so the first Auto Optimize tap is less likely to arrive while the
+        // graphs are still cold. Camera startup does not wait on this.
+        VisionWarmup.warmUpIfNeeded()
         let ents = EntitlementsStore(api: APIClient.shared)
         self.entitlements = ents
         self.storeKit = StoreKitManager(api: APIClient.shared, entitlements: ents)

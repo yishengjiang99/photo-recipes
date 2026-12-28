@@ -336,6 +336,10 @@ actor SceneSensor {
         let cadence = Self.cadence(for: ProcessInfo.processInfo.thermalState)
         let now = Date()
 
+        // Compile Vision on the warmup queue before the first live perform
+        // so a 1 Hz tick cannot race the tap and pay model load itself.
+        await VisionWarmup.waitUntilReady()
+
         // ~5 Hz motion ticks (skipped entirely at .critical).
         if let motionInterval = cadence.motionInterval,
            now.timeIntervalSince(lastMotionRun) >= motionInterval {
@@ -502,6 +506,7 @@ actor SceneSensor {
         self.metering = metering
         meteringAt = Date()
         let pose = pose
+        await VisionWarmup.waitUntilReady()
         if let latest {
             let prev = previousForFlow
             let stats = await GPUStatsEngine.shared.analyze(latest.buffer)
