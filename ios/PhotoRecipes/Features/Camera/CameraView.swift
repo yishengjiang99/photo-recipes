@@ -521,6 +521,11 @@ struct CameraView: View {
             finderChromeLayer(size: size, topChromeH: topChromeH, bottomScrim: bottomScrim, safeTop: safeTop, safeBottom: safeBottom, compact: compact, mediaMode: workspace.finderMediaMode, keyboardLatched: sceneKeyboardLatched, keyboardHeight: keyboardHeight)
             finderTransientLayer(size: size, bottomScrim: bottomScrim, safeBottom: safeBottom, keyboardHeight: keyboardHeight)
         }
+        // Full-bleed finder ignores the safe area, so Duo's side status column
+        // would otherwise cover More, Optimize, and the look rail. Regular
+        // iPhones report zero leading/trailing insets in portrait.
+        .padding(.leading, safe.left)
+        .padding(.trailing, safe.right)
         .ignoresSafeArea()
     }
 
