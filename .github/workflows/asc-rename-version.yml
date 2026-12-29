@@ -1,0 +1,34 @@
+name: ASC rename version (2.0 -> 2.0.2 only, never submits)
+
+# Renames the DEVELOPER_REJECTED App Store version "2.0" of ProTune AI Camera to "2.0.2"
+# via the ASC API, so the record can be reused for the 2.0.2 submission (ASC refuses to
+# delete a version that has an uploaded build). scripts/asc/rename_version.py hard-refuses
+# any other version id, any starting versionString other than "2.0", and any state other
+# than DEVELOPER_REJECTED; its only mutating call is the versionString PATCH, verified by
+# read-back. Never submits, never creates or deletes a version, never touches builds,
+# listings, or review submissions.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: asc-photo-recipes-upload
+  cancel-in-progress: false
+
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename the rejected version 2.0 -> 2.0.2 via ASC API
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          BUNDLE_ID: com.ragnus.mvp
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+          pip install -q PyJWT cryptography requests
+          python3 scripts/asc/rename_version.py
