@@ -26,6 +26,18 @@ export const ARTICLES: ArticleSummary[] = [
     "featured": true
   },
   {
+    "slug": "protune-2-0",
+    "url": "/articles/protune-2-0",
+    "title": "ProTune 2.0: one tap sets the light, grades the color — and now the camera shoots video too",
+    "cardTitle": "ProTune 2.0: Auto Optimize grew up",
+    "cardSummary": "Auto Optimize sets hue, saturation and luminosity along with exposure, the camera records video with the same settings, and an Edit tab handles photos after the shot.",
+    "navLabel": "",
+    "image": "/articles/protune-2-0/card.webp",
+    "imageAlt": "ProTune 2.0, the next version. Cards for Auto Optimize with shutter, ISO, white balance and HSL, Video and Edit, and the library with 14 preset pack recipes and 5 more book recipes.",
+    "date": "2026-12-29",
+    "featured": false
+  },
+  {
     "slug": "protune-scenesensor-perception",
     "url": "/articles/protune-scenesensor-perception",
     "title": "Multi-rate perception in ProTune: how SceneSensor keeps Auto Optimize fresh at tap time",

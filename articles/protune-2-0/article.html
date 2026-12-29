@@ -1,5 +1,5 @@
 ---
-title: "ProTune 2.0: Auto Optimize sets color, the camera shoots video, and photos can be edited after the shot"
+title: "ProTune 2.0: one tap sets the light, grades the color — and now the camera shoots video too"
 slug: protune-2-0
 seoTitle: "ProTune 2.0: Color-Aware Auto Optimize, Video and Editing"
 description: What ProTune 2.0, the next version of the on-device AI camera for iPhone, does: HSL color from Auto Optimize, Video mode, an Edit tab, capture metadata and 19 more recipes.
@@ -11,13 +11,13 @@ heroImage: card.webp
 heroAlt: ProTune 2.0, the next version. Cards for Auto Optimize with shutter, ISO, white balance and HSL, Video and Edit, and the library with 14 preset pack recipes and 5 more book recipes.
 ogImage: og.jpg
 featured: false
-cardTitle: "ProTune 2.0: the next version"
+cardTitle: "ProTune 2.0: Auto Optimize grew up"
 cardSummary: Auto Optimize sets hue, saturation and luminosity along with exposure, the camera records video with the same settings, and an Edit tab handles photos after the shot.
 ---
-<p class="lede">ProTune is an AI camera for iPhone that sets real camera controls instead of laying a filter over the picture. ProTune 2.0 is the next version. In it, one tap on Auto Optimize sets color as well as exposure: it writes explicit hue, saturation and luminosity values for the scene, next to shutter, ISO and white balance. The same version adds a Video mode that records with those camera settings, an Edit tab for working on photos after the shot, capture metadata inside every saved photo, and 19 more recipes in the library. This article walks through what each part does.</p>
+<p class="lede">ProTune 2.0 is here — and Auto Optimize grew up. ProTune is an AI camera for iPhone that sets real camera controls instead of laying a filter over the picture. One tap used to set your exposure; now it grades your color too, writing real hue, saturation and luminosity values next to shutter, ISO and white balance — the settings a photographer would dial in, chosen before you press the shutter, not filtered on after. Kids and pets in motion stay sharp, night shots hold their blacks without crushing them, and the first tap of the day is fast, because the models warm up while you're still framing. The same version adds a Video mode that records with those camera settings, an Edit tab for working on photos after the shot, capture metadata inside every saved photo, and 19 more recipes in the library. This article walks through what each part does.</p>
 
 <div class="prose">
-<h2 id="auto-optimize-sets-color-too">Auto Optimize sets color too</h2>
+<h2 id="auto-optimize-sets-color-too">One tap now sets color as well as light</h2>
 <p>Auto Optimize reads the scene in front of the camera, picks a photo recipe, and writes the camera settings that recipe calls for. In 2.0 the list of settings it writes includes hue, saturation and luminosity, usually shortened to HSL. A color planner chooses those three values from scene signals such as warm or cool bias, clipped highlights, crushed shadows, contrast, light level, food, landscape and night labels, and faces.</p>
 <p>The choices are deliberately conservative. Hue stays at zero on faces. A cool cast nudges the hue a few degrees warmer, and landscapes can nudge slightly cooler. Saturation rises for food and landscapes, falls at night, and stays near neutral on faces. Luminosity lifts dim scenes and crushed shadows and pulls back clipped highlights, without changing the exposure set by shutter and ISO. After a run, the finder shows only the HSL values that actually moved, and Teach Mode ("Why this?") lists them with the other dials. You can override any of the three with the manual dials, which cover a wider range than Auto Optimize uses: hue from -30 to +30 degrees, saturation from 0.50 to 1.50, and luminosity from -0.25 to +0.25.</p>
 <p>The same grade is applied to the live finder and to the saved photo, after any active Creative Look. Creative Looks are capture grades such as Golden Hour, Mono Ink, Teal &amp; Orange, Moody Film and Film Grain, and they keep their own intensity control.</p>
@@ -29,8 +29,8 @@ cardSummary: Auto Optimize sets hue, saturation and luminosity along with exposu
 
 <figure style="margin:28px 0"><img src="/articles/protune-2-0/auto-optimize.jpg" alt="Diagram of one Auto Optimize tap in ProTune 2.0: Vision models warm up in the background from app launch, the tap reads the scene, a recipe and plan set shutter, ISO, EV, white balance, hue, saturation and luminosity, exposure guardrails and a subtle auto look apply, and the result is written to the live finder, the saved still and video, with capture metadata in saved stills." width="1800" height="1180" loading="lazy" decoding="async" style="width:100%;height:auto;border:1px solid #2a2d36;border-radius:14px"><figcaption style="font-size:.85rem;color:#8d8a84;margin-top:8px">What one Auto Optimize tap sets in 2.0, and the checks around it.</figcaption></figure>
 
-<h2 id="the-first-tap-does-not-wait-for-cold-models">The first tap does not wait for cold models</h2>
-<p>Vision models have to be compiled before they run, and doing that work on the first Auto Optimize tap makes that tap slow. In 2.0 the warmup starts at app launch on a background queue, so camera startup is not blocked. It runs the same Vision requests the live Auto Optimize path uses, with the same sizes, pixel format and orientation, including classification, subject detection, the padded face retry and GPU image statistics. Optical flow warms separately in the background.</p>
+<h2 id="the-first-tap-does-not-wait-for-cold-models">The first tap is fast — the models warm up before you shoot</h2>
+<p>Vision models have to be compiled before they run, and doing that work on the first Auto Optimize tap makes that tap slow. In 2.0 the warmup starts at app launch on a background queue, so camera startup is not blocked. It runs the same Vision requests the live Auto Optimize path uses, with the same sizes, pixel format and orientation, including classification, subject detection, the padded face retry and GPU image statistics. Optical flow warms separately in the background, and it never blocks the tap.</p>
 <p>If you tap Auto Optimize while the warmup is still running, the run waits for it to finish rather than compiling models in the middle of the tap. While the warmup runs, the caption under the Auto Optimize button reads "Warming up" with a percentage. The warmup is skipped while the phone is hot enough that the sensing loop would not run classification anyway.</p>
 
 <h2 id="video-mode-with-the-same-camera-settings">Video mode with the same camera settings</h2>
@@ -75,5 +75,5 @@ cardSummary: Auto Optimize sets hue, saturation and luminosity along with exposu
 <p>ProTune 2.0 is built with Xcode 27 and the iOS 27 SDK, and it still runs on iOS 17 and later.</p>
 
 <h2 id="where-protune-is-today">Where ProTune is today</h2>
-<p>ProTune 2.0 is the next version and is not on the App Store yet. The current version of ProTune is on the <a href="https://apps.apple.com/us/app/protune-ai-camera/id6813991381">App Store</a>. For the photography ideas behind the recipes, see <a href="/articles/photo-school">ProTune Photo School</a>.</p>
+<p>ProTune 2.0 is the next version and is not on the App Store yet. The current version of ProTune is on the <a href="https://apps.apple.com/us/app/protune-ai-camera/id6813991381">App Store</a>. For the photography ideas behind the recipes, see <a href="/articles/photo-school">ProTune Photo School</a>. When 2.0 lands, one tap will set the light, grade the color and remember how the shot was made — a photographer's workflow at the speed of a tap.</p>
 </div>
