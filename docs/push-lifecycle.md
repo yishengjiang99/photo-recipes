@@ -6,6 +6,8 @@ client (it links the push registration to the telemetry `anonId`); older builds 
 Auto kill switch + daily monitor enabled (§7).
 Supersedes the experiment memo in [`docs/biz/push-lifecycle.md`](biz/push-lifecycle.md) (Experiment 1 shoot briefs, retired 2026-10-06).
 
+iOS permission (current): the system prompt runs after the first successful Auto Optimize or first capture, never on cold launch or onboarding. Installs that already saw that value and were never asked get the prompt on the next launch. Every launch re-registers for remote notifications and re-posts the APNs token, because the server can prune tokens.
+
 Code: `server/lifecycleSegments.ts` (rules), `server/lifecycleCopy.ts` (Grok copy + guardrails),
 `server/lifecycleEngine.ts` (scheduler, caps, APNs, logging, report), routes in `server/push.ts`,
 tests in `server/lifecycle.test.ts`. iOS: `Services/PushNotificationManager.swift`,

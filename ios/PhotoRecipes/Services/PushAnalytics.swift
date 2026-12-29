@@ -17,6 +17,10 @@ final class PushAnalytics {
         case apnsTokenReceived = "apns_token_received"
         /// Build 23: didFailToRegisterForRemoteNotifications — surfaces on nginx.
         case apnsRegisterFailed = "apns_register_failed"
+        /// POST /api/push/register succeeded (token not included).
+        case pushRegisterOk = "push_register_ok"
+        /// POST /api/push/register failed.
+        case pushRegisterFailed = "push_register_failed"
         /// Lifecycle: tapped a push that opened the Pro sheet.
         case paywallFromPush = "paywall_from_push"
         /// Settings → Tips & offers (Guideline 4.5.4 consent trail).

@@ -82,8 +82,10 @@ final class AppModel: ObservableObject {
         self.storeKit = StoreKitManager(api: APIClient.shared, entitlements: ents)
         push.attach(router: cameraRouter)
         push.configure()
-        // Do NOT request notification permission here — only after first successful capture
-        // (and legacy first Auto Optimize). Never from onboarding / cold open.
+        // Do NOT request notification permission on cold open / onboarding.
+        // The system prompt runs after first Auto Optimize or first capture, and
+        // on launch catch-up for existing installs that already saw that value
+        // but were never asked.
     }
 
     func bootstrap() async {
@@ -93,5 +95,6 @@ final class AppModel: ObservableObject {
         _ = await (entitlementsRefresh, loadProducts, refreshEntitlements)
         // If already authorized from a prior grant, re-register token (no prompt).
         await push.refreshAuthorizationStatus()
+        await push.maybeCatchUpPushPermission(reason: "bootstrap")
     }
 }

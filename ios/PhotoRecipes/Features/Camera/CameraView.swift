@@ -2438,7 +2438,8 @@ struct CameraView: View {
             // (do NOT wait for Photos library write).
             playCaptureFeedback(jpeg: data)
             let isFirstCapture = !PushNotificationManager.shared.hasCompletedFirstCapture
-            // Flags first capture + re-registers an existing grant (no prompt here).
+            // Flags first capture, asks for notification permission if never asked,
+            // and re-registers an existing grant.
             PushNotificationManager.shared.noteFirstSuccessfulCapture()
             let optimizedAtCapture: Bool = {
                 if case .ready = optimizer.phase { return true }

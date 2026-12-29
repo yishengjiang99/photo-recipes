@@ -5,7 +5,9 @@ import UserNotifications
 /// Experiment 1 APNs client: permission after first successful capture
 /// (also after first successful Auto Optimize — whichever comes first),
 /// token register, foreground/tap → deep link `photo-recipes://auto-optimize`.
-/// Never request permission from onboarding / cold open.
+/// Never request permission from onboarding / cold open before the user has seen value.
+/// Existing installs that already completed Auto Optimize or a capture, and were
+/// never asked, get the system prompt on the next launch.
 ///
 /// Build 22: gate `registerForRemoteNotifications` until after
 /// `application(_:didFinishLaunching:)` (and again on scene active).
@@ -40,6 +42,8 @@ final class PushNotificationManager: NSObject, ObservableObject {
     /// Gate: AppDelegate didFinishLaunching / scene active must flip this before APNs register.
     private var appLaunchReady = false
     private var pendingRegisterReason: String?
+    /// Prevents launch catch-up and a simultaneous Auto Optimize / capture from presenting twice.
+    private var permissionPromptInFlight = false
 
     init(api: APIClient = .shared, analytics: PushAnalytics = .shared) {
         self.api = api
@@ -61,6 +65,8 @@ final class PushNotificationManager: NSObject, ObservableObject {
     func noteAppLaunchReady(reason: String) {
         appLaunchReady = true
         cancelD1IfUserReturned()
+        // Server can prune tokens; a cached fingerprint must not skip this launch.
+        forceRegisterAfterAllow = true
         let pending = pendingRegisterReason
         pendingRegisterReason = nil
         Task {
@@ -70,6 +76,7 @@ final class PushNotificationManager: NSObject, ObservableObject {
             } else {
                 await ensureRemoteNotificationRegistration(reason: reason)
             }
+            await maybeCatchUpPushPermission(reason: "launch_\(reason)")
         }
     }
 
@@ -106,13 +113,42 @@ final class PushNotificationManager: NSObject, ObservableObject {
         return parts.count == 4 && parts[1] == environment && parts[2] == appVersion && parts[3] == anonId
     }
 
-    /// Upload unless the exact same token + environment + version + install ID already succeeded.
-    /// Before this fix the cache keyed on the token only, so an update from 1.4 never re-registered
-    /// and the server never linked the 1.5 install ID to the token.
+    /// Upload unless the exact same token + environment + version + install ID already succeeded
+    /// *in this process*. Launch always passes `force: true` because the server can prune tokens.
+    /// Before the fingerprint fix the cache keyed on the token only, so an update from 1.4 never
+    /// re-registered and the server never linked the 1.5 install ID to the token.
     nonisolated static func shouldUploadToken(
         current: String, lastFingerprint: String?, lastOk: Bool, force: Bool
     ) -> Bool {
         force || !lastOk || lastFingerprint != current
+    }
+
+    /// System prompt only after the user has seen value, never on cold open / onboarding.
+    /// `didAsk` is the local "we already presented the dialog" flag.
+    nonisolated static func shouldPromptForPushPermission(
+        onboardingComplete: Bool,
+        hasCompletedFirstCapture: Bool,
+        hasCompletedFirstAutoOptimize: Bool,
+        didAsk: Bool,
+        status: UNAuthorizationStatus
+    ) -> Bool {
+        guard onboardingComplete else { return false }
+        guard hasCompletedFirstCapture || hasCompletedFirstAutoOptimize else { return false }
+        guard !didAsk else { return false }
+        return status == .notDetermined
+    }
+
+    /// Existing TestFlight / App Store installs that already ran Auto Optimize or captured,
+    /// but never saw the system dialog (`requestAuthorization` never ran).
+    nonisolated static func shouldCatchUpPushPermissionOnLaunch(
+        onboardingComplete: Bool,
+        hasCompletedFirstCapture: Bool,
+        hasCompletedFirstAutoOptimize: Bool,
+        didAsk: Bool
+    ) -> Bool {
+        onboardingComplete
+            && (hasCompletedFirstCapture || hasCompletedFirstAutoOptimize)
+            && !didAsk
     }
 
     var hasCompletedFirstCapture: Bool {
@@ -120,15 +156,16 @@ final class PushNotificationManager: NSObject, ObservableObject {
     }
 
     /// Call after Auto Optimize reaches `.ready` successfully.
-    /// Push may also be requested via `noteFirstSuccessfulCapture` (product: after first shutter).
+    /// Asks once if this install has not been prompted yet (including later AOs on
+    /// installs that missed the first-success prompt).
     func noteFirstSuccessfulAutoOptimize() {
         let defaults = UserDefaults.standard
         let wasFirst = !defaults.bool(forKey: Self.hasCompletedFirstAutoOptimizeKey)
         defaults.set(true, forKey: Self.hasCompletedFirstAutoOptimizeKey)
-        // Funnel proposal: no system prompt here — the reminder is *offered* after the first
-        // saved optimized photo (PostSaveCard → requestReminderPermission).
-        // If Allow already happened but server never got a token, keep trying.
-        Task { await ensureRemoteNotificationRegistration(reason: wasFirst ? "first_ao_reregister" : "post_ao_reregister") }
+        Task {
+            await maybeAskPushPermission(reason: wasFirst ? "first_auto_optimize" : "post_auto_optimize")
+            await ensureRemoteNotificationRegistration(reason: wasFirst ? "first_ao_reregister" : "post_ao_reregister")
+        }
     }
 
     /// Call after a successful shutter / `capturePhoto` return (Build 26+ product lock).
@@ -137,13 +174,16 @@ final class PushNotificationManager: NSObject, ObservableObject {
         let defaults = UserDefaults.standard
         let wasFirst = !defaults.bool(forKey: Self.hasCompletedFirstCaptureKey)
         defaults.set(true, forKey: Self.hasCompletedFirstCaptureKey)
-        Task { await ensureRemoteNotificationRegistration(reason: wasFirst ? "first_capture_reregister" : "post_capture_reregister") }
+        Task {
+            await maybeAskPushPermission(reason: wasFirst ? "first_capture" : "post_capture")
+            await ensureRemoteNotificationRegistration(reason: wasFirst ? "first_capture_reregister" : "post_capture_reregister")
+        }
     }
 
     // MARK: - Permission (not on install/launch / onboarding)
 
-    /// User tapped "Remind me tomorrow" after a saved optimized photo — the only place
-    /// the system notification prompt is shown (ask after value, with a concrete benefit).
+    /// User tapped "Remind me tomorrow" after a saved optimized photo.
+    /// Secondary path: the primary prompt is after first Auto Optimize or first capture.
     func requestReminderPermission(source: String) async {
         Analytics.shared.track("reminder_offer_accept", props: ["source": source])
         await maybeAskPushPermission(reason: source)
@@ -154,15 +194,23 @@ final class PushNotificationManager: NSObject, ObservableObject {
         await maybeAskPushPermission(reason: "legacy_ao_entry")
     }
 
-    /// Shared gate: never prompts on cold open / onboarding.
-    func maybeAskPushPermission(reason: String) async {
-        guard hasCompletedFirstCapture || hasCompletedFirstAutoOptimize else { return }
-        guard !didAskPushPermission else {
-            await ensureRemoteNotificationRegistration(reason: "reask_gate")
-            return
-        }
+    /// Catch-up for installs that already saw value on an older build that never called
+    /// `requestAuthorization` (prompt was gated behind the PostSaveCard reminder tap).
+    func maybeCatchUpPushPermission(reason: String) async {
+        guard Self.shouldCatchUpPushPermissionOnLaunch(
+            onboardingComplete: OnboardingStore.hasCompleted,
+            hasCompletedFirstCapture: hasCompletedFirstCapture,
+            hasCompletedFirstAutoOptimize: hasCompletedFirstAutoOptimize,
+            didAsk: didAskPushPermission
+        ) else { return }
+        await maybeAskPushPermission(reason: reason)
+    }
 
-        print("[Push] maybeAskPushPermission reason=\(reason)")
+    /// Shared gate: never prompts on cold open / onboarding, or before first value.
+    func maybeAskPushPermission(reason: String) async {
+        guard OnboardingStore.hasCompleted else { return }
+        guard hasCompletedFirstCapture || hasCompletedFirstAutoOptimize else { return }
+
         await refreshAuthorizationStatus(requestTokenIfAuthorized: false)
         if authorizationStatus == .authorized || authorizationStatus == .provisional {
             UserDefaults.standard.set(true, forKey: Self.didAskPushPermissionKey)
@@ -177,8 +225,25 @@ final class PushNotificationManager: NSObject, ObservableObject {
             syncPushOptIn(false)
             return
         }
+        guard Self.shouldPromptForPushPermission(
+            onboardingComplete: OnboardingStore.hasCompleted,
+            hasCompletedFirstCapture: hasCompletedFirstCapture,
+            hasCompletedFirstAutoOptimize: hasCompletedFirstAutoOptimize,
+            didAsk: didAskPushPermission,
+            status: authorizationStatus
+        ) else {
+            if didAskPushPermission {
+                await ensureRemoteNotificationRegistration(reason: "reask_gate")
+            }
+            return
+        }
+        guard !permissionPromptInFlight else { return }
+        permissionPromptInFlight = true
+        defer { permissionPromptInFlight = false }
 
-        analytics.track(.pushPermissionPromptShown)
+        print("[Push] maybeAskPushPermission reason=\(reason)")
+        analytics.track(.pushPermissionPromptShown, properties: ["reason": reason])
+        Analytics.shared.track("push_permission_prompt_shown", props: ["reason": reason])
         // Mark asked only after we present the system dialog (not before).
         do {
             let granted = try await UNUserNotificationCenter.current()
@@ -186,19 +251,28 @@ final class PushNotificationManager: NSObject, ObservableObject {
             UserDefaults.standard.set(true, forKey: Self.didAskPushPermissionKey)
             await refreshAuthorizationStatus(requestTokenIfAuthorized: false)
             if granted {
-                analytics.track(.pushPermissionAccepted)
+                analytics.track(.pushPermissionAccepted, properties: ["reason": reason])
+                Analytics.shared.track("push_permission_accepted", props: ["reason": reason])
                 forceRegisterAfterAllow = true
                 syncPushOptIn(true)
                 scheduleEngagementLocalNotifications()
                 // Critical path: Allow → APNs token → POST /api/push/register.
                 requestAPNsDeviceToken(reason: "permission_accepted")
             } else {
-                analytics.track(.pushPermissionDenied)
+                analytics.track(.pushPermissionDenied, properties: ["reason": reason])
+                Analytics.shared.track("push_permission_denied", props: ["reason": reason])
                 syncPushOptIn(false)
             }
         } catch {
             UserDefaults.standard.set(true, forKey: Self.didAskPushPermissionKey)
-            analytics.track(.pushPermissionDenied, properties: ["error": error.localizedDescription])
+            analytics.track(.pushPermissionDenied, properties: [
+                "reason": reason,
+                "error": error.localizedDescription,
+            ])
+            Analytics.shared.track("push_permission_denied", props: [
+                "reason": reason,
+                "error": String(error.localizedDescription.prefix(200)),
+            ])
         }
     }
 
@@ -265,6 +339,10 @@ final class PushNotificationManager: NSObject, ObservableObject {
                 "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?",
             ]
         )
+        Analytics.shared.track("apns_token_received", props: [
+            "len": "\(hex.count)",
+            "environment": Self.apnsEnvironment,
+        ])
         Task { await registerTokenWithServer(hex) }
     }
 
@@ -279,6 +357,10 @@ final class PushNotificationManager: NSObject, ObservableObject {
                 "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?",
             ]
         )
+        Analytics.shared.track("apns_register_failed", props: [
+            "error": String(msg.prefix(200)),
+            "environment": Self.apnsEnvironment,
+        ])
         // Retries continue via requestAPNsDeviceToken's scheduled loop.
     }
 
@@ -309,11 +391,21 @@ final class PushNotificationManager: NSObject, ObservableObject {
             defaults.set(true, forKey: lastServerRegisterOkKey)
             forceRegisterAfterAllow = false
             print("[Push] /api/push/register ok env=\(Self.apnsEnvironment)")
+            analytics.track(.pushRegisterOk, properties: ["environment": Self.apnsEnvironment])
+            Analytics.shared.track("push_register_ok", props: ["environment": Self.apnsEnvironment])
             syncPushOptIn(true)
             scheduleEngagementLocalNotifications()
         } catch {
             defaults.set(false, forKey: lastServerRegisterOkKey)
             print("[Push] /api/push/register fail: \(error.localizedDescription)")
+            analytics.track(.pushRegisterFailed, properties: [
+                "environment": Self.apnsEnvironment,
+                "error": String(error.localizedDescription.prefix(200)),
+            ])
+            Analytics.shared.track("push_register_failed", props: [
+                "environment": Self.apnsEnvironment,
+                "error": String(error.localizedDescription.prefix(200)),
+            ])
             scheduleServerRegisterBackoff(hex: hex)
         }
     }
@@ -349,11 +441,29 @@ final class PushNotificationManager: NSObject, ObservableObject {
                     UserDefaults.standard.set(true, forKey: lastServerRegisterOkKey)
                     forceRegisterAfterAllow = false
                     print("[Push] /api/push/register ok (backoff) env=\(Self.apnsEnvironment)")
+                    analytics.track(.pushRegisterOk, properties: [
+                        "environment": Self.apnsEnvironment,
+                        "backoff": "1",
+                    ])
+                    Analytics.shared.track("push_register_ok", props: [
+                        "environment": Self.apnsEnvironment,
+                        "backoff": "1",
+                    ])
                     syncPushOptIn(true)
                     scheduleEngagementLocalNotifications()
                     return
                 } catch {
                     print("[Push] /api/push/register backoff fail: \(error.localizedDescription)")
+                    analytics.track(.pushRegisterFailed, properties: [
+                        "environment": Self.apnsEnvironment,
+                        "backoff": "1",
+                        "error": String(error.localizedDescription.prefix(200)),
+                    ])
+                    Analytics.shared.track("push_register_failed", props: [
+                        "environment": Self.apnsEnvironment,
+                        "backoff": "1",
+                        "error": String(error.localizedDescription.prefix(200)),
+                    ])
                 }
             }
             requestAPNsDeviceToken(reason: "register_backoff_exhausted")
