@@ -59,6 +59,8 @@ const EVENT_ALLOWLIST = new Set([
   // Build 23: APNs registration observability (iOS → nginx)
   'apns_token_received',
   'apns_register_failed',
+  'push_register_ok',
+  'push_register_failed',
   // Lifecycle: Settings → "Tips & offers" toggle (Guideline 4.5.4 consent trail)
   'push_marketing_opt_in',
   'push_marketing_opt_out',
