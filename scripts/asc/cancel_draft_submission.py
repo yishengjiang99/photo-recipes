@@ -88,16 +88,48 @@ def get_all(path):
     return out
 
 
+def get_all_with_included(path):
+    """Follow pagination; return (data list, {(type, id): resource} from `included`)."""
+    out, included = [], {}
+    url = path
+    while url:
+        _, page = api("GET", url)
+        out.extend(page.get("data", []))
+        for res in page.get("included", []) or []:
+            included[(res.get("type"), res.get("id"))] = res
+        nxt = (page.get("links") or {}).get("next")
+        url = nxt[len(BASE):] if nxt and nxt.startswith(BASE) else None
+    return out, included
+
+
 def submission_items(sub_id):
-    items = get_all(f"/v1/reviewSubmissions/{sub_id}/items?limit=200")
+    # The plain items list does NOT populate the appStoreVersion relationship
+    # linkage (observed in run 52431707308: version_id=None for every item,
+    # a false negative). Request include=appStoreVersion so ASC returns the
+    # linkage plus the full version resources under `included`; if linkage is
+    # still absent, fall back to the relationship's `related` link, whose URL
+    # tail is the version id.
+    items, included = get_all_with_included(
+        f"/v1/reviewSubmissions/{sub_id}/items?include=appStoreVersion&limit=200")
     out = []
     for it in items:
         rels = it.get("relationships", {}) or {}
-        ver = (rels.get("appStoreVersion") or {}).get("data") or {}
+        ver_rel = rels.get("appStoreVersion") or {}
+        ver = ver_rel.get("data") or {}
+        version_id = ver.get("id")
+        if not version_id:
+            related = ((ver_rel.get("links") or {}).get("related") or "").rstrip("/")
+            if related:
+                version_id = related.rsplit("/", 1)[-1] or None
+        version_string = None
+        if version_id:
+            res = included.get(("appStoreVersions", version_id)) or {}
+            version_string = (res.get("attributes") or {}).get("versionString")
         other = [k for k, v in rels.items()
                  if k != "appStoreVersion" and (v or {}).get("data")]
         out.append({"item_id": it["id"], "state": it.get("attributes", {}).get("state"),
-                    "version_id": ver.get("id"), "other_relationships": other})
+                    "version_id": version_id, "version_string": version_string,
+                    "other_relationships": other})
     return out
 
 
@@ -128,7 +160,7 @@ def main():
               f"items={len(items)} contains_2_0={has_target}")
         for i in items:
             print(f"      item {i['item_id']} state={i['state']} version_id={i['version_id']} "
-                  f"other={i['other_relationships']}")
+                  f"version_string={i['version_string']} other={i['other_relationships']}")
         if has_target:
             containing.append((s, a, items))
 
