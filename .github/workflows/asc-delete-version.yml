@@ -1,0 +1,39 @@
+name: ASC delete version (2.0 only, never submits)
+
+# Deletes the DEVELOPER_REJECTED App Store version "2.0" of ProTune AI Camera via the ASC API.
+# The version occupies the single editable slot and blocks creating the next version.
+# scripts/asc/delete_version.py hard-refuses any version_string other than "2.0" and any
+# state other than DEVELOPER_REJECTED, deletes only that one version, and verifies by read-back.
+# Never submits, never creates a version, never touches review submissions.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_string:
+        description: App Store version to delete (script refuses anything but "2.0")
+        required: true
+        type: string
+        default: "2.0"
+
+concurrency:
+  group: asc-photo-recipes-upload
+  cancel-in-progress: false
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete the rejected version via ASC API
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          BUNDLE_ID: com.ragnus.mvp
+          VERSION_STRING: ${{ inputs.version_string }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+          pip install -q PyJWT cryptography requests
+          python3 scripts/asc/delete_version.py
