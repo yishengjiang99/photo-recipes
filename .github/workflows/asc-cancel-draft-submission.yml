@@ -3,10 +3,11 @@ name: ASC cancel draft submission holding 2.0 (never submits)
 # Cancels the DRAFT reviewSubmission that accidentally captured ProTune version "2.0"
 # (owner tapped "Add for Review" 2026-12-28 18:07 PT), which flipped the version's API
 # state to READY_FOR_REVIEW and blocks the guarded delete of the rejected 2.0 version.
-# scripts/asc/cancel_draft_submission.py cancels ONLY a READY_FOR_REVIEW draft whose sole
+# scripts/asc/cancel_draft_submission.py frees ONLY a READY_FOR_REVIEW draft whose sole
 # item is the 2.0 version; it aborts if 2.0 sits in any submitted/live submission or shares
-# a draft with other items. ASC cancel = PATCH reviewSubmissions {canceled: true} (the API
-# has no DELETE for submissions). Never submits, never deletes a version.
+# a draft with other items. Freeing = DELETE the draft's sole reviewSubmissionItem (PATCH
+# canceled=true 409s on never-submitted drafts; the submission shell stays, empty and
+# harmless). Never submits, never deletes a version.
 
 on:
   workflow_dispatch:

@@ -8,9 +8,15 @@ READY_FOR_REVIEW. The guarded delete_version.py refuses to delete a version in
 that state. Canceling the draft returns the version to DEVELOPER_REJECTED so the
 delete can proceed.
 
-How ASC cancel works: the App Store Connect API has no DELETE for
-reviewSubmissions; cancellation is PATCH /v1/reviewSubmissions/{id} with
-attributes.canceled=true (same mechanism as asc-cancel-stuck-submissions.yml).
+How the draft is freed: PATCH /v1/reviewSubmissions/{id} with canceled=true is
+only for submissions that were actually submitted — for this never-submitted
+draft it returns 409 "Resource is not in cancellable state" (observed in run
+52432290649), and DELETE on the submission itself is refused for drafts. The
+API operation that releases the version is DELETE
+/v1/reviewSubmissionItems/{item_id} (App Store Connect API 1.7+) — the API
+equivalent of the minus button in the ASC web UI. Removing the draft's sole
+item returns the version to DEVELOPER_REJECTED and leaves an empty draft
+shell behind (same as the September shells, which are harmless).
 
 Hard safety rails (this script refuses to do anything else):
 - The target is exactly one appStoreVersion id (baked in below); the script first
@@ -24,11 +30,11 @@ Hard safety rails (this script refuses to do anything else):
   (WAITING_FOR_REVIEW, IN_REVIEW, UNRESOLVED_ISSUES, CANCELING, ...) -> ABORT.
 - Historical submissions (COMPLETE) that mention 2.0 are noted and left alone.
 - Submissions that do not contain 2.0 (e.g. the September drafts) are untouched.
-- The only mutating call is PATCH /v1/reviewSubmissions/{id} (canceled=true),
-  enforced in api().
-- After canceling, the submission is polled to a terminal state and the version
-  list is read back and printed (2.0's state is informational here; the delete
-  workflow performs its own guarded check).
+- The only mutating call is DELETE /v1/reviewSubmissionItems/{item_id} for the
+  single qualifying item, enforced in api().
+- After the removal, the submission's item list is re-read (must be empty) and
+  the version list is read back and printed (2.0's state is informational
+  here; the delete workflow performs its own guarded check).
 
 Env: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_P8,
      BUNDLE_ID (com.ragnus.mvp)
@@ -56,13 +62,12 @@ def token() -> str:
 
 
 def api(method, path, body=None, allow=()):
-    if method not in ("GET", "PATCH"):
+    if method not in ("GET", "DELETE"):
         raise AssertionError(f"refusing unexpected method: {method} {path}")
-    if method == "PATCH":
-        assert path.startswith("/v1/reviewSubmissions/") and path.count("/") == 3, \
+    if method == "DELETE":
+        assert path.startswith("/v1/reviewSubmissionItems/") and path.count("/") == 3, \
             f"refusing unexpected mutating call: {method} {path}"
-        assert body and body.get("data", {}).get("attributes", {}).get("canceled") is True, \
-            "PATCH is only ever a cancel (canceled=true)"
+        assert body is None, "item removal takes no body"
     r = requests.request(method, BASE + path, timeout=120,
                          data=json.dumps(body) if body is not None else None,
                          headers={"Authorization": "Bearer " + token(),
@@ -177,32 +182,36 @@ def main():
         if len(items) != 1 or items[0]["version_id"] != TARGET_VERSION_ID or items[0]["other_relationships"]:
             raise SystemExit(
                 f"ABORT: draft {s['id']} contains 2.0 plus other items ({items}) — canceling nothing")
-        to_cancel.append(s["id"])
+        to_cancel.append((s["id"], items[0]["item_id"]))
 
     if not to_cancel:
         print("NO_DRAFT_CONTAINS_2_0 — nothing to cancel")
-    for sid in to_cancel:
-        status, resp = api("PATCH", f"/v1/reviewSubmissions/{sid}",
-                           {"data": {"type": "reviewSubmissions", "id": sid,
-                                     "attributes": {"canceled": True}}})
-        print(f"CANCEL {sid} -> PATCH {status}: {json.dumps(resp)[:300]}")
-        for attempt in range(30):
-            _, sref = api("GET", f"/v1/reviewSubmissions/{sid}")
-            st = (sref.get("data") or {}).get("attributes", {}).get("state")
-            print(f"  poll {attempt + 1}: {st}")
-            if st == "COMPLETE":
+    for sid, item_id in to_cancel:
+        status, resp = api("DELETE", f"/v1/reviewSubmissionItems/{item_id}",
+                           allow=(404,))
+        print(f"REMOVE_ITEM {item_id} from {sid} -> DELETE {status}: "
+              f"{json.dumps(resp)[:300]}")
+        remaining = submission_items(sid)
+        print(f"  items after removal: {len(remaining)} {remaining}")
+        if remaining:
+            raise SystemExit(
+                f"ABORT: submission {sid} still has items after removal: {remaining}")
+        print(f"ITEM_REMOVED {item_id} from {sid}; draft is now an empty shell")
+        for attempt in range(12):
+            _, vref = api("GET", f"/v1/appStoreVersions/{TARGET_VERSION_ID}")
+            vst = (vref.get("data") or {}).get("attributes", {}).get("appStoreState")
+            print(f"  version poll {attempt + 1}: {vst}")
+            if vst == "DEVELOPER_REJECTED":
                 break
             time.sleep(10)
-        else:
-            raise SystemExit(f"ABORT: submission {sid} did not reach COMPLETE after cancel")
-        print(f"CANCELED {sid}")
 
     _, vers = api("GET", f"/v1/apps/{app_id}/appStoreVersions?filter[platform]=IOS&limit=200")
     print("VERSIONS AFTER:")
     for ver in vers.get("data", []):
         a = ver["attributes"]
         print(f"  {a.get('versionString')} {a.get('appStoreState')} {ver['id']}")
-    print("CANCEL_DRAFT_DONE", ",".join(to_cancel) if to_cancel else "(none needed)")
+    print("CANCEL_DRAFT_DONE", ",".join(sid for sid, _ in to_cancel)
+          if to_cancel else "(none needed)")
 
 
 if __name__ == "__main__":
