@@ -20,7 +20,7 @@ tests in `server/lifecycle.test.ts`. iOS: `Services/PushNotificationManager.swif
 | Token registration | `POST /api/push/register` (+ `DELETE`), dual-written to `server/data/push-prefs.json` and MySQL `devices`/`push_tokens`. |
 | Prefs | `GET/PUT /api/push/prefs` — opt-in, quiet hours (default 21:00–07:00 local), weekly cap, time zone. |
 | Scheduler | `/etc/cron.d/photo-recipes-push-tick` → `POST /api/push/tick` every 10 min. **Live** (`PUSH_EXP1_ENABLED=true`): D1 return + evening "come shoot" nudges, static copy, ≤1/day, ≤3/week (free) / 5 (Pro). |
-| Dead tokens | 410 / `Unregistered` pruned. `BadDeviceToken` was not. |
+| Dead tokens | 410 / `Unregistered` / `BadDeviceToken` / `DeviceTokenNotForTopic` / local `invalid_device_token` pruned. |
 | iOS permission | Asked at a value moment: PostSaveCard "Remind me tomorrow" after the first saved optimized photo (never on launch / onboarding). |
 | iOS local notifications | One D1 reminder + a **daily** 17:30 "Golden hour" repeat (exceeded a 3/week cap). |
 | Tap handling | Every tap opened Auto Optimize; open tracked as `push_opened` without a send id. |
@@ -78,7 +78,7 @@ need *Settings → Notifications → Tips & offers* (off by default) — App Rev
 | Dedupe | `(install, dedupeKey)` once ever |
 | Per tick | ≤200 real sends |
 | Opt-out | `pushOptIn=false` → nothing; marketing off → no promotional |
-| Uninstall | APNs 410 / `Unregistered` / `BadDeviceToken` → token pruned everywhere |
+| Uninstall / bad token | APNs 410 / `Unregistered` / `BadDeviceToken` / `DeviceTokenNotForTopic` / local `invalid_device_token` → token pruned everywhere and never retried |
 | Kill switch | `PUSH_KILL_SWITCH=true` (env) or `POST /api/push/lifecycle/ops {"killSwitch":true}` (runtime). Stops lifecycle **and** legacy nudges. |
 | Mode | `PUSH_LIFECYCLE_MODE` = `off` · `dry_run` (**default**) · `sandbox` (only Xcode-debug sandbox tokens) · `allowlist` (only guest ids in `PUSH_LIFECYCLE_ALLOWLIST`, e.g. your TestFlight phone) · `live`. Runtime ops can only downgrade the env mode. |
 
@@ -136,7 +136,7 @@ PUSH_EXP1_ENABLED in `/etc/photo-recipes.env`, backup kept, restart), `kill_swit
 the runtime kill switch on and logs `lifecycle_auto_kill_switch` when, since go-live and within 7 days,
 distinct installs sending `push_opt_out` / `push_marketing_opt_out` exceed **2%** of push-enabled
 installs (minimum 2 installs, `PUSH_GUARD_MIN_OPTOUTS`), or when more than **20%** of real APNs
-attempts in 24 h fail (minimum 10 attempts; 410/Unregistered/BadDeviceToken uninstalls excluded).
+attempts in 24 h fail (minimum 10 attempts; 410/Unregistered/BadDeviceToken/DeviceTokenNotForTopic/`invalid_device_token` excluded so one bad device cannot trip the switch).
 Clear it with `kill_switch_off` after review.
 
 **Daily monitor**: the same workflow runs on a schedule at 10:00 PT (`monitor`): guard + report

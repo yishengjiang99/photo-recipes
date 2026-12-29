@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isValidApnsDeviceToken } from './apns.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DATA_DIR = path.resolve(__dirname, 'data')
@@ -245,7 +246,6 @@ export function updatePushPrefs(
   return next
 }
 
-const HEX_TOKEN = /^[0-9a-fA-F]{64,}$/
 const EXPECTED_BUNDLE = 'com.ragnus.mvp'
 
 export function registerApnsToken(
@@ -264,8 +264,8 @@ export function registerApnsToken(
 ): PushPrefs {
   if (input.platform !== 'ios') throw new Error('platform must be "ios"')
   const token = typeof input.token === 'string' ? input.token.trim() : ''
-  if (!HEX_TOKEN.test(token)) {
-    throw new Error('token must be hex device token (≥64 chars)')
+  if (!isValidApnsDeviceToken(token)) {
+    throw new Error('token must be even-length hex device token (≥64 chars)')
   }
   const bundleId =
     typeof input.bundleId === 'string' ? input.bundleId.trim() : ''

@@ -17,13 +17,14 @@
  *    user's quiet hours, both in the install's own time zone.
  *  - Dedupe: a (install, dedupeKey) pair is sent at most once, ever.
  *  - Consent: feature pushes need push permission; promotional pushes also need marketingOptIn.
- *  - Dead tokens: APNs 410 / Unregistered / BadDeviceToken → token pruned, install skipped.
+ *  - Dead tokens: APNs 410 / Unregistered / BadDeviceToken / DeviceTokenNotForTopic /
+ *    invalid_device_token → token pruned, install skipped. These do not count toward the auto kill switch.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { sendApns, isApnsEnvPresent, type ApnsPayload } from './apns.ts'
+import { sendApns, isApnsEnvPresent, isPermanentApnsTokenFailure, type ApnsPayload } from './apns.ts'
 import { findEntitlementByGuestId } from './entitlements.ts'
 import { getMysqlPool } from './mysql.ts'
 import { listAllPushPrefs, pruneSentThisWeek, recordNudgeSent, removeApnsTokenEverywhere, type PushPrefs } from './pushPrefs.ts'
@@ -297,8 +298,7 @@ function record(state: State, guestId: string, rec: SendRec) {
 }
 
 export function isDeadToken(r: { ok: boolean; status?: number; error?: string }): boolean {
-  if (r.ok) return false
-  return r.status === 410 || /Unregistered|BadDeviceToken/.test(r.error ?? '')
+  return isPermanentApnsTokenFailure(r)
 }
 
 export type TickSummary = {

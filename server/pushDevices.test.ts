@@ -36,10 +36,15 @@ describe('pushDevices schema', () => {
 })
 
 describe('isUnregisteredApnsError', () => {
-  it('410 / Unregistered are dead; BadDeviceToken is not auto-pruned', () => {
+  it('treats uninstall, malformed-token, and local format failures as permanent', () => {
     assert.equal(isUnregisteredApnsError({ ok: false, status: 410, error: '{"reason":"Unregistered"}' }), true)
     assert.equal(isUnregisteredApnsError({ ok: false, error: '{"reason":"Unregistered"}' }), true)
-    assert.equal(isUnregisteredApnsError({ ok: false, status: 400, error: '{"reason":"BadDeviceToken"}' }), false)
+    assert.equal(isUnregisteredApnsError({ ok: false, status: 400, error: '{"reason":"BadDeviceToken"}' }), true)
+    assert.equal(isUnregisteredApnsError({ ok: false, status: 400, error: '{"reason":"DeviceTokenNotForTopic"}' }), true)
+    assert.equal(isUnregisteredApnsError({ ok: false, error: 'invalid_device_token' }), true)
+    assert.equal(isUnregisteredApnsError({ ok: false, status: 400, error: '{"reason":"BadDeviceToken","malformed":true}' }), true)
+    assert.equal(isUnregisteredApnsError({ ok: false, status: 400, error: '{"reason":"PayloadTooLarge"}' }), false)
+    assert.equal(isUnregisteredApnsError({ ok: false, status: 403, error: '{"reason":"InvalidProviderToken"}' }), false)
     assert.equal(isUnregisteredApnsError({ ok: true }), false)
   })
 })

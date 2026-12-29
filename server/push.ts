@@ -23,7 +23,7 @@ import {
   runPushExp1Tick,
   tierFromEntitlement,
 } from './pushScheduler.ts'
-import { sendApns, isApnsEnvPresent, type ApnsPayload } from './apns.ts'
+import { sendApns, isApnsEnvPresent, isValidApnsDeviceToken, type ApnsPayload } from './apns.ts'
 import { pickRecipeChips } from './pushCatalog.ts'
 import {
   cohortPreview,
@@ -153,8 +153,8 @@ export function mountPushRoutes(app: Express) {
     const guestId = getGuestId(req, res)
     const body = (req.body ?? {}) as Record<string, unknown>
     const token = String(body.token ?? '').trim().toLowerCase()
-    if (!/^[0-9a-f]{64,}$/.test(token)) {
-      res.status(400).json({ error: 'token must be hex device token (≥64 chars)' })
+    if (!isValidApnsDeviceToken(token)) {
+      res.status(400).json({ error: 'token must be even-length hex device token (≥64 chars)' })
       return
     }
     const remaining = removeApnsToken(guestId, token)

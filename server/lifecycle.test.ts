@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { featuresFromEvents, matchSegments, SEGMENTS, type CopyFacts, type SegmentId, type TelemetryEventRow } from './lifecycleSegments.ts'
 import { generateCopy, setCopyFetchForTests, templateCopy, validateCopy } from './lifecycleCopy.ts'
 import { clearPushPrefsStoreForTests, getPushPrefs, registerApnsToken, updatePushPrefs } from './pushPrefs.ts'
-import { autoGuard, effectiveMode, isKillSwitchOn, patchOps, readOps, runLifecycleTick, setLifecycleEventLoaderForTests, lifecycleReport } from './lifecycleEngine.ts'
+import { autoGuard, effectiveMode, isDeadToken, isKillSwitchOn, patchOps, readOps, runLifecycleTick, setLifecycleEventLoaderForTests, lifecycleReport } from './lifecycleEngine.ts'
 import { clearApnsJwtCacheForTests, setApnsHttpPostForTests } from './apns.ts'
 
 const H = 3600_000
@@ -234,6 +234,37 @@ describe('lifecycle engine safety', () => {
     assert.ok(isKillSwitchOn())
   })
 
+  it('auto guard: one install retried with a malformed token does not trip the kill switch', () => {
+    const rows: string[] = []
+    for (let i = 0; i < 6; i++) {
+      rows.push(JSON.stringify({
+        at: new Date(NOW.getTime() - H).toISOString(),
+        event: 'lifecycle_send_failed',
+        results: [{ ok: false, error: 'invalid_device_token' }],
+      }))
+    }
+    for (let i = 0; i < 6; i++) {
+      rows.push(JSON.stringify({
+        at: new Date(NOW.getTime() - H).toISOString(),
+        event: 'lifecycle_sent',
+        results: [{ ok: true, status: 200 }],
+      }))
+    }
+    fs.writeFileSync(process.env.PUSH_LIFECYCLE_LOG_PATH!, rows.join('\n') + '\n')
+    const g = autoGuard(NOW)
+    assert.equal(g.apnsAttempts24h, 12)
+    assert.equal(g.apnsErrors24h, 0)
+    assert.equal(g.tripped, false)
+    assert.ok(!isKillSwitchOn())
+  })
+
+  it('isDeadToken covers BadDeviceToken, DeviceTokenNotForTopic, and invalid_device_token', () => {
+    assert.equal(isDeadToken({ ok: false, status: 400, error: '{"reason":"BadDeviceToken"}' }), true)
+    assert.equal(isDeadToken({ ok: false, status: 400, error: '{"reason":"DeviceTokenNotForTopic"}' }), true)
+    assert.equal(isDeadToken({ ok: false, error: 'invalid_device_token' }), true)
+    assert.equal(isDeadToken({ ok: false, status: 403, error: '{"reason":"InvalidProviderToken"}' }), false)
+  })
+
   it('kill switch (runtime) stops everything; ops can only downgrade the env mode', async () => {
     process.env.PUSH_LIFECYCLE_MODE = 'live'
     liveApnsEnv()
@@ -303,6 +334,41 @@ describe('lifecycle engine safety', () => {
     const s = await runLifecycleTick(NOW)
     assert.equal(s.sent, 0)
     assert.equal(getPushPrefs('g1').apnsDeviceTokens.length, 0)
+  })
+
+  it('prunes a malformed stored token and does not retry it on the next tick', async () => {
+    process.env.PUSH_LIFECYCLE_MODE = 'live'
+    liveApnsEnv()
+    const prefsPath = process.env.PUSH_PREFS_PATH!
+    const store = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) as {
+      prefs: Record<string, { apnsDeviceTokens: Array<{ token: string }> }>
+    }
+    store.prefs.g1!.apnsDeviceTokens[0]!.token = 'a'.repeat(65)
+    fs.writeFileSync(prefsPath, JSON.stringify(store))
+    const s = await runLifecycleTick(NOW)
+    assert.equal(s.sent, 0)
+    assert.equal(apnsCalls, 0)
+    assert.equal(getPushPrefs('g1').apnsDeviceTokens.length, 0)
+    const s2 = await runLifecycleTick(new Date(NOW.getTime() + 10 * 60_000))
+    assert.equal(s2.skipped.no_device_token, 1)
+    assert.equal(apnsCalls, 0)
+    assert.ok(!isKillSwitchOn())
+  })
+
+  it('sends a longer even-length hex token instead of rejecting it locally', async () => {
+    process.env.PUSH_LIFECYCLE_MODE = 'live'
+    liveApnsEnv()
+    const longToken = 'ab'.repeat(40)
+    const prefsPath = process.env.PUSH_PREFS_PATH!
+    const store = JSON.parse(fs.readFileSync(prefsPath, 'utf8')) as {
+      prefs: Record<string, { apnsDeviceTokens: Array<{ token: string }> }>
+    }
+    store.prefs.g1!.apnsDeviceTokens[0]!.token = longToken
+    fs.writeFileSync(prefsPath, JSON.stringify(store))
+    const s = await runLifecycleTick(NOW)
+    assert.equal(s.sent, 1)
+    assert.equal(apnsCalls, 1)
+    assert.equal(getPushPrefs('g1').apnsDeviceTokens[0]?.token, longToken)
   })
 })
 

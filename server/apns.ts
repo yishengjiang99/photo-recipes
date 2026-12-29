@@ -256,7 +256,7 @@ export async function sendApns(
 ): Promise<ApnsSendResult> {
   const env = resolveEnvironment(opts?.environment)
   const tokenHint = token.slice(0, 8)
-  const deviceToken = token.trim().toLowerCase().replace(/\s+/g, '')
+  const deviceToken = normalizeApnsDeviceToken(token)
 
   if (!apnsConfigured()) {
     console.info(
@@ -291,7 +291,7 @@ export async function sendApns(
     return { ok: false, error: 'APNS_* set but .p8 unreadable' }
   }
 
-  if (!/^[0-9a-f]{64}$/.test(deviceToken)) {
+  if (!isValidApnsDeviceToken(deviceToken)) {
     return { ok: false, error: 'invalid_device_token' }
   }
 
@@ -356,6 +356,34 @@ export async function sendApns(
 
 export function isApnsEnvPresent(): boolean {
   return apnsConfigured()
+}
+
+/** Normalize an APNs device token the same way sendApns does before talking to Apple. */
+export function normalizeApnsDeviceToken(token: string): string {
+  return token.trim().toLowerCase().replace(/\s+/g, '')
+}
+
+/**
+ * APNs device tokens are even-length hex. Classic tokens are 64 chars; Apple now
+ * issues longer tokens, so any even length ≥ 64 (and ≤ 255, the MySQL column) is accepted.
+ */
+export function isValidApnsDeviceToken(token: string): boolean {
+  const t = normalizeApnsDeviceToken(token)
+  return t.length >= 64 && t.length <= 255 && t.length % 2 === 0 && /^[0-9a-f]+$/.test(t)
+}
+
+/**
+ * Permanent token failures: retrying will never succeed, so the token must be pruned.
+ * Covers uninstall (410 / Unregistered), Apple's malformed-token 400s, and our local format check.
+ */
+export function isPermanentApnsTokenFailure(r: { ok: boolean; status?: number; error?: string }): boolean {
+  if (r.ok) return false
+  if (r.status === 410) return true
+  const err = r.error ?? ''
+  if (err === 'invalid_device_token') return true
+  if (/Unregistered|BadDeviceToken|DeviceTokenNotForTopic/.test(err)) return true
+  if (r.status === 400 && /malformed/i.test(err) && /token/i.test(err)) return true
+  return false
 }
 
 export function getDefaultApnsEnvironment(): ApnsEnvironment {
