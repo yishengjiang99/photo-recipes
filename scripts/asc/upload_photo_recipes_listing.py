@@ -14,6 +14,9 @@ Sources (fastlane deliver layout):
   docs/asc/screenshots/en-US/ipad-13-*.png    -> APP_IPAD_PRO_3GEN_129  (2064x2752)
   iphone-67-*.png (1290x2796) is the 6.7" alternate for the same APP_IPHONE_67 slot
   and is kept in-repo, but is not uploaded (one consistent set per display type).
+  iphone-duo-outer-*.png (1398x2034) and iphone-duo-inner-*.png (2007x2853) are the
+  iPhone Duo frames for the same 5 slides: kept in-repo and validated below, but not
+  uploaded (no ASC display type is wired for them; see docs/asc/LISTING.md).
 
 Steps: metadata + URLs + categories + copyright + App Review contact + age rating (only fields
 still unset -> NONE/false) + export compliance for BUILD_NUMBER + attach BUILD_NUMBER to the
@@ -43,6 +46,12 @@ SHOT_TYPES = {
 }
 # Same display type as iphone-69; kept for reference, never uploaded.
 IPHONE_67_ALT = ("iphone-67", (1290, 2796))
+# iPhone Duo frames (outer + inner displays): same 5 slides, kept in-repo and
+# validated like the 6.7" alternate, but never uploaded.
+DUO_NOT_UPLOADED = {
+    "iphone-duo-outer": (1398, 2034),
+    "iphone-duo-inner": (2007, 2853),
+}
 EXPECTED_IPHONE_FRAMES = [
     "01-hero",
     "02-auto-optimize-hsl",
@@ -140,8 +149,17 @@ def main():
     for f in alt_files:
         assert png_size(f) == alt_size, f"{f.name} is {png_size(f)}, want {alt_size}"
         assert_rgb_png(f)
+    for duo_prefix, duo_size in DUO_NOT_UPLOADED.items():
+        duo_files = sorted(SHOTS.glob(f"{duo_prefix}-*.png"))
+        duo_want = [f"{duo_prefix}-{name}.png" for name in EXPECTED_IPHONE_FRAMES]
+        assert [f.name for f in duo_files] == duo_want, f"{duo_prefix}: {[f.name for f in duo_files]} != {duo_want}"
+        for f in duo_files:
+            assert png_size(f) == duo_size, f"{f.name} is {png_size(f)}, want {duo_size}"
+            assert_rgb_png(f)
+        print(f"{duo_prefix} (not uploaded; iPhone Duo):", [f.name for f in duo_files])
     leftover = sorted(p.name for p in SHOTS.glob("iphone-*.png")
-                      if not p.name.startswith(("iphone-69-", "iphone-67-", "iphone-65-")))
+                      if not p.name.startswith(("iphone-69-", "iphone-67-", "iphone-65-",
+                                                 "iphone-duo-outer-", "iphone-duo-inner-")))
     assert not leftover, f"unexpected iPhone screenshots that could confuse upload: {leftover}"
     print("screenshots in repo:", {k: [f.name for f in v] for k, v in shots.items()})
     print("iphone-67 alternate (not uploaded; same APP_IPHONE_67 slot as iphone-69):",

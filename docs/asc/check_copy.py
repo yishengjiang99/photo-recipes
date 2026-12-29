@@ -79,7 +79,11 @@ def main() -> int:
 
     print("\nscreenshot hero text (<= 5 words per line)")
     sys.path.insert(0, str(HERE / "screenshots" / "en-US"))
-    from make_store_screenshots import SHOTS
+    # The current 2.0 slide set's copy is the SHOTS table in make_duo_screenshots.py
+    # (same slugs and headlines as the listing frames; see screenshots/en-US/v2/README.md).
+    # make_store_screenshots.SHOTS is the retired v1.3 mock set — that script only
+    # writes mocks/ now, so its headlines must not be validated here.
+    from make_duo_screenshots import SHOTS
     for name, hero, _sub in SHOTS:
         for line in hero.split("\n"):
             n = len(line.split())
