@@ -33,7 +33,7 @@ export const ARTICLES: ArticleSummary[] = [
     "cardSummary": "Auto Optimize sets hue, saturation and luminosity along with exposure, the camera records video with the same settings, and an Edit tab handles photos after the shot.",
     "navLabel": "",
     "image": "/articles/protune-2-0/card.webp",
-    "imageAlt": "ProTune 2.0, the next version. Cards for Auto Optimize with shutter, ISO, white balance and HSL, Video and Edit, and the library with 14 preset pack recipes and 5 more book recipes.",
+    "imageAlt": "ProTune 2.0, the latest version. Cards for Auto Optimize with shutter, ISO, white balance and HSL, Video and Edit, and the library with 14 preset pack recipes and 5 more book recipes.",
     "date": "2026-12-29",
     "featured": false
   },
