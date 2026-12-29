@@ -1,0 +1,79 @@
+---
+title: "ProTune 2.0: Auto Optimize sets color, the camera shoots video, and photos can be edited after the shot"
+slug: protune-2-0
+seoTitle: "ProTune 2.0: Color-Aware Auto Optimize, Video and Editing"
+description: What ProTune 2.0, the next version of the on-device AI camera for iPhone, does: HSL color from Auto Optimize, Video mode, an Edit tab, capture metadata and 19 more recipes.
+date: 2026-12-29
+author: Yisheng Jiang
+eyebrow: ProTune articles
+readingTime: 7-minute read
+heroImage: card.webp
+heroAlt: ProTune 2.0, the next version. Cards for Auto Optimize with shutter, ISO, white balance and HSL, Video and Edit, and the library with 14 preset pack recipes and 5 more book recipes.
+ogImage: og.jpg
+featured: false
+cardTitle: "ProTune 2.0: the next version"
+cardSummary: Auto Optimize sets hue, saturation and luminosity along with exposure, the camera records video with the same settings, and an Edit tab handles photos after the shot.
+---
+<p class="lede">ProTune is an AI camera for iPhone that sets real camera controls instead of laying a filter over the picture. ProTune 2.0 is the next version. In it, one tap on Auto Optimize sets color as well as exposure: it writes explicit hue, saturation and luminosity values for the scene, next to shutter, ISO and white balance. The same version adds a Video mode that records with those camera settings, an Edit tab for working on photos after the shot, capture metadata inside every saved photo, and 19 more recipes in the library. This article walks through what each part does.</p>
+
+<div class="prose">
+<h2 id="auto-optimize-sets-color-too">Auto Optimize sets color too</h2>
+<p>Auto Optimize reads the scene in front of the camera, picks a photo recipe, and writes the camera settings that recipe calls for. In 2.0 the list of settings it writes includes hue, saturation and luminosity, usually shortened to HSL. A color planner chooses those three values from scene signals such as warm or cool bias, clipped highlights, crushed shadows, contrast, light level, food, landscape and night labels, and faces.</p>
+<p>The choices are deliberately conservative. Hue stays at zero on faces. A cool cast nudges the hue a few degrees warmer, and landscapes can nudge slightly cooler. Saturation rises for food and landscapes, falls at night, and stays near neutral on faces. Luminosity lifts dim scenes and crushed shadows and pulls back clipped highlights, without changing the exposure set by shutter and ISO. After a run, the finder shows only the HSL values that actually moved, and Teach Mode ("Why this?") lists them with the other dials. You can override any of the three with the manual dials, which cover a wider range than Auto Optimize uses: hue from -30 to +30 degrees, saturation from 0.50 to 1.50, and luminosity from -0.25 to +0.25.</p>
+<p>The same grade is applied to the live finder and to the saved photo, after any active Creative Look. Creative Looks are capture grades such as Golden Hour, Mono Ink, Teal &amp; Orange, Moody Film and Film Grain, and they keep their own intensity control.</p>
+
+<h2 id="a-subtle-look-and-exposure-guardrails">A subtle look and exposure guardrails</h2>
+<p>When Auto Optimize applies a Creative Look on its own, it keeps the look light. The automatic intensity is capped at 0.28, while a look you pick yourself, or accept from the suggested-look chip, uses the normal default of 0.55. The automatic HSL grade is also pulled halfway back toward neutral, so a look and a grade stacked together do not become heavy-handed. Manual look and HSL choices are not softened.</p>
+<p>Exposure has its own guardrails so the preview does not drop toward black. Before writing anything, Auto Optimize checks the planned custom exposure. If that exposure would already trip the darkening guard, it is not written, and the camera stays on continuous auto exposure instead of going dark and then reverting. After an exposure is applied, the darkening guard compares the frame with the auto exposure from before the run. If the frame is more than about one stop darker than intended, or near black, the exposure returns to continuous auto and the app says so. The recipe's focus decision stays in place when that happens.</p>
+<p>A subject-motion shutter floor protects moving subjects. When a person, child or pet is moving across the frame, the shutter is kept fast enough to keep them sharp, even in low light. The frame may come out a little darker rather than blurred. How the sensing behind Auto Optimize keeps motion and scene labels fresh at the moment you tap is covered in <a href="/articles/protune-scenesensor-perception">Multi-rate perception in ProTune's SceneSensor</a>.</p>
+
+<figure style="margin:28px 0"><img src="/articles/protune-2-0/auto-optimize.jpg" alt="Diagram of one Auto Optimize tap in ProTune 2.0: Vision models warm up in the background from app launch, the tap reads the scene, a recipe and plan set shutter, ISO, EV, white balance, hue, saturation and luminosity, exposure guardrails and a subtle auto look apply, and the result is written to the live finder, the saved still and video, with capture metadata in saved stills." width="1800" height="1180" loading="lazy" decoding="async" style="width:100%;height:auto;border:1px solid #2a2d36;border-radius:14px"><figcaption style="font-size:.85rem;color:#8d8a84;margin-top:8px">What one Auto Optimize tap sets in 2.0, and the checks around it.</figcaption></figure>
+
+<h2 id="the-first-tap-does-not-wait-for-cold-models">The first tap does not wait for cold models</h2>
+<p>Vision models have to be compiled before they run, and doing that work on the first Auto Optimize tap makes that tap slow. In 2.0 the warmup starts at app launch on a background queue, so camera startup is not blocked. It runs the same Vision requests the live Auto Optimize path uses, with the same sizes, pixel format and orientation, including classification, subject detection, the padded face retry and GPU image statistics. Optical flow warms separately in the background.</p>
+<p>If you tap Auto Optimize while the warmup is still running, the run waits for it to finish rather than compiling models in the middle of the tap. While the warmup runs, the caption under the Auto Optimize button reads "Warming up" with a percentage. The warmup is skipped while the phone is hot enough that the sensing loop would not run classification anyway.</p>
+
+<h2 id="video-mode-with-the-same-camera-settings">Video mode with the same camera settings</h2>
+<p>The finder has a Photo/Video switch. In Video, the shutter becomes a red record button: tap to start, tap again to stop, with a clock showing elapsed time. Switching is locked while a clip is recording or finishing.</p>
+<p>Video records with the live camera settings that Auto Optimize, a recipe or your manual dials have already set. Shutter, ISO, EV, exposure lock, white balance, focus, zoom and lens all carry over, including during recording where the hardware allows. The active Creative Look shows in the preview and is baked into the saved clip when you stop. A few things differ from stills. Movies use the torch instead of the still flash. Bracketing and photo size are still-only. A shutter slower than one video frame is limited to the length of one frame, so 1/8 s becomes about 1/30 s at 30 fps. If microphone access is denied, the clip is still recorded without sound. In Video, the caption under Auto Optimize reads "Recipe settings apply while you record."</p>
+
+<h2 id="a-cleaner-camera">A cleaner camera</h2>
+<p>The Photo/Video switch sits immediately to the left of the shutter, with 44 pt tap targets, and the last-photo thumbnail sits above the switch. The tap area around the bottom controls is measured from the real controls, so a tap meant for Photo or Video is not treated as a tap to focus.</p>
+<p>Pinching the live finder zooms in and out, as in the stock Camera app, within the range of the current lens. A small zoom pill appears while you pinch or whenever zoom is not 1x, and Reset camera returns zoom to 1x.</p>
+<p>You can also describe the scene for Auto Optimize by typing in the "Describe the scene…" field or by dictating it. When that keyboard is open, the look rail on the right is hidden so it does not cover Auto Optimize, and the bottom controls move up above the keyboard. A Done button above the keyboard dismisses it, and the look rail comes back.</p>
+
+<h2 id="an-edit-tab-for-after-the-shot">An Edit tab for after the shot</h2>
+<p>The tab bar has an Edit tab next to Camera and Library. From it you can edit your latest photo or choose any photo from your library. The editor shows a preview, suggestion chips such as Brighten, Black and white, More vivid, Warmer look, Add text, Square 1:1 and Vertical 9:16, and a field where you describe the edit in your own words. The tools cover crop, rotate, flip, resize and aspect presets, brightness, contrast, saturation, hue and color filters, and adding text.</p>
+<p>Saving writes a new photo to your library, and the original stays as it was. If the photo came from ProTune, the saved edit keeps its ProTune capture metadata. The Edit button in the last-photo viewer opens the same editor. Editing works on photos only; after a video recording, the edit option for the latest capture is hidden.</p>
+
+<h2 id="every-photo-remembers-how-it-was-made">Every photo remembers how it was made</h2>
+<p>Each still that ProTune saves carries a small record of how it was taken. It includes a "Taken with ProTune" marker and the software name, plus the camera settings at capture: ISO, shutter, EV bias, white balance, zoom, lens, flash, and whether exposure, focus or white balance were locked. It also records the optimizations behind the shot: whether Auto Optimize ran, the recipe, the Creative Look and its intensity, the HSL grade, the exposure check, and the scene description if you typed one.</p>
+<p>The record is written into the image file itself. JPEG and HEIC files, the formats ProTune saves stills in, store it in their standard metadata fields, and the same record can be written to PNG. It is added after any look or HSL grade is baked in, because that step re-encodes the image and would otherwise drop it.</p>
+
+<h2 id="more-recipes-in-the-library">More recipes in the library</h2>
+<p>The library is grouped into seven sections and holds 34 recipes. The first section, "30 Recipes", holds the ten core recipes, from leading lines and portrait background blur to panning and HDR. These are the recipes Auto Optimize chooses from. The other sections are there for you to pick by hand, and applying one writes real camera settings.</p>
+<p>Four preset packs add 14 recipes. Everyday has Golden Hour &amp; Sunset, Food &amp; Café, Pets &amp; Kids, Macro &amp; Close-Up, and Architecture &amp; Interiors. Night has Neon &amp; Night Street, Dim Restaurant &amp; Candlelight, and Night Light Trails. Color looks has High-Contrast Street B&amp;W, Moody Overcast &amp; Rain, and Warm Film Daylight. Video has Cinematic Video, Concert &amp; Stage Video, and Talking Head &amp; Vlog. The Selfie section has five front-camera recipes.</p>
+<p>"More from the book" adds five recipes from later pages of the photography book the core recipes come from:</p>
+<ul>
+<li><strong>Create a Panorama and Fit It All In.</strong> Apply switches to the widest rear lens, locks focus, and holds the shutter and ISO so each frame matches. ProTune captures the frames; it does not stitch them.</li>
+<li><strong>Smooth Out Water to Create Amazing Reflections.</strong> Apply asks for a 3 s shutter at ISO 100, on a tripod.</li>
+<li><strong>Motion Blur of Moving Water.</strong> Apply sets a 1/4 s shutter at ISO 100, with 1/2 s as the slower end of the range.</li>
+<li><strong>Capture the Power of Lightning.</strong> Apply asks for a 5 s shutter at ISO 100, and the recipe says to shoot from a safe, sheltered location.</li>
+<li><strong>Shoot a Sunset.</strong> Apply sets -1.0 EV to protect the sky's highlights. Low ISO and a 1/8 s starting shutter are guidance.</li>
+</ul>
+<p>For the long-shutter recipes, if the iPhone cannot hold the requested shutter, ProTune uses the longest exposure the current format allows and says so. Tripods and neutral-density filters stay as advice in the recipe notes.</p>
+
+<figure style="margin:28px 0"><img src="/articles/protune-2-0/library.jpg" alt="Diagram of the ProTune 2.0 library: seven sections with 34 recipes in total. 30 Recipes holds the ten core recipes, More from the book holds panorama, smooth water reflections, moving water, lightning and sunset, Selfie holds five recipes, Everyday holds five, Night holds three, Color looks holds three, and Video holds three." width="1800" height="1100" loading="lazy" decoding="async" style="width:100%;height:auto;border:1px solid #2a2d36;border-radius:14px"><figcaption style="font-size:.85rem;color:#8d8a84;margin-top:8px">The 2.0 library, grouped by section.</figcaption></figure>
+
+<h2 id="iphone-duo-layouts">iPhone Duo layouts</h2>
+<p>ProTune 2.0 has layouts for iPhone Duo. The app decides which layout to use from the horizontal size class and the scene size, not from the device name. When the scene is regular width, as on the inner display, Camera, Library and Edit each open a second pane. On Camera, the live finder sits beside a panel with Auto Optimize and tabs for Recipes, Controls and Looks, and Photo/Video stays to the left of the shutter. On Library, the recipe list sits beside the selected recipe. On Edit, the preview sits beside the editing tools.</p>
+<p>The outer display is compact width, so it keeps the stacked camera used on regular iPhones, with Photo/Video to the left of the shutter. Camera state, Auto Optimize, the last capture, the library selection and an open edit carry across when the phone is folded or unfolded.</p>
+
+<figure style="margin:28px 0"><img src="/articles/protune-2-0/duo-layout.jpg" alt="Schematic of the ProTune 2.0 iPhone Duo layouts, not a screenshot. On the regular-width inner display, Camera shows the finder beside a panel, Library shows the list beside the recipe, and Edit shows the preview beside the tools. On the compact-width outer display, the camera stays stacked with Photo/Video left of the shutter." width="1800" height="1080" loading="lazy" decoding="async" style="width:100%;height:auto;border:1px solid #2a2d36;border-radius:14px"><figcaption style="font-size:.85rem;color:#8d8a84;margin-top:8px">Layout schematic for the inner and outer displays. This is not a screenshot.</figcaption></figure>
+
+<h2 id="built-with-the-ios-27-sdk">Built with the iOS 27 SDK</h2>
+<p>ProTune 2.0 is built with Xcode 27 and the iOS 27 SDK, and it still runs on iOS 17 and later.</p>
+
+<h2 id="where-protune-is-today">Where ProTune is today</h2>
+<p>ProTune 2.0 is the next version and is not on the App Store yet. The current version of ProTune is on the <a href="https://apps.apple.com/us/app/protune-ai-camera/id6813991381">App Store</a>. For the photography ideas behind the recipes, see <a href="/articles/photo-school">ProTune Photo School</a>.</p>
+</div>
