@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Cancel the DRAFT review submission that is holding ProTune version "2.0".
+
+Purpose: at 18:07 PT on 2026-12-28 the owner accidentally tapped "Add for Review"
+on the DEVELOPER_REJECTED 2.0 version page, which created a draft reviewSubmission
+containing the 2.0 version and flipped the version's API appStoreState to
+READY_FOR_REVIEW. The guarded delete_version.py refuses to delete a version in
+that state. Canceling the draft returns the version to DEVELOPER_REJECTED so the
+delete can proceed.
+
+How ASC cancel works: the App Store Connect API has no DELETE for
+reviewSubmissions; cancellation is PATCH /v1/reviewSubmissions/{id} with
+attributes.canceled=true (same mechanism as asc-cancel-stuck-submissions.yml).
+
+Hard safety rails (this script refuses to do anything else):
+- The target is exactly one appStoreVersion id (baked in below); the script first
+  verifies that id's versionString is "2.0" and aborts otherwise.
+- A submission is canceled ONLY if ALL of these hold:
+  * its state is READY_FOR_REVIEW (a draft — never submitted),
+  * it has no submittedDate,
+  * its item set is EXACTLY ONE item, and that item is the 2.0 appStoreVersion.
+- If a submission contains the 2.0 version together with ANY other item -> ABORT.
+- If the 2.0 version appears in any submission in a submitted/live state
+  (WAITING_FOR_REVIEW, IN_REVIEW, UNRESOLVED_ISSUES, CANCELING, ...) -> ABORT.
+- Historical submissions (COMPLETE) that mention 2.0 are noted and left alone.
+- Submissions that do not contain 2.0 (e.g. the September drafts) are untouched.
+- The only mutating call is PATCH /v1/reviewSubmissions/{id} (canceled=true),
+  enforced in api().
+- After canceling, the submission is polled to a terminal state and the version
+  list is read back and printed (2.0's state is informational here; the delete
+  workflow performs its own guarded check).
+
+Env: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_P8,
+     BUNDLE_ID (com.ragnus.mvp)
+"""
+from __future__ import annotations
+import json, os, time
+import jwt, requests
+
+BASE = "https://api.appstoreconnect.apple.com"
+BUNDLE_ID = os.environ.get("BUNDLE_ID", "com.ragnus.mvp").strip()
+TARGET_VERSION_ID = "432ee63c-8b2a-4098-86e6-98b6da0896a2"
+TARGET_VERSION_STRING = "2.0"
+DRAFT_STATE = "READY_FOR_REVIEW"
+HISTORICAL_STATES = {"COMPLETE"}
+SUBMITTED_STATES = {"WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES",
+                    "CANCELING", "SUBMITTING", "READY_FOR_SALE"}
+
+
+def token() -> str:
+    now = int(time.time())
+    p8 = os.environ["APP_STORE_CONNECT_API_KEY_P8"].replace("\\n", "\n").strip()
+    return jwt.encode({"iss": os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip(), "iat": now,
+                       "exp": now + 1100, "aud": "appstoreconnect-v1"}, p8, algorithm="ES256",
+                      headers={"kid": os.environ["APP_STORE_CONNECT_KEY_ID"].strip()})
+
+
+def api(method, path, body=None, allow=()):
+    if method not in ("GET", "PATCH"):
+        raise AssertionError(f"refusing unexpected method: {method} {path}")
+    if method == "PATCH":
+        assert path.startswith("/v1/reviewSubmissions/") and path.count("/") == 3, \
+            f"refusing unexpected mutating call: {method} {path}"
+        assert body and body.get("data", {}).get("attributes", {}).get("canceled") is True, \
+            "PATCH is only ever a cancel (canceled=true)"
+    r = requests.request(method, BASE + path, timeout=120,
+                         data=json.dumps(body) if body is not None else None,
+                         headers={"Authorization": "Bearer " + token(),
+                                  "Content-Type": "application/json"})
+    if r.status_code >= 300 and r.status_code not in allow:
+        raise SystemExit(f"{method} {path} -> {r.status_code}: {r.text[:1500]}")
+    try:
+        data = r.json() if r.text else {}
+    except ValueError:
+        data = {"raw": r.text[:500]}
+    return r.status_code, data
+
+
+def get_all(path):
+    """Follow pagination links and return the merged data list."""
+    out = []
+    url = path
+    while url:
+        _, page = api("GET", url)
+        out.extend(page.get("data", []))
+        nxt = (page.get("links") or {}).get("next")
+        url = nxt[len(BASE):] if nxt and nxt.startswith(BASE) else None
+    return out
+
+
+def submission_items(sub_id):
+    items = get_all(f"/v1/reviewSubmissions/{sub_id}/items?limit=200")
+    out = []
+    for it in items:
+        rels = it.get("relationships", {}) or {}
+        ver = (rels.get("appStoreVersion") or {}).get("data") or {}
+        other = [k for k, v in rels.items()
+                 if k != "appStoreVersion" and (v or {}).get("data")]
+        out.append({"item_id": it["id"], "state": it.get("attributes", {}).get("state"),
+                    "version_id": ver.get("id"), "other_relationships": other})
+    return out
+
+
+def main():
+    _, apps = api("GET", f"/v1/apps?filter[bundleId]={BUNDLE_ID}")
+    if not apps.get("data"):
+        raise SystemExit(f"ABORT: app not found for bundleId {BUNDLE_ID}")
+    app_id = apps["data"][0]["id"]
+    print("APP", app_id, apps["data"][0]["attributes"].get("name"), BUNDLE_ID)
+
+    # Sanity: the baked-in id must really be version "2.0".
+    _, v = api("GET", f"/v1/appStoreVersions/{TARGET_VERSION_ID}")
+    vattrs = (v.get("data") or {}).get("attributes", {})
+    print(f"TARGET VERSION CHECK: id={TARGET_VERSION_ID} versionString={vattrs.get('versionString')} "
+          f"state={vattrs.get('appStoreState')}")
+    if vattrs.get("versionString") != TARGET_VERSION_STRING:
+        raise SystemExit(f"ABORT: target id is version {vattrs.get('versionString')!r}, "
+                         f"expected {TARGET_VERSION_STRING!r} — canceling nothing")
+
+    subs = get_all(f"/v1/apps/{app_id}/reviewSubmissions?filter[platform]=IOS&limit=50")
+    print(f"REVIEW SUBMISSIONS ({len(subs)}):")
+    containing = []
+    for s in subs:
+        a = s.get("attributes", {})
+        items = submission_items(s["id"])
+        has_target = any(i["version_id"] == TARGET_VERSION_ID for i in items)
+        print(f"  SUB {s['id']} state={a.get('state')} submittedDate={a.get('submittedDate')} "
+              f"items={len(items)} contains_2_0={has_target}")
+        for i in items:
+            print(f"      item {i['item_id']} state={i['state']} version_id={i['version_id']} "
+                  f"other={i['other_relationships']}")
+        if has_target:
+            containing.append((s, a, items))
+
+    to_cancel = []
+    for s, a, items in containing:
+        state = a.get("state")
+        if state in HISTORICAL_STATES:
+            print(f"  NOTE: {s['id']} is historical ({state}); left alone")
+            continue
+        if state != DRAFT_STATE or a.get("submittedDate"):
+            raise SystemExit(
+                f"ABORT: version 2.0 is in submission {s['id']} with state={state!r} "
+                f"submittedDate={a.get('submittedDate')!r} — not a cancelable draft; canceling nothing")
+        if len(items) != 1 or items[0]["version_id"] != TARGET_VERSION_ID or items[0]["other_relationships"]:
+            raise SystemExit(
+                f"ABORT: draft {s['id']} contains 2.0 plus other items ({items}) — canceling nothing")
+        to_cancel.append(s["id"])
+
+    if not to_cancel:
+        print("NO_DRAFT_CONTAINS_2_0 — nothing to cancel")
+    for sid in to_cancel:
+        status, resp = api("PATCH", f"/v1/reviewSubmissions/{sid}",
+                           {"data": {"type": "reviewSubmissions", "id": sid,
+                                     "attributes": {"canceled": True}}})
+        print(f"CANCEL {sid} -> PATCH {status}: {json.dumps(resp)[:300]}")
+        for attempt in range(30):
+            _, sref = api("GET", f"/v1/reviewSubmissions/{sid}")
+            st = (sref.get("data") or {}).get("attributes", {}).get("state")
+            print(f"  poll {attempt + 1}: {st}")
+            if st == "COMPLETE":
+                break
+            time.sleep(10)
+        else:
+            raise SystemExit(f"ABORT: submission {sid} did not reach COMPLETE after cancel")
+        print(f"CANCELED {sid}")
+
+    _, vers = api("GET", f"/v1/apps/{app_id}/appStoreVersions?filter[platform]=IOS&limit=200")
+    print("VERSIONS AFTER:")
+    for ver in vers.get("data", []):
+        a = ver["attributes"]
+        print(f"  {a.get('versionString')} {a.get('appStoreState')} {ver['id']}")
+    print("CANCEL_DRAFT_DONE", ",".join(to_cancel) if to_cancel else "(none needed)")
+
+
+if __name__ == "__main__":
+    main()
