@@ -158,6 +158,40 @@ describe('sendApns', () => {
     assert.equal(called, false)
   })
 
+  it('rejects odd-length hex device tokens without calling APNs', async () => {
+    process.env.APNS_KEY_ID = 'KEYID123'
+    process.env.APNS_TEAM_ID = 'TEAMID12'
+    process.env.APNS_P8_CONTENTS = generateTestP8()
+
+    let called = false
+    setApnsHttpPostForTests(async () => {
+      called = true
+      return { status: 200, body: '' }
+    })
+
+    const r = await sendApns('a'.repeat(65), samplePayload)
+    assert.equal(r.ok, false)
+    if (!r.ok) assert.equal(r.error, 'invalid_device_token')
+    assert.equal(called, false)
+  })
+
+  it('sends longer even-length hex device tokens', async () => {
+    process.env.APNS_KEY_ID = 'KEYID123'
+    process.env.APNS_TEAM_ID = 'TEAMID12'
+    process.env.APNS_P8_CONTENTS = generateTestP8()
+
+    const longToken = 'ab'.repeat(40) // 80 hex chars
+    let path = ''
+    setApnsHttpPostForTests(async (args) => {
+      path = args.path
+      return { status: 200, body: '' }
+    })
+
+    const r = await sendApns(longToken, samplePayload)
+    assert.equal(r.ok, true)
+    assert.equal(path, `/3/device/${longToken}`)
+  })
+
   it('surfaces HTTP/2 timeout errors from post', async () => {
     process.env.APNS_KEY_ID = 'KEYID123'
     process.env.APNS_TEAM_ID = 'TEAMID12'

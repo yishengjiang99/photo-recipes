@@ -167,4 +167,30 @@ describe('push register e2e', () => {
     })
     assert.equal(bad.status, 400)
   })
+
+  it('rejects odd-length hex tokens and accepts longer even-length hex', async () => {
+    const odd = await api('/api/push/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: 'a'.repeat(65),
+        platform: 'ios',
+        bundleId: 'com.ragnus.mvp',
+        environment: 'sandbox',
+      }),
+    })
+    assert.equal(odd.status, 400)
+
+    const long = await api('/api/push/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: 'ab'.repeat(40),
+        platform: 'ios',
+        bundleId: 'com.ragnus.mvp',
+        environment: 'sandbox',
+      }),
+    })
+    assert.equal(long.status, 200, JSON.stringify(long.json))
+    const prefs = await api('/api/push/prefs')
+    assert.ok((prefs.json.prefs as { tokenCount: number }).tokenCount >= 1)
+  })
 })

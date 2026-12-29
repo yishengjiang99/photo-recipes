@@ -16,6 +16,8 @@ import { runComeShootNudgeTick, buildNudgeCopy, nudgeFallbackCopy, nudgeFallback
 import { BRIEF_RECIPE_CHIPS, pickRecipeChips } from './pushCatalog.ts'
 import { prettyLook } from './lifecycleSegments.ts'
 import { validateCopy, setCopyFetchForTests } from './lifecycleCopy.ts'
+import { clearApnsJwtCacheForTests, setApnsHttpPostForTests } from './apns.ts'
+import crypto from 'node:crypto'
 
 const ENV_KEYS = ['PUSH_EXP1_ENABLED', 'PUSH_PREFS_PATH', 'APNS_KEY_ID', 'APNS_TEAM_ID', 'APNS_BUNDLE_ID', 'APNS_P8_CONTENTS', 'APNS_P8_PATH', 'PUSH_COPY_GROK', 'PUSH_COPY_CACHE_PATH', 'XAI_API_KEY']
 
@@ -234,5 +236,42 @@ describe('runComeShootNudgeTick', () => {
     const r = await runComeShootNudgeTick(now)
     assert.equal(r.sent, 0)
     assert.ok(r.skipped.some((s) => s.guestId === guestId))
+  })
+
+  it('prunes BadDeviceToken so the next nudge does not retry it', async () => {
+    const guestId = 'guest-bad-token'
+    registerApnsToken(guestId, {
+      token: 'd'.repeat(64),
+      platform: 'ios',
+      bundleId: 'com.ragnus.mvp',
+      environment: 'production',
+    })
+    updatePushPrefs(guestId, {
+      pushOptIn: true,
+      timezone: 'America/Los_Angeles',
+    })
+    const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    process.env.APNS_KEY_ID = 'TESTKEY123'
+    process.env.APNS_TEAM_ID = 'TEAM123456'
+    process.env.APNS_BUNDLE_ID = 'com.ragnus.mvp'
+    process.env.APNS_P8_CONTENTS = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    let calls = 0
+    setApnsHttpPostForTests(async () => {
+      calls++
+      return { status: 400, body: '{"reason":"BadDeviceToken"}' }
+    })
+    try {
+      const now = new Date('2026-10-07T00:00:00.000Z')
+      const r = await runComeShootNudgeTick(now)
+      assert.equal(r.sent, 0)
+      assert.equal(calls, 1)
+      assert.equal(getPushPrefs(guestId).apnsDeviceTokens.length, 0)
+      const r2 = await runComeShootNudgeTick(new Date(now.getTime() + 10 * 60_000))
+      assert.equal(calls, 1)
+      assert.ok(r2.skipped.some((s) => s.guestId === guestId && s.reason === 'no_device_token'))
+    } finally {
+      setApnsHttpPostForTests(null)
+      clearApnsJwtCacheForTests()
+    }
   })
 })

@@ -5,7 +5,7 @@
  * Both respect quiet hours / weekly caps / feature flag, send via APNs.
  */
 import crypto from 'node:crypto'
-import { sendApns, type ApnsPayload } from './apns.ts'
+import { sendApns, isPermanentApnsTokenFailure, type ApnsPayload } from './apns.ts'
 import { pickRecipeChips } from './pushCatalog.ts'
 import {
   BRIEF_LEAD_MAX,
@@ -40,17 +40,15 @@ import {
 
 export const DEEP_LINK = 'photo-recipes://auto-optimize'
 
-/** APNs 410 / Unregistered → the token is permanently dead; stop sending to it. */
+/** Permanent APNs token failure → stop sending to this token. */
 export function isUnregisteredApnsError(r: { ok: boolean; error?: string; status?: number }): boolean {
-  if (r.ok) return false
-  if (r.status === 410) return true
-  return /Unregistered/.test(r.error ?? '')
+  return isPermanentApnsTokenFailure(r)
 }
 
 async function pruneDeadToken(token: string): Promise<void> {
   removeApnsTokenEverywhere(token)
   await deletePushTokenEverywhere(token)
-  console.info(JSON.stringify({ event: 'push_token_pruned', reason: 'unregistered', tokenHint: token.slice(0, 8) }))
+  console.info(JSON.stringify({ event: 'push_token_pruned', reason: 'dead_or_malformed', tokenHint: token.slice(0, 8) }))
 }
 
 export type EntitlementTier = 'free' | 'trial' | 'pro'
@@ -295,6 +293,7 @@ export async function runPushExp1Tick(now = new Date()): Promise<TickResult> {
             guestId,
             error: 'error' in r ? r.error : 'send_failed',
           })
+          if (isUnregisteredApnsError(r)) await pruneDeadToken(device.token)
         }
       }
 
