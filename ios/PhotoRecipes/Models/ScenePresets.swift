@@ -31,36 +31,53 @@ enum ScenePresets {
         var pack: Pack
         /// Capture targets written through `CameraSession.applyPhoneTargets`.
         var targets: PhoneTargets
-        /// Creative Look id from `CreativeLookCatalog.v1Ids`. Nil leaves the look unchanged
-        /// except that apply still writes HSL / dials.
+        /// Creative Look id from `CreativeLookCatalog.v1Ids`. Nil means no look.
         var lookId: String? = nil
         var lookIntensity: Double = CreativeLookCatalog.defaultIntensity
         /// HSL grade written with `setColorGrade`. Identity clears a previous pack grade.
         var colorGrade: ColorGrade = .identity
         var mediaMode: MediaMode = .photo
-        /// Slowest allowed shutter (seconds). Applied after targets: if the live
-        /// shutter is slower, it is raised to this floor.
+        /// Slowest shutter the recipe wants (seconds). ISO rises to keep the photo as bright.
         var shutterFloorSeconds: Double? = nil
-        /// Highest allowed ISO. Applied after targets when live ISO is above the cap.
+        /// Highest ISO the recipe wants. The shutter lengthens to keep the photo as bright.
         var isoCap: Float? = nil
+        /// Long exposure on a tripod (`RecipeExposureSolver.Request.isTripod`).
+        var tripod: Bool = false
         /// Flip to the rear camera before writing dials.
         var switchToRear: Bool = true
         /// Meter + focus on a detected face (talking-head / pets).
         var meterOnFace: Bool = false
-        /// Hold the current white balance once AE settles (video looks).
+        /// Hold the current white balance once AE settles (video looks, indoor light).
         var lockWhiteBalanceAfterAE: Bool = false
+        /// Use the rear lens that focuses closest (`CloseFocusPolicy`).
+        var closeFocus: Bool = false
         /// Turn the rule-of-thirds grid on (architecture).
         var showGrid: Bool = false
         /// Coach note appended after apply (tripod, freeze, etc.).
         var applyNote: String? = nil
         /// After the lens switch, hold the settled shutter and ISO (panorama).
         var lockCurrentExposure: Bool = false
+
+        /// Rules `RecipeExposureSolver` has to meet. Nil when auto exposure with the EV
+        /// offset is enough.
+        var exposureRequest: RecipeExposureSolver.Request? {
+            guard targets.shutter != nil || shutterFloorSeconds != nil || isoCap != nil else { return nil }
+            return .init(
+                ev: targets.ev.flatMap { RecipeCameraMapper.parseEV($0) }.map(Double.init) ?? 0,
+                shutterSeconds: targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) },
+                shutterFloorSeconds: shutterFloorSeconds,
+                isoCap: isoCap ?? targets.iso.flatMap { RecipeCameraMapper.parseISO($0) },
+                isTripod: tripod)
+        }
     }
+
+    /// What "low ISO" may rise to in a recipe that asks for a slow shutter.
+    static let lowISO: Float = 200
 
     static let all: [Preset] = book + everyday + night + colorLooks + video
 
     /// Later book pages. Real dials where the phone can set them; long shutters
-    /// clamp to the active format's maximum.
+    /// stop at the active format's maximum and at what the light allows.
     static let book: [Preset] = [
         Preset(
             recipeId: "panorama-fit-all",
@@ -81,7 +98,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, 3s shutter, ISO 100. If this format cannot hold 3s, the shutter clamps to its longest exposure. Daylight usually needs an ND filter; blue hour is easier."
+            tripod: true,
+            applyNote: "Tripod, the longest shutter this phone allows, low ISO. Daylight needs an ND filter; blue hour is easier."
         ),
         Preset(
             recipeId: "motion-blur-water",
@@ -92,7 +110,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, 1/4s shutter, ISO 100. Slow toward 1/2s if the water still looks frozen. ProTune does not record Live Photos."
+            tripod: true,
+            applyNote: "Tripod, 1/4s shutter, low ISO. Slow toward 1/2s if the water still looks frozen. ProTune does not record Live Photos."
         ),
         Preset(
             recipeId: "capture-lightning",
@@ -102,8 +121,9 @@ enum ScenePresets {
                 iso: "100",
                 focusMode: "continuous"
             ),
-            isoCap: 400,
-            applyNote: "Shoot from a safe sheltered location. Tripod, 5s shutter, ISO 100. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+            // No higher cap: metering a black sky would raise ISO and blow out the bolt.
+            tripod: true,
+            applyNote: "Shoot from a safe sheltered location. Tripod, the longest shutter this phone allows, ISO 100. Take many frames."
         ),
         Preset(
             recipeId: "shoot-sunset",
@@ -134,12 +154,13 @@ enum ScenePresets {
             pack: .everyday,
             targets: PhoneTargets(
                 ev: "+0.3",
-                whiteBalance: .temperatureTint(temperature: 5200, tint: 6),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous"
             ),
             lookId: "warmGlow",
             colorGrade: ColorGrade(hueDegrees: 4, saturation: 1.12, luminosity: 0.04),
-            applyNote: "+0.3 EV, warm WB, and a light orange/red HSL lift for plates and café light."
+            lockWhiteBalanceAfterAE: true,
+            applyNote: "+0.3 EV, white balance matched to the room and held, then Warm Glow and a light color lift."
         ),
         Preset(
             recipeId: "everyday-pets-kids",
@@ -147,9 +168,9 @@ enum ScenePresets {
             targets: PhoneTargets(
                 focusMode: "continuous"
             ),
-            shutterFloorSeconds: 1.0 / 500.0,
+            shutterFloorSeconds: 1.0 / 250.0,
             meterOnFace: true,
-            applyNote: "Shutter floor 1/500s to freeze pets and kids indoors or out."
+            applyNote: "Shutter 1/250s or faster. Outdoors it is usually 1/500s or faster on its own."
         ),
         Preset(
             recipeId: "everyday-macro-detail",
@@ -158,20 +179,22 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             shutterFloorSeconds: 1.0 / 125.0,
-            applyNote: "Continuous AF for close-ups plus a 1/125s shutter floor to counter hand shake at close range."
+            closeFocus: true,
+            applyNote: "Continuous focus, and a shutter of 1/125s or faster to counter hand shake at close range."
         ),
         Preset(
             recipeId: "everyday-architecture",
             pack: .everyday,
             targets: PhoneTargets(
                 ev: "-0.3",
-                whiteBalance: .temperatureTint(temperature: 5600, tint: 0),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous",
                 cameraDevice: "wide"
             ),
             lookId: "crispCool",
+            lockWhiteBalanceAfterAE: true,
             showGrid: true,
-            applyNote: "1× wide lens, thirds grid, −0.3 EV for windows, neutral 5600K WB."
+            applyNote: "1× wide lens, thirds grid, −0.3 EV for windows, white balance matched to the room and held."
         ),
     ]
 
@@ -188,7 +211,7 @@ enum ScenePresets {
             lookId: "loFiPunch",
             colorGrade: ColorGrade(hueDegrees: -8, saturation: 1.18, luminosity: -0.02),
             isoCap: 1600,
-            applyNote: "−0.7 EV holds neon and streetlights. Blues and magentas lifted in HSL."
+            applyNote: "−0.7 EV holds neon and streetlights. Stronger color across the whole photo."
         ),
         Preset(
             recipeId: "night-candlelight",
@@ -201,8 +224,8 @@ enum ScenePresets {
             lookId: "warmGlow",
             colorGrade: ColorGrade(hueDegrees: 5, saturation: 1.06, luminosity: 0.02),
             shutterFloorSeconds: 1.0 / 30.0,
-            isoCap: 1600,
-            applyNote: "Handheld floor 1/30s and tungsten WB so candlelight stays warm, not muddy gray."
+            isoCap: 3200,
+            applyNote: "Shutter 1/30s or faster for handheld, and warm white balance so candlelight does not turn gray."
         ),
         Preset(
             recipeId: "night-light-trails",
@@ -214,7 +237,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, ~2s shutter (1–4s range), ISO 100. Distinct from daytime motion blur."
+            tripod: true,
+            applyNote: "Tripod, the longest shutter this phone allows, low ISO. Trails are short, so pick fast traffic close to you."
         ),
     ]
 
@@ -227,22 +251,23 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             lookId: "monoInk",
-            lookIntensity: 0.85,
+            lookIntensity: 1, // below 1 the look is blended with the color photo
             colorGrade: ColorGrade(hueDegrees: 0, saturation: 0.50, luminosity: -0.04),
             shutterFloorSeconds: 1.0 / 250.0,
-            applyNote: "Mono Ink look, 1/250s+ shutter, deeper shadows."
+            applyNote: "Mono Ink at 100%, shutter 1/250s or faster, −0.3 EV for deeper shadows."
         ),
         Preset(
             recipeId: "look-moody-overcast",
             pack: .colorLooks,
             targets: PhoneTargets(
                 ev: "-0.5",
-                whiteBalance: .temperatureTint(temperature: 7000, tint: -4),
+                // Below the ~6500K of gray daylight = a cool photo. Moody Film warms it back a little.
+                whiteBalance: .temperatureTint(temperature: 5000, tint: -4),
                 focusMode: "continuous"
             ),
             lookId: "moodyFilm",
             colorGrade: ColorGrade(hueDegrees: -6, saturation: 0.88, luminosity: -0.04),
-            applyNote: "−0.5 EV, cool WB, muted greens/yellows and deeper blues."
+            applyNote: "−0.5 EV, cool 5000K white balance, muted color, slightly darker."
         ),
         Preset(
             recipeId: "look-warm-film",
@@ -253,7 +278,7 @@ enum ScenePresets {
             ),
             lookId: "filmGrain",
             colorGrade: ColorGrade(hueDegrees: 8, saturation: 1.08, luminosity: 0.02),
-            applyNote: "Warm tint, rolled highlights via Film Grain, golden-green HSL shift."
+            applyNote: "Warm 6000K white balance, Film Grain, and a small hue shift across the whole photo."
         ),
     ]
 
@@ -270,7 +295,7 @@ enum ScenePresets {
             lookId: "blockbuster",
             mediaMode: .video,
             lockWhiteBalanceAfterAE: true,
-            applyNote: "Video mode, 24 fps, 1/48s (180° shutter), WB held after exposure settles."
+            applyNote: "Video mode, 24 fps, 1/48s (180° shutter), faster in bright light. White balance held after exposure settles."
         ),
         Preset(
             recipeId: "video-concert-stage",
@@ -317,24 +342,46 @@ enum ScenePresets {
     }
 }
 
-/// Pure shutter-floor / ISO-cap / 180° rules used when applying a scene preset.
+/// Which rear lens a close-up recipe should use, from what each lens can focus on.
+/// Both choices crop to 2×: on the ultrawide that frames like the 1× lens, and on
+/// the wide it fills the frame from further away, where the lens can still focus.
+enum CloseFocusPolicy {
+    struct Lens: Equatable {
+        var autofocus: Bool
+        /// `AVCaptureDevice.minimumFocusDistance` in millimetres, nil when unknown.
+        var minimumFocusMM: Int?
+    }
+
+    struct Choice: Equatable {
+        var lens: CameraSession.LensChoice
+        var zoom: Double
+        var note: String
+        /// Shown on the finder when the user has to do something.
+        var notice: String?
+    }
+
+    static func choose(ultraWide: Lens?, wide: Lens?) -> Choice {
+        if let ultraWide, ultraWide.autofocus,
+           (ultraWide.minimumFocusMM ?? 0) < (wide?.minimumFocusMM ?? .max) {
+            let from = ultraWide.minimumFocusMM.map { ", focuses from about \(centimetres($0)) cm" } ?? ""
+            return Choice(lens: .ultraWide, zoom: 2, note: "Ultrawide lens at 2×\(from). Frames like the 1× lens.")
+        }
+        let distance = wide?.minimumFocusMM.map { "\(centimetres($0)) cm" } ?? "a hand’s length"
+        return Choice(
+            lens: .wide, zoom: 2,
+            note: "1× lens at 2×, because this phone’s ultrawide cannot focus closer.",
+            notice: "Stay at least \(distance) away. 2× zoom fills the frame from there.")
+    }
+
+    private static func centimetres(_ mm: Int) -> Int { max(1, Int((Double(mm) / 10).rounded(.up))) }
+}
+
+/// Pure 180° shutter rule for the video presets.
 /// No AVFoundation types — unit-tested on CI.
 enum ScenePresetExposurePolicy {
     /// 180° shutter: duration = 1 / (2 × fps). Non-finite fps falls back to 24.
     static func cinematicShutterSeconds(fps: Double) -> Double {
         let safe = (fps.isFinite && fps > 0) ? fps : 24
         return 1.0 / (2.0 * safe)
-    }
-
-    /// When `current` is slower than `floorSeconds`, return the floor; else nil (no write).
-    static func shutterAfterFloor(current: Double, floorSeconds: Double) -> Double? {
-        guard current.isFinite, current > 0, floorSeconds.isFinite, floorSeconds > 0 else { return nil }
-        return current > floorSeconds + 1e-9 ? floorSeconds : nil
-    }
-
-    /// When `current` is above `cap`, return the cap; else nil (no write).
-    static func isoAfterCap(current: Float, cap: Float) -> Float? {
-        guard current.isFinite, current > 0, cap.isFinite, cap > 0 else { return nil }
-        return current > cap ? cap : nil
     }
 }

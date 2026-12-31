@@ -2,15 +2,17 @@ import CoreGraphics
 import Foundation
 
 /// Who set the look that is active on the finder. Auto Optimize only ever
-/// replaces an `.auto` look — a look the user picked (drawer / rail / chip /
-/// Library) or a forced look (voice APPLY-FILTERS, named look) always wins.
+/// replaces an `.auto` look — a look the user picked (drawer / rail / chip), a
+/// recipe's look, or a forced look (voice APPLY-FILTERS, named look) always wins.
 enum LookOwner: String, Equatable {
     /// Auto Optimize (LookSuggester / selfie policy), cloud refine, or a Recommend
     /// response look that was not forced by the utterance.
     case auto
     /// The user picked it by hand this session (drawer grid / intensity slider,
-    /// filter rail, suggested-look chip Apply, Library selfie preset).
+    /// filter rail, suggested-look chip Apply).
     case user
+    /// A Library recipe brought it. The next recipe clears it.
+    case recipe
     /// `ApplyFiltersIntent.forcedLook` — voice / typed named look (wins last @ 0.55).
     case forced
 }

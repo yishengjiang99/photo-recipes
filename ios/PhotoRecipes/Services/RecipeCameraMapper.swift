@@ -35,7 +35,8 @@ struct RecipeCameraMapper {
 
         var shutter: Double?
         if let raw = dials.shutter {
-            if let parsed = parseShutter(raw) {
+            // "auto (tripod if <1/200s)" is auto, not a 1/200s shutter.
+            if !raw.lowercased().hasPrefix("auto"), let parsed = parseShutter(raw) {
                 if capabilities.supportsCustomExposure {
                     let clamped = clamp(parsed, min: capabilities.minExposureSeconds, max: capabilities.maxExposureSeconds)
                     if clamped != parsed {
@@ -208,6 +209,21 @@ struct RecipeCameraMapper {
             parts.append(String(text[r]))
         }
         return parts
+    }
+}
+
+/// The longest shutter the main camera has reported, remembered so recipe cards can
+/// show this phone's real limit. Nil until the camera has run once.
+enum LongestShutter {
+    static let defaultsKey = "camera.longestShutterSeconds"
+
+    static func known(in defaults: UserDefaults = .standard) -> Double? {
+        CameraValues.finitePositive(defaults.double(forKey: defaultsKey))
+    }
+
+    static func record(_ seconds: Double, in defaults: UserDefaults = .standard) {
+        guard let seconds = CameraValues.finitePositive(seconds), seconds != known(in: defaults) else { return }
+        defaults.set(seconds, forKey: defaultsKey)
     }
 }
 

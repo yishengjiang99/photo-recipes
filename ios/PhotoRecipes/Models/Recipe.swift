@@ -74,6 +74,17 @@ struct DialSettings: Codable, Hashable {
     var notes: String?
 }
 
+extension DialSettings {
+    /// Shutter dial of recipes that want a longer shutter than a phone has.
+    static let longestShutter = "Longest available"
+
+    /// Shutter to show. Names this phone's real limit once the camera has reported it.
+    func shutterText(limit: Double? = LongestShutter.known()) -> String? {
+        guard shutter == Self.longestShutter, let limit else { return shutter }
+        return "Up to \(RecipeCameraMapper.formatShutter(limit))"
+    }
+}
+
 struct SubVariant: Codable, Identifiable, Hashable {
     var id: String
     var label: String
@@ -102,7 +113,7 @@ struct Recipe: Codable, Identifiable, Hashable {
 extension Recipe {
     /// Large “key setting” for library cards — prefer shutter / aperture / mode.
     var keySetting: String {
-        if let shutter = dials.shutter, !shutter.isEmpty { return shutter }
+        if let shutter = dials.shutterText(), !shutter.isEmpty { return shutter }
         if let aperture = dials.aperture, !aperture.isEmpty { return aperture }
         if let iso = dials.iso, !iso.isEmpty { return "ISO \(iso)" }
         if let ev = dials.evBracket, !ev.isEmpty { return ev }

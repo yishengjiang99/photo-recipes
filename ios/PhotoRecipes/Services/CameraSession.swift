@@ -115,6 +115,8 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var apertureGuidance: String?
     @Published var clampMessages: [String] = []
     @Published var applyNotes: [String] = []
+    /// What the last recipe could not do as written, and why. Shown on the finder.
+    @Published var recipeNotice: String?
     @Published var lensLabel = "1×"
     /// Live `videoZoomFactor` of the active camera. Pinch, recipe zoom, the
     /// 1×/2×/3× chips, lens switches and Reset camera all write through here.
@@ -189,7 +191,11 @@ final class CameraSession: NSObject, ObservableObject {
     /// (custom exposure writes, the verify loop, the WB-lock-after-AE wait, a
     /// selfie look's capture light) snapshots it and drops its writes once a
     /// reset has happened — nothing in flight lands after "Reset camera".
+    /// `apply(recipe:)` bumps it too, before its own work starts.
     private(set) var resetEpoch: UInt64 = 0
+    /// Flash / grid values a recipe wrote over the user's own.
+    private var flashOverride: RecipeOverride<FlashCycle>?
+    private var gridOverride: RecipeOverride<Bool>?
     /// Selfie look → capture-light apply started by `setActiveLook`.
     private var selfieLightTask: Task<Void, Never>?
     /// Last live preview render, for the frame-rate cap.
@@ -574,6 +580,14 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
+    private static func lens(for t: AVCaptureDevice.DeviceType) -> LensChoice {
+        switch t {
+        case .builtInUltraWideCamera: return .ultraWide
+        case .builtInTelephotoCamera: return .tele
+        default: return .wide
+        }
+    }
+
     private static func label(for t: AVCaptureDevice.DeviceType) -> String {
         switch t {
         case .builtInUltraWideCamera: return "0.5×"
@@ -597,6 +611,9 @@ final class CameraSession: NSObject, ObservableObject {
             maxEV: device.maxExposureTargetBias,
             deviceTypeName: device.deviceType.rawValue
         ))
+        if custom, mediaMode == .photo, device.position == .back, device.deviceType == .builtInWideAngleCamera {
+            LongestShutter.record(capabilities.maxExposureSeconds)
+        }
         publishZoomState(from: device)
     }
 
@@ -762,19 +779,50 @@ final class CameraSession: NSObject, ObservableObject {
     /// Writes phone-settable dials for Free Peek and Pro alike.
     /// Soft paywall is Optimize quota (`AutoOptimizeController.canRun`), not dial writes.
     /// Coach-only levers (aperture / ND / tripod) stay guidance via mapper notes — never forced as phone settings.
+    /// Every recipe starts from the same baseline (`CameraResetPlan.recipeBaseline`).
+    /// - Returns: false when a newer recipe or "Reset camera" took over: don't write
+    ///   this recipe's extra targets on top.
     @discardableResult
     func apply(recipe: Recipe, dials: DialSettings? = nil) async -> Bool {
+        let scene = ScenePresets.preset(recipeId: recipe.id)
+        let selfie = SelfiePresets.preset(recipeId: recipe.id)
+        let previousId = appliedRecipeId
         appliedRecipeId = recipe.id
         appliedRecipeTitle = recipe.title
-        clampMessages = []
-        applyNotes = []
+        // Fence work still running for the previous recipe, then start this one's.
+        resetEpoch &+= 1
+        selfieLightTask?.cancel()
+        selfieLightTask = nil
+        let epoch = resetEpoch
+        await waitForSessionStart()
+        guard resetEpoch == epoch else { return false }
+
+        // Camera position first: each camera keeps its own exposure, WB and zoom.
+        if selfie != nil {
+            await ensureFrontCamera()
+        } else if scene?.switchToRear == true {
+            await ensureRearCamera()
+        }
+        guard resetEpoch == epoch else { return false }
+        restoreRecipeBaseline(keepsLook: CameraResetPlan.recipeKeepsLook(
+            activeLookId: activeCreativeLook?.id,
+            owner: activeLookOwner,
+            recipeLookId: scene?.lookId ?? selfie?.lookId,
+            recipeLookIntensity: scene?.lookIntensity ?? CreativeLookCatalog.defaultIntensity,
+            isScenePack: scene != nil,
+            isSameRecipe: previousId == recipe.id))
 
         // iOS-only scene / video packs write PhoneTargets, looks, HSL, shutter
         // floors and media mode — skip the book-recipe dial mapper so EV and
         // shutter floors are not overwritten by parsed dial strings.
-        if let preset = ScenePresets.preset(recipeId: recipe.id) {
-            await applyScenePreset(preset)
-            return true
+        if let scene {
+            await applyScenePreset(scene)
+            return resetEpoch == epoch
+        }
+        // A video recipe switched the finder to Video; core and selfie recipes are stills.
+        if mediaMode == .video, ScenePresets.preset(recipeId: previousId ?? "")?.mediaMode == .video {
+            await setMediaMode(.photo)
+            guard resetEpoch == epoch else { return false }
         }
 
         let dials = dials ?? recipe.dials
@@ -789,10 +837,12 @@ final class CameraSession: NSObject, ObservableObject {
         case .manual: captureMode = .manual
         }
 
-        if let s = mapped.shutterSeconds, let i = mapped.iso, capabilities.supportsCustomExposure {
-            await setCustom(duration: s, iso: i)
-        } else if let s = mapped.shutterSeconds, capabilities.supportsCustomExposure {
-            await setShutter(s)
+        if let s = mapped.shutterSeconds, capabilities.supportsCustomExposure {
+            await applyRecipeExposure(.init(
+                ev: Double(mapped.evCompensation ?? 0),
+                shutterSeconds: s,
+                isoCap: mapped.iso ?? (dials.iso?.lowercased() == "low" ? ScenePresets.lowISO : nil),
+                isTripod: recipe.gear.contains(.tripod)))
         } else if let i = mapped.iso, capabilities.supportsCustomExposure {
             await setISO(i)
         }
@@ -803,10 +853,29 @@ final class CameraSession: NSObject, ObservableObject {
             setEV(ev)
         }
         // Selfie preset recipes carry front-camera targets + their look.
-        if let preset = SelfiePresets.preset(recipeId: recipe.id) {
-            await applySelfiePreset(preset, switchToFront: true, setLook: true)
+        if let selfie {
+            await applySelfiePreset(selfie, switchToFront: true, setLook: true)
         }
-        return true
+        return resetEpoch == epoch
+    }
+
+    /// Library → Apply also switches tabs, and a camera (re)start puts exposure and
+    /// focus back on auto. Wait (≤ 3 s) for it, so it cannot wipe the recipe.
+    private func waitForSessionStart() async {
+        guard configured else { return }
+        for _ in 0..<60 where !isRunning {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    /// Puts the active camera at the recipe baseline.
+    private func restoreRecipeBaseline(keepsLook: Bool) {
+        let before = resetState
+        writeResetState(
+            CameraResetPlan.recipeBaseline(
+                before, keepsLook: keepsLook, flash: flashOverride, grid: gridOverride),
+            before: before,
+            reason: nil)
     }
 
     // MARK: - Selfie presets (front camera)
@@ -827,7 +896,7 @@ final class CameraSession: NSObject, ObservableObject {
             let current = activeCreativeLook?.id == preset.lookId ? activeCreativeLook?.intensity : nil
             let look = CreativeLook(id: preset.lookId, intensity: current ?? CreativeLookCatalog.defaultIntensity)
             activeCreativeLook = look
-            activeLookOwner = .user // Library selfie preset = the user's pick
+            activeLookOwner = .recipe
             applyNotes.append(
                 String(format: "Look “\(look.displayName)” @ %.0f%% — baking still.", look.resolvedIntensity * 100)
             )
@@ -838,14 +907,18 @@ final class CameraSession: NSObject, ObservableObject {
         }
         var targets = preset.targets
         targets.creativeLook = nil // look handled above; never recurse through setActiveLook
+        let userFlash = flash
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
+        if setLook, flash != userFlash {
+            flashOverride = RecipeOverride(user: userFlash, recipe: flash)
+        }
         if preset.meterOnFace {
             _ = await meterOnDetectedFace()
         }
         guard resetEpoch == epoch else { return }
         if preset.lockWhiteBalanceAfterAE {
-            await lockWhiteBalanceAfterExposureSettles()
+            await lockWhiteBalanceAfterExposureSettles(minimumWait: 0.5)
         }
     }
 
@@ -871,14 +944,9 @@ final class CameraSession: NSObject, ObservableObject {
 
     /// Applies an everyday / night / color-look / video pack preset: media mode,
     /// PhoneTargets (EV, WB, shutter, ISO, lens, fps), Creative Look, HSL,
-    /// shutter floor, ISO cap, optional face metering, and WB hold.
+    /// solved exposure (shutter floor, ISO cap), optional face metering, and WB hold.
     func applyScenePreset(_ preset: ScenePresets.Preset) async {
         let epoch = resetEpoch
-        if preset.switchToRear, isFront {
-            await ensureRearCamera()
-        }
-        guard resetEpoch == epoch else { return }
-
         if mediaMode != preset.mediaMode {
             await setMediaMode(preset.mediaMode)
         }
@@ -887,39 +955,42 @@ final class CameraSession: NSObject, ObservableObject {
         if let lookId = preset.lookId, CreativeLookCatalog.isKnown(lookId) {
             let current = activeCreativeLook?.id == lookId ? activeCreativeLook?.intensity : nil
             let look = CreativeLook(id: lookId, intensity: current ?? preset.lookIntensity)
-            setActiveLook(look, owner: .user, applySelfieLight: false)
+            setActiveLook(look, owner: .recipe, applySelfieLight: false)
         }
 
+        if let lens = preset.targets.cameraDevice, !isFront, switchCameraDevice(lens) {
+            resetActiveDevice(reason: nil, clearsFrameRate: false)
+        }
         var targets = preset.targets
         targets.creativeLook = nil
+        targets.cameraDevice = nil // switched above
+        let exposure = preset.exposureRequest
+        if exposure != nil {
+            // Solved below, once the lens and format are set.
+            targets.shutter = nil
+            targets.iso = nil
+            targets.ev = nil
+            targets.lowLightBoost = nil
+        }
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
+        if preset.closeFocus { selectCloseFocusLens() }
 
-        setColorGrade(preset.colorGrade, owner: .user)
+        setColorGrade(preset.colorGrade, owner: .recipe)
 
-        if preset.showGrid {
+        if preset.showGrid, !showGrid {
+            gridOverride = RecipeOverride(user: false, recipe: true)
             showGrid = true
         }
 
-        if let floor = preset.shutterFloorSeconds {
-            let live = currentExposure()
-            if let next = ScenePresetExposurePolicy.shutterAfterFloor(
-                current: live.shutterSeconds, floorSeconds: floor
-            ) {
-                await setShutter(next)
-                applyNotes.append("Shutter floor \(RecipeCameraMapper.formatShutter(floor)).")
+        if let exposure {
+            await applyRecipeExposure(exposure)
+            guard resetEpoch == epoch else { return }
+            // Boost only works in auto exposure.
+            if let boost = preset.targets.lowLightBoost, !exposureLocked {
+                setLowLightBoost(boost)
             }
         }
-        guard resetEpoch == epoch else { return }
-
-        if let cap = preset.isoCap {
-            let live = currentExposure()
-            if let next = ScenePresetExposurePolicy.isoAfterCap(current: live.iso, cap: cap) {
-                await setISO(next)
-                applyNotes.append("ISO cap \(RecipeCameraMapper.formatISO(cap)).")
-            }
-        }
-        guard resetEpoch == epoch else { return }
 
         if preset.meterOnFace {
             _ = await meterOnDetectedFace()
@@ -927,18 +998,16 @@ final class CameraSession: NSObject, ObservableObject {
         guard resetEpoch == epoch else { return }
 
         if preset.lockWhiteBalanceAfterAE {
-            await lockWhiteBalanceAfterExposureSettles()
+            await lockWhiteBalanceAfterExposureSettles(minimumWait: 0.5)
         }
+        guard resetEpoch == epoch else { return }
 
         if preset.lockCurrentExposure {
             if capabilities.supportsCustomExposure {
-                let live = currentExposure()
-                await settleAfterWrite(exposureDurationSeconds: live.shutterSeconds)
-                guard resetEpoch == epoch else { return }
-                let settled = currentExposure()
-                _ = await setCustom(duration: settled.shutterSeconds, iso: settled.iso)
+                guard let settled = await meterSettledAutoExposure() else { return }
+                _ = await setCustom(duration: settled.exposureSeconds, iso: settled.iso)
                 applyNotes.append(
-                    "Exposure locked at \(RecipeCameraMapper.formatShutter(settled.shutterSeconds)), ISO \(RecipeCameraMapper.formatISO(settled.iso))."
+                    "Exposure locked at \(RecipeCameraMapper.formatShutter(settled.exposureSeconds)), ISO \(RecipeCameraMapper.formatISO(settled.iso))."
                 )
             } else {
                 applyNotes.append("This lens cannot lock exposure — keep the light steady and do not change settings between frames.")
@@ -959,6 +1028,78 @@ final class CameraSession: NSObject, ObservableObject {
             applyNotes.append(note)
         }
         apertureGuidance = nil
+    }
+
+    /// Meters the scene in auto exposure, then writes the shutter and ISO the recipe's
+    /// rules need at that brightness (`RecipeExposureSolver`). Stays in auto exposure
+    /// when auto already follows them.
+    private func applyRecipeExposure(_ request: RecipeExposureSolver.Request) async {
+        guard capabilities.supportsCustomExposure else {
+            if request.shutterSeconds != nil {
+                clampMessages.append("Custom exposure unavailable on this lens/format — guidance only.")
+            }
+            setEV(Float(request.ev))
+            return
+        }
+        guard let settled = await meterSettledAutoExposure() else { return }
+        var limits = currentExposureLimits()
+        if mediaMode == .video {
+            limits.maxShutterSeconds = min(limits.maxShutterSeconds, activeVideoMaxFrameDurationSeconds())
+        }
+        let solution = RecipeExposureSolver.solve(
+            request,
+            metered: .init(
+                shutterSeconds: settled.exposureSeconds, iso: settled.iso,
+                targetOffset: settled.exposureTargetOffset),
+            limits: limits)
+        switch solution.exposure {
+        case .auto(let ev):
+            setEV(Float(ev))
+        case .custom(let shutterSeconds, let iso):
+            let epoch = resetEpoch
+            _ = await setCustom(duration: shutterSeconds, iso: iso)
+            guard resetEpoch == epoch else { return }
+            if captureMode == .auto { captureMode = .manual }
+        }
+        if let note = solution.note { applyNotes.append(note) }
+        addRecipeNotice(solution.notice)
+    }
+
+    private func addRecipeNotice(_ notice: String?) {
+        guard let notice else { return }
+        recipeNotice = [recipeNotice, notice].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// Close-ups: switch to the rear lens that focuses closest and crop to fill the frame.
+    private func selectCloseFocusLens() {
+        guard !isFront, input != nil else { return }
+        func lens(_ type: AVCaptureDevice.DeviceType) -> CloseFocusPolicy.Lens? {
+            AVCaptureDevice.default(type, for: .video, position: .back).map {
+                CloseFocusPolicy.Lens(
+                    autofocus: $0.isFocusModeSupported(.continuousAutoFocus),
+                    minimumFocusMM: $0.minimumFocusDistance > 0 ? $0.minimumFocusDistance : nil)
+            }
+        }
+        let choice = CloseFocusPolicy.choose(
+            ultraWide: lens(.builtInUltraWideCamera), wide: lens(.builtInWideAngleCamera))
+        if choice.lens != selectedLens {
+            selectLens(choice.lens)
+            resetActiveDevice(reason: nil, clearsFrameRate: false)
+        }
+        setZoomFactor(choice.zoom)
+        applyNotes.append(choice.note)
+        addRecipeNotice(choice.notice)
+    }
+
+    /// Auto exposure's reading once a lens, format or mode change has reached the
+    /// meter. Nil when a newer recipe or "Reset camera" took over during the wait.
+    private func meterSettledAutoExposure() async -> AEConvergeResult? {
+        let epoch = resetEpoch
+        // The first frames after a change still report the old exposure.
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard resetEpoch == epoch, let settled = try? await convergeAutoExposure(),
+              resetEpoch == epoch else { return nil }
+        return settled
     }
 
     /// Face-weighted continuous AF/AE at the face the scene sensor last saw.
@@ -999,7 +1140,9 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     /// Hold white balance at the current gains once auto exposure stops adjusting (≤ 1.5 s).
-    func lockWhiteBalanceAfterExposureSettles(timeout: TimeInterval = 1.5) async {
+    /// `minimumWait`: right after white balance went back to auto, the camera needs a
+    /// moment to start adjusting; without the wait the previous recipe's gains would be held.
+    func lockWhiteBalanceAfterExposureSettles(timeout: TimeInterval = 1.5, minimumWait: TimeInterval = 0) async {
         guard let device = input?.device else { return }
         guard device.isWhiteBalanceModeSupported(.locked) else {
             clampMessages.append("WB lock unavailable — guidance only.")
@@ -1007,8 +1150,10 @@ final class CameraSession: NSObject, ObservableObject {
         }
         let epoch = resetEpoch
         let start = Date()
-        while (device.isAdjustingExposure || device.isAdjustingWhiteBalance),
-              Date().timeIntervalSince(start) < timeout, resetEpoch == epoch {
+        while Date().timeIntervalSince(start) < minimumWait
+                || ((device.isAdjustingExposure || device.isAdjustingWhiteBalance)
+                    && Date().timeIntervalSince(start) < timeout),
+              resetEpoch == epoch {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         // "Reset camera" during the wait: keep continuous auto white balance.
@@ -1557,6 +1702,10 @@ final class CameraSession: NSObject, ObservableObject {
             clampMessages.append("cameraDevice \(name) not available — try zoom instead.")
             return false
         }
+        defer {
+            // The lens buttons follow recipes and Auto Optimize too, not only taps.
+            if let active = input?.device.deviceType { selectedLens = Self.lens(for: active) }
+        }
         if input?.device.uniqueID == device.uniqueID {
             lensLabel = Self.label(for: device.deviceType)
             publishZoomState(from: device)
@@ -1825,7 +1974,8 @@ final class CameraSession: NSObject, ObservableObject {
         if copy.intensity == nil { copy.intensity = CreativeLookCatalog.defaultIntensity }
         let changed = activeCreativeLook?.id != copy.id
         activeCreativeLook = copy
-        activeLookOwner = owner
+        // Tuning a recipe's look does not make it a hand-picked one: the next recipe still clears it.
+        if changed || owner != .user || activeLookOwner != .recipe { activeLookOwner = owner }
         applyNotes.append(
             String(format: "Look “\(copy.displayName)” @ %.0f%% — baking preview & still.", copy.resolvedIntensity * 100)
         )
@@ -2373,7 +2523,9 @@ final class CameraSession: NSObject, ObservableObject {
     /// The focus mode, lock and point the run applied stay in effect — the
     /// guard never measured focus, and wiping it silently dropped the applied
     /// recipe's focus decision (Sharp and in Focus's locked single point).
-    func resetToContinuousAuto(reason: String, preservingFocus: Bool = false) {
+    ///
+    /// A nil `reason` records no `camera_exposure_reset` event (recipe baseline).
+    func resetToContinuousAuto(reason: String?, preservingFocus: Bool = false) {
         guard let device = input?.device else { return }
         let prevExposure: SessionRestartPolicy.ExposureMode
         switch device.exposureMode {
@@ -2409,6 +2561,7 @@ final class CameraSession: NSObject, ObservableObject {
         if !preservingFocus { focusPoint = nil }
         evBias = target.exposureBias
         if captureMode != .auto { captureMode = .auto }
+        guard let reason else { return }
         Analytics.shared.track("camera_exposure_reset", props: [
             "reason": reason,
             "front": isFront ? "1" : "0",
@@ -2476,8 +2629,21 @@ final class CameraSession: NSObject, ObservableObject {
         resetEpoch &+= 1
         selfieLightTask?.cancel()
         selfieLightTask = nil
-        let target = CameraResetPlan.reset(before)
+        writeResetState(CameraResetPlan.reset(before), before: before, reason: reason)
 
+        Analytics.shared.track("camera_reset", props: [
+            "reason": reason,
+            "front": isFront ? "1" : "0",
+            "was_locked": (before.exposureLocked || before.focusLocked) ? "1" : "0",
+            "had_look": before.activeLookId == nil ? "0" : "1",
+            "had_recipe": before.appliedRecipeId == nil ? "0" : "1",
+            "flash": before.flash.rawValue,
+        ])
+    }
+
+    /// Writes a `CameraResetPlan` state to the device and the published state.
+    /// Shared by "Reset camera" and the recipe baseline.
+    private func writeResetState(_ target: CameraResetState, before: CameraResetState, reason: String?) {
         if let device = input?.device {
             // A recipe's format hint left the session on `.inputPriority`.
             let wantPreset: AVCaptureSession.Preset = mediaMode == .video ? .high : .photo
@@ -2492,6 +2658,56 @@ final class CameraSession: NSObject, ObservableObject {
         if !isFront, let device = input?.device, device.deviceType != .builtInWideAngleCamera {
             _ = switchCameraDevice("wide")
         }
+        resetActiveDevice(reason: reason, clearsFrameRate: before.preferredFrameRate != nil)
+        setSubjectAreaMonitoring(false)
+
+        // Published session state = the plan (also when no device, e.g. tests).
+        exposureLocked = target.exposureLocked
+        focusLocked = target.focusLocked
+        whiteBalanceLocked = target.whiteBalanceLocked
+        evBias = target.exposureBias
+        captureMode = target.captureMode
+        focusPoint = target.focusPoint
+        selectedLens = target.lens
+        zoomFactor = target.zoomFactor
+        if input?.device == nil {
+            lensLabel = "1×"
+            minZoomFactor = 1
+            maxZoomFactor = 1
+        }
+        lensPosition = target.lensPosition
+        flash = target.flash
+        showGrid = target.showGrid
+        flashOverride = nil
+        gridOverride = nil
+        torchOn = target.torchOn
+        lowLightBoostOn = target.lowLightBoostOn
+        videoHDROn = target.videoHDROn
+        preferredFrameRate = target.preferredFrameRate
+        monitorSubjectArea = target.subjectAreaMonitoring
+        if target.activeLookId == nil {
+            activeCreativeLook = nil
+            livePreview.image = nil
+        }
+        activeLookOwner = target.activeLookOwner
+        colorGrade = target.colorGrade
+        colorGradeOwner = nil
+        previewLUTId = target.previewLUTId
+        pendingBracket = nil
+        appliedRecipeId = target.appliedRecipeId
+        appliedRecipeTitle = target.appliedRecipeTitle
+        clampMessages = target.clampMessages
+        applyNotes = target.applyNotes
+        recipeNotice = nil
+        optimizeReason = target.optimizeReason
+        apertureGuidance = target.apertureGuidance
+        simulatedApertureCoach = target.simulatedApertureCoach
+        refreshReadouts()
+    }
+
+    /// The active lens back to auto exposure, focus and white balance, 1× zoom, light off.
+    /// Each lens keeps its own dials, so a recipe also calls this after switching lens.
+    private func resetActiveDevice(reason: String?, clearsFrameRate: Bool) {
         // #165 restart reset: continuous AE/AF, zero bias, nothing locked,
         // exposure point centered, capture mode Auto.
         resetToContinuousAuto(reason: reason)
@@ -2521,7 +2737,7 @@ final class CameraSession: NSObject, ObservableObject {
                 if device.activeFormat.isVideoHDRSupported, !device.automaticallyAdjustsVideoHDREnabled {
                     device.automaticallyAdjustsVideoHDREnabled = true
                 }
-                if before.preferredFrameRate != nil {
+                if clearsFrameRate {
                     // .invalid restores the active format's default frame durations.
                     device.activeVideoMinFrameDuration = .invalid
                     device.activeVideoMaxFrameDuration = .invalid
@@ -2530,53 +2746,6 @@ final class CameraSession: NSObject, ObservableObject {
             lensLabel = Self.label(for: device.deviceType)
             publishZoomState(from: device)
         }
-        setSubjectAreaMonitoring(false)
-
-        // Published session state = the plan (also when no device, e.g. tests).
-        exposureLocked = target.exposureLocked
-        focusLocked = target.focusLocked
-        whiteBalanceLocked = target.whiteBalanceLocked
-        evBias = target.exposureBias
-        captureMode = target.captureMode
-        focusPoint = target.focusPoint
-        selectedLens = target.lens
-        zoomFactor = target.zoomFactor
-        if input?.device == nil {
-            lensLabel = "1×"
-            minZoomFactor = 1
-            maxZoomFactor = 1
-        }
-        lensPosition = target.lensPosition
-        flash = target.flash
-        torchOn = target.torchOn
-        lowLightBoostOn = target.lowLightBoostOn
-        videoHDROn = target.videoHDROn
-        preferredFrameRate = target.preferredFrameRate
-        monitorSubjectArea = target.subjectAreaMonitoring
-        activeCreativeLook = nil
-        activeLookOwner = target.activeLookOwner
-        colorGrade = target.colorGrade
-        colorGradeOwner = nil
-        livePreview.image = nil
-        previewLUTId = target.previewLUTId
-        pendingBracket = nil
-        appliedRecipeId = target.appliedRecipeId
-        appliedRecipeTitle = target.appliedRecipeTitle
-        clampMessages = target.clampMessages
-        applyNotes = target.applyNotes
-        optimizeReason = target.optimizeReason
-        apertureGuidance = target.apertureGuidance
-        simulatedApertureCoach = target.simulatedApertureCoach
-        refreshReadouts()
-
-        Analytics.shared.track("camera_reset", props: [
-            "reason": reason,
-            "front": isFront ? "1" : "0",
-            "was_locked": (before.exposureLocked || before.focusLocked) ? "1" : "0",
-            "had_look": before.activeLookId == nil ? "0" : "1",
-            "had_recipe": before.appliedRecipeId == nil ? "0" : "1",
-            "flash": before.flash.rawValue,
-        ])
     }
 
     /// Mean luma (0…1, gamma-encoded) of the latest preview frame, or nil when

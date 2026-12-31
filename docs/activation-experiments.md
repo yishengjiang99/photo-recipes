@@ -70,7 +70,7 @@ that reaches a terminal outcome, keyed by `run_id`).
 | `ao_metering_missing` | `SettingsSolver.swift:208`, metered exposure/ISO nil → `.systemAuto` fallback |
 | `optimize_capture_abandoned` | `AutoOptimizeController.scheduleCaptureWindowCheck` — 30 s after Ready if `takeRecentRunIdForCapture` never consumed the run; cancelled by a newer run / `clear()` / undo |
 | `optimize_photo_captured` | `CameraView.playCaptureFeedback`, when a run id is consumed within the same 30 s window |
-| Control first-run flow | `CameraView.maybeAutoRunFirstOptimize` (`CameraView.swift:1556`), called **after** capture + save (`:1909`), gated by `FirstWinAutoRun.isEligible` + `markAttempted()` — i.e. control = post-capture only |
+| Control first-run flow | `CameraView.maybeAutoRunFirstOptimize` (`CameraView.swift:1556`), called **after** capture + save (`:1909`), gated by `FirstWinAutoRun.shouldRun` + `markAttempted()` — i.e. control = post-capture only, and not when a library recipe is applied |
 | `paywall_view` | `PaywallView.onAppear` with `EntitlementsStore.paywallViewProps` |
 | `purchase_success` (legacy) | `PaywallView` plan button, on `StoreKitManager.purchase` returning `true` |
 

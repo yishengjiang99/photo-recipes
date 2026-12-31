@@ -85,7 +85,7 @@ enum BundledPresets {
     }
 
     static let librarySections: [LibrarySection] = [
-        LibrarySection(id: "core", title: "30 Recipes", recipes: core),
+        LibrarySection(id: "core", title: "Book basics", recipes: core),
         LibrarySection(id: "book", title: "More from the book", recipes: book),
         LibrarySection(id: "selfie", title: "Selfie", recipes: selfie),
         LibrarySection(id: "everyday", title: "Everyday", recipes: everyday),
@@ -610,15 +610,15 @@ enum BundledPresets {
         id: "smooth-water-reflections",
         page: 46,
         title: "Smooth Out Water to Create Amazing Reflections",
-        blurb: "A long exposure turns rippled water into a still mirror so the scene above it can reflect cleanly.",
+        blurb: "A long exposure calms rippled water so the scene above it can reflect more cleanly.",
         whenToUse: "Lakes, harbors, and wet foregrounds with a strong subject above the water, especially when the surface is moving.",
         tags: [.motion],
         gear: [.camera, .tripod, .remote],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "3s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Tripod and a remote release. About 3 seconds. ND filter in bright daylight. Blue hour is easier."
+            notes: "Tripod and a remote release. The book uses about 3 seconds; a phone stops sooner. ND filter in daylight. Blue hour is easier."
         ),
         steps: [
             "Find the composition, then mount the camera on a tripod.",
@@ -626,9 +626,8 @@ enum BundledPresets {
             "Take a frame, check that the water went smooth, and read the histogram for exposure.",
         ],
         tips: [
-            "The example on this page used a 3-second shutter.",
-            "Flat water holds a reflection; ripples break it.",
-            "If this iPhone cannot hold 3 seconds, ProTune uses the longest shutter the current format allows and says so.",
+            "The example on this page used a 3-second shutter. An iPhone usually stops at about 1 second, which softens ripples but will not flatten choppy water.",
+            "Flat water holds a reflection; ripples break it. Pick a calm moment.",
         ],
         equipmentChecklist: [
             "Camera",
@@ -636,7 +635,7 @@ enum BundledPresets {
             "Remote shutter release",
             "Neutral-density filter for daylight",
         ],
-        phoneTip: "Asks for a 3s shutter at ISO 100. If the format maxes out sooner, the shutter clamps and the note reports the limit. Use a tripod."
+        phoneTip: "Sets the longest shutter this iPhone allows at low ISO. Use a tripod. In daylight the shutter gets faster so the photo is not white, and the finder says so."
     )
 
     // MARK: - Page 48
@@ -670,7 +669,7 @@ enum BundledPresets {
             "Tripod",
             "Neutral-density filter when the light is bright",
         ],
-        phoneTip: "Sets a 1/4s shutter and ISO 100. Use a tripod. If daylight is too bright, a clip-on ND filter is the phone’s substitute for a smaller aperture."
+        phoneTip: "Sets a 1/4s shutter at low ISO. Use a tripod. In daylight the shutter gets faster so the photo is not white; a clip-on ND filter keeps 1/4s."
     )
 
     // MARK: - Page 52
@@ -679,33 +678,33 @@ enum BundledPresets {
         id: "capture-lightning",
         page: 52,
         title: "Capture the Power of Lightning",
-        blurb: "A multi-second exposure from shelter can catch a strike. Stay out of the storm.",
+        blurb: "A long exposure from shelter can catch a strike. Stay out of the storm.",
         whenToUse: "A lightning storm you can watch from a safe sheltered location, with a tripod and a clear view of the sky.",
         tags: [.motion],
         gear: [.camera, .tripod],
         dials: DialSettings(
             mode: .manual,
-            shutter: "5s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Shoot from a safe sheltered location. Tripod. About 5 seconds. Adjust ISO after a test frame."
+            notes: "Shoot from a safe sheltered location. Tripod. The book uses about 5 seconds; a phone stops sooner, so take many frames."
         ),
         steps: [
             "Shoot from a safe sheltered location. Do not stand outside in the storm.",
             "Pick a foreground shape, mount the camera on a tripod, and aim where the last strike appeared.",
-            "Use manual exposure near 5 seconds, with an aperture that holds the depth you need. Take a test frame, check the histogram, and change ISO if the frame is too bright or too dark.",
+            "Use manual exposure near 5 seconds on a camera. On this phone, Apply sets the longest shutter it allows. Take a test frame, check the histogram, and change ISO if the frame is too bright or too dark.",
             "Shoot as soon as the shutter closes, then shoot again. Most frames will miss; keep going until a strike lands in the exposure.",
         ],
         tips: [
             "Shoot from a safe sheltered location.",
             "The example frame on this page was a long wait. Expect many empty frames.",
-            "If this iPhone cannot hold 5 seconds, ProTune uses the longest shutter the format allows.",
+            "An iPhone usually stops at about 1 second, so each frame covers less of the storm than the book’s 5 seconds. Shoot more frames.",
         ],
         equipmentChecklist: [
             "Camera",
             "Tripod",
             "A safe sheltered place to stand",
         ],
-        phoneTip: "Asks for a 5s shutter at ISO 100 from a safe sheltered location. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+        phoneTip: "Sets the longest shutter this iPhone allows at ISO 100. Shoot from a safe sheltered location, with a tripod."
     )
 
     // MARK: - Page 54
@@ -892,111 +891,113 @@ enum BundledPresets {
             "A little underexposure keeps color in the clouds; lift shadows later if needed.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −1.0 EV, 6000K WB lock, Golden Hour look, and a warm HSL lift."
+        phoneTip: "Applies −1.0 EV, 6000K WB lock, Golden Hour look, and a little more color."
     )
 
     static let everydayFoodCafe = Recipe(
         id: "everyday-food-cafe",
         page: 0,
         title: "Food & Café",
-        blurb: "A slight exposure lift, warm white balance, and a gentle orange/red HSL boost for plates and café light.",
+        blurb: "A slight exposure lift, white balance matched to the room, and a warm look with a little more color.",
         whenToUse: "Restaurant tables, coffee, and plated food where you want the dish to look warm and appetizing.",
         tags: [.composition],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "+0.3 EV",
-            notes: "Warm WB. Subtle orange/red saturation and luminance via HSL."
+            notes: "Auto WB, then held. Warm Glow adds the warmth, with a little more color and brightness."
         ),
         steps: [
             "Shoot from a 45° angle or overhead — pick one and keep the plate filling the frame.",
-            "Apply this preset: +0.3 EV, warm WB, Warm Glow look, and a light HSL lift on warm hues.",
+            "Apply this preset: +0.3 EV, Warm Glow, a light color lift, and white balance held once it matches the room.",
             "Move window light across the plate rather than mixing it with overhead café spots.",
         ],
         tips: [
-            "Warm WB keeps wood tables and crust from going gray.",
-            "HSL saturation and luminance stay modest so greens in garnish do not neon.",
+            "White balance follows the light on the table, so lamps do not turn the plate orange. Moved to another table? Apply again.",
+            "The color lift stays small so greens in garnish do not turn neon.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies +0.3 EV, warm 5200K WB, Warm Glow, and HSL saturation/luminance lift."
+        phoneTip: "Applies +0.3 EV, auto WB held after exposure settles, Warm Glow, and a light color and brightness lift."
     )
 
     static let everydayPetsKids = Recipe(
         id: "everyday-pets-kids",
         page: 0,
         title: "Pets & Kids (Freeze Action)",
-        blurb: "A fast shutter floor so running kids and pets stay sharp indoors or outdoors.",
+        blurb: "Keeps the shutter at 1/250s or faster so playing kids and pets stay sharp, indoors or out.",
         whenToUse: "Any moving subject you want frozen — pets, kids, playgrounds, living rooms.",
         tags: [.motion],
         gear: [.phone],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "1/500s+",
-            notes: "Fast shutter floor to freeze movement."
+            shutter: "1/250s+",
+            notes: "1/250s or faster indoors. Daylight usually gives 1/500s or faster."
         ),
         steps: [
-            "Apply this preset: shutter floor 1/500s so motion stays sharp.",
+            "Apply this preset: the shutter stays at 1/250s or faster so motion stays sharp.",
             "Get down to the subject's eye level and leave space in the direction they are moving.",
             "Burst a few frames; pick the one with open eyes and sharp fur or hair.",
         ],
         tips: [
-            "Indoors, 1/500s may raise ISO — that is the trade for a sharp subject.",
+            "Indoors, 1/250s raises ISO — that is the trade for a sharp subject. A full sprint needs 1/500s, so shoot it in daylight.",
+            "In a dim room the camera slows the shutter rather than take a dark photo, and tells you.",
             "Continuous focus helps when the subject runs toward you.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies a 1/500s shutter floor and continuous focus, metering on a face when one is in frame."
+        phoneTip: "Holds the shutter at 1/250s or faster with continuous focus, metering on a face when one is in frame."
     )
 
     static let everydayMacroDetail = Recipe(
         id: "everyday-macro-detail",
         page: 0,
         title: "Macro & Close-Up",
-        blurb: "Close-focus guidance with a faster shutter floor to counter hand shake at close range.",
+        blurb: "Picks the lens that focuses closest and keeps the shutter fast enough to counter hand shake.",
         whenToUse: "Flowers, food texture, products, and any subject you fill the frame with from a few inches away.",
         tags: [.depthOfField],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             shutter: "1/125s+",
-            notes: "Close focus. Faster shutter floor vs handheld shake at close range."
+            notes: "Closest-focusing lens at 2×. 1/125s or faster against hand shake."
         ),
         steps: [
-            "Move in until the subject fills the frame; if the lens hunts, back off a centimeter and try again.",
-            "Apply this preset: continuous AF for close-ups and a 1/125s shutter floor.",
+            "Apply this preset: the closest-focusing lens at 2×, continuous focus, and a shutter of 1/125s or faster.",
+            "Move in until the subject fills the frame; if the lens hunts, back off a little and try again.",
             "Brace your elbows. At close range, small shake is magnified.",
         ],
         tips: [
             "Tap the nearest important detail — a stamen, a crumb, a logo — to set the focus plane.",
             "Side light shows texture better than on-camera flash.",
+            "On phones whose ultrawide cannot focus up close, the recipe stays on the 1× lens and tells you how far to stay back.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies continuous AF and a 1/125s shutter floor."
+        phoneTip: "Uses the ultrawide at 2× when it can focus up close, or the 1× lens at 2× from further back. Shutter 1/125s or faster, continuous focus."
     )
 
     static let everydayArchitecture = Recipe(
         id: "everyday-architecture",
         page: 0,
         title: "Architecture & Interiors",
-        blurb: "1× / ultrawide framing with the thirds grid, window highlight protection, and neutral white balance.",
+        blurb: "1× / ultrawide framing with the thirds grid, window highlight protection, and white balance matched to the room.",
         whenToUse: "Buildings, rooms, and interiors where verticals and window light matter more than mood grades.",
         tags: [.composition],
         gear: [.phone, .wideAngle],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.3 EV",
-            notes: "Ultrawide or 1× with grid alignment. Neutral WB. Protect window highlights."
+            notes: "Ultrawide or 1× with grid alignment. Auto WB, then held. Protect window highlights."
         ),
         steps: [
             "Turn on the grid. Keep verticals parallel to the frame edges; step back rather than tilting up.",
-            "Apply this preset: 1× wide lens, −0.3 EV for windows, 5600K neutral WB.",
+            "Apply this preset: 1× wide lens, −0.3 EV for windows, white balance held once it matches the room.",
             "If the room needs more width, pinch to 0.5× ultrawide after apply.",
         ],
         tips: [
-            "Neutral WB keeps white walls white under mixed indoor light.",
+            "Holding white balance keeps white walls the same color from frame to frame. Apply again in a room with different light.",
             "A slight underexposure holds window views; lift interior shadows later if needed.",
         ],
         equipmentChecklist: ["Phone (rear camera)", "Rule-of-thirds grid on"],
-        phoneTip: "Applies 1× wide, grid on, −0.3 EV, 5600K WB, and the Crisp Cool look."
+        phoneTip: "Applies 1× wide, grid on, −0.3 EV, auto WB held after exposure settles, and the Crisp Cool look."
     )
 
     // MARK: - Night pack (rear camera, iOS only)
@@ -1005,26 +1006,26 @@ enum BundledPresets {
         id: "night-neon-street",
         page: 0,
         title: "Neon & Night Street",
-        blurb: "Highlight protection for signs and streetlights, punchy contrast, and richer blues and magentas.",
+        blurb: "Highlight protection for signs and streetlights, punchy contrast, and stronger color.",
         whenToUse: "Night streets, neon, shop signs, and wet pavement where auto exposure blows the lights.",
         tags: [.hdr],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.7 to −1.0 EV",
-            notes: "Protect sign highlights. Richer blues/magentas via HSL."
+            notes: "Protect sign highlights. Stronger color across the whole photo."
         ),
         steps: [
             "Find a sign or storefront as the key light; keep the brightest tube from clipping.",
-            "Apply this preset: −0.7 EV, low-light boost, Lo-Fi Punch, HSL toward blue/magenta.",
+            "Apply this preset: −0.7 EV, low-light boost, Lo-Fi Punch, and a color boost that turns reds slightly pink.",
             "Brace against a wall or pole — night shutter speeds still need a steady hold.",
         ],
         tips: [
             "Underexposing keeps neon color; the sensor can lift shadows more easily than recover clipped tubes.",
-            "ISO is capped so night noise does not smear the color.",
+            "ISO stays at 1600 or below when a handheld shutter allows it, so noise does not smear the color. On darker streets it rises rather than leave the photo dark.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −0.7 EV, low-light boost, ISO cap 1600, Lo-Fi Punch, and blue/magenta HSL."
+        phoneTip: "Applies −0.7 EV, low-light boost, ISO up to 1600 where the light allows, Lo-Fi Punch, and stronger color."
     )
 
     static let nightCandlelight = Recipe(
@@ -1042,7 +1043,7 @@ enum BundledPresets {
         ),
         steps: [
             "Apply this preset: WB locks warm (~3200K) so auto-WB does not gray-out the candles.",
-            "Shutter floor 1/30s keeps handheld frames from smearing; brace your elbows.",
+            "The shutter stays at 1/30s or faster so handheld frames do not smear; brace your elbows.",
             "Turn faces toward the candle or lamp rather than the dark side of the table.",
         ],
         tips: [
@@ -1050,34 +1051,35 @@ enum BundledPresets {
             "If the frame is still soft, rest the phone on the table edge.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies 3200K warm WB, 1/30s shutter floor, ISO cap 1600, Warm Glow, and low-light boost."
+        phoneTip: "Applies 3200K warm WB, a shutter of 1/30s or faster, ISO up to 3200, Warm Glow, and low-light boost."
     )
 
     static let nightLightTrails = Recipe(
         id: "night-light-trails",
         page: 0,
         title: "Night Light Trails",
-        blurb: "Tripod plus a 1–4s slow shutter at low ISO — night traffic trails, distinct from daytime motion blur.",
+        blurb: "Tripod plus the phone’s longest shutter at low ISO, for short streaks of light from night traffic.",
         whenToUse: "Night streets, bridges, and overlooks where car lights can streak across a still frame.",
         tags: [.motion],
         gear: [.phone, .tripod],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "1–4s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Tripod required. Low ISO. Slow shutter for light trails."
+            notes: "Tripod required. Low ISO. A phone’s longest shutter gives short trails."
         ),
         steps: [
             "Mount the phone on a tripod or a solid ledge. Handheld will smear the whole frame.",
-            "Apply this preset: ~2s shutter, ISO 100, locked WB.",
-            "Start the exposure before the cars enter the frame; review and try 1s or 4s if trails are short or blown.",
+            "Apply this preset: the longest shutter this phone allows, ISO 200 or lower, locked WB.",
+            "Press the shutter just before the cars cross the frame. Fast traffic close to you leaves the longest trails.",
         ],
         tips: [
-            "This is a night long-exposure look, not the daytime 1/2s blur recipe.",
+            "An iPhone usually stops at about 1 second. For longer trails, take several frames and blend them in another app.",
+            "On a brightly lit street the shutter gets faster so the photo is not white. Pick a darker spot or use an ND filter.",
             "Use the volume button or a timer so the press does not shake the phone.",
         ],
         equipmentChecklist: ["Phone (rear camera)", "Tripod"],
-        phoneTip: "Applies 2s shutter, ISO 100 (cap 200), and a 4000K WB lock. Use a tripod."
+        phoneTip: "Applies the longest shutter this iPhone allows, ISO 200 or lower, and a 4000K WB lock. Use a tripod."
     )
 
     // MARK: - Color looks pack (iOS only)
@@ -1098,66 +1100,66 @@ enum BundledPresets {
         ),
         steps: [
             "Look for shapes, shadows, and gesture rather than color.",
-            "Apply this preset: Mono Ink, 1/250s shutter floor, −0.3 EV for deeper blacks.",
+            "Apply this preset: Mono Ink at 100%, shutter 1/250s or faster, −0.3 EV for deeper blacks.",
             "Place the subject against a bright wall or open sky so the silhouette reads.",
         ],
         tips: [
-            "High contrast B&W wants a fast shutter so edges stay crisp.",
+            "High contrast B&W wants a fast shutter so edges stay crisp. After dark, ISO rises to hold it.",
             "Watch the histogram: crushed shadows are the point, clipped faces are not.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies Mono Ink, 1/250s shutter, −0.3 EV, and a low-saturation HSL grade."
+        phoneTip: "Applies Mono Ink at 100% with no color left, a shutter of 1/250s or faster, and −0.3 EV."
     )
 
     static let lookMoodyOvercast = Recipe(
         id: "look-moody-overcast",
         page: 0,
         title: "Moody Overcast & Rain",
-        blurb: "Slight underexposure, cool white balance, muted greens and yellows, deeper blues.",
+        blurb: "Slight underexposure, cool white balance, and muted color for gray days.",
         whenToUse: "Overcast days, rain, wet streets, and fog where a cheerful grade would fight the weather.",
         tags: [.hdr],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.5 EV",
-            notes: "Slightly cool WB. Muted greens/yellows, deeper blues via HSL."
+            notes: "Cool WB (5000K). Muted color across the whole photo."
         ),
         steps: [
-            "Apply this preset: −0.5 EV, 7000K cool WB, Moody Film, muted HSL.",
+            "Apply this preset: −0.5 EV, white balance locked at 5000K so gray light turns cool, Moody Film, and muted color.",
             "Include sky or wet ground so the cool grade has something to sit on.",
             "Keep the horizon level; overcast scenes show tilt immediately.",
         ],
         tips: [
-            "Muting greens and yellows keeps foliage from looking sunny on a gray day.",
+            "Muted color keeps foliage from looking sunny on a gray day.",
             "A half-stop under holds cloud texture.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −0.5 EV, cool 7000K WB, Moody Film, and muted HSL."
+        phoneTip: "Applies −0.5 EV, cool 5000K WB, Moody Film, and muted color."
     )
 
     static let lookWarmFilm = Recipe(
         id: "look-warm-film",
         page: 0,
         title: "Warm Film Daylight",
-        blurb: "Warm tint, rolled-off highlights, and a golden-green HSL shift for daylight film color.",
+        blurb: "Warm white balance, light grain, and a small hue shift for daylight film color.",
         whenToUse: "Daylight walks, parks, and portraits in open shade when you want a film-like warmth.",
         tags: [.composition],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
-            notes: "Warm tint. Rolled-off highlights. Golden-green HSL shift."
+            notes: "Warm WB (6000K). Film Grain. Small hue shift across the whole photo."
         ),
         steps: [
-            "Apply this preset: 6000K warm WB, Film Grain look, golden-green HSL.",
+            "Apply this preset: 6000K warm WB, Film Grain look, and a small hue shift.",
             "Shoot with the sun behind or beside you so the warm grade has real light to work with.",
-            "Leave a little highlight in skies and shirts — the look rolls them off rather than clipping.",
+            "Keep skies and white shirts below clipping; the look cannot bring back blown highlights.",
         ],
         tips: [
             "Film Grain adds texture; lower the look intensity if the grain feels heavy.",
-            "Golden-green HSL is a small hue shift, not a heavy filter.",
+            "The hue shift moves every color a little: reds lean orange and yellows lean green.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies warm 6000K WB, Film Grain, and a golden-green HSL shift."
+        phoneTip: "Applies warm 6000K WB, Film Grain, and a small hue shift across the whole photo."
     )
 
     // MARK: - Video pack (iOS only)
@@ -1179,13 +1181,14 @@ enum BundledPresets {
             "Apply this preset: camera switches to Video, 24 fps, 1/48s shutter (180° rule).",
             "White balance holds after exposure settles so the clip does not drift.",
             "Move slowly. The 180° shutter keeps motion blur natural.",
+            "In daylight 1/48s is too bright for a phone lens, so the shutter goes faster and the finder says so. A clip-on ND filter keeps 1/48s.",
         ],
         tips: [
             "Locking WB and exposure stops the 'breathing' you see when auto rides through a pan.",
             "If 24 fps is unavailable, the camera clamps to the nearest supported rate.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Switches to Video, 24 fps, 1/48s shutter, Blockbuster look, WB hold after AE."
+        phoneTip: "Switches to Video, 24 fps, 1/48s shutter (faster in bright light), Blockbuster look, WB hold after AE."
     )
 
     static let videoConcertStage = Recipe(

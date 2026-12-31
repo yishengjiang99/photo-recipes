@@ -21,6 +21,8 @@ final class BookRecipesTests: XCTestCase {
         XCTAssertEqual(BundledPresets.recipe(id: "get-down-low")?.page, 40)
         XCTAssertFalse(BundledPresets.book.contains { $0.id == "get-down-low" })
         XCTAssertEqual(BundledPresets.librarySections.first { $0.id == "book" }?.recipes.map(\.id), bookIds)
+        XCTAssertEqual(BundledPresets.librarySections.first?.title, "Book basics",
+                       "the section holds ten recipes, so it is not called 30 Recipes")
 
         for recipe in BundledPresets.book {
             XCTAssertEqual(BundledPresets.recipe(id: recipe.id)?.title, recipe.title)
@@ -115,6 +117,29 @@ final class BookRecipesTests: XCTestCase {
         let blur = ExposureClamp.clamp(durationSeconds: 0.25, iso: 100, limits: limits)
         XCTAssertEqual(blur.durationSeconds, 0.25, accuracy: 1e-9)
         XCTAssertFalse(blur.clamped)
+    }
+
+    /// Copy and cards never promise a shutter the phone does not have.
+    func testLongShutterRecipes_showThePhonesRealLimit() {
+        for id in ["smooth-water-reflections", "capture-lightning", "night-light-trails"] {
+            let recipe = BundledPresets.recipe(id: id)!
+            XCTAssertEqual(recipe.dials.shutterText(limit: nil), "Longest available", id)
+            XCTAssertEqual(recipe.dials.shutterText(limit: 1), "Up to 1.0s", id)
+            let promised = [recipe.blurb, recipe.phoneTip ?? "", ScenePresets.preset(recipeId: id)?.applyNote ?? ""]
+                .joined(separator: " ")
+            XCTAssertNil(promised.range(of: "[2-9] ?s(econds)?\\b", options: .regularExpression), promised)
+        }
+        XCTAssertEqual(BundledPresets.recipe(id: "motion-blur-water")!.dials.shutterText(limit: 1), "1/4s")
+    }
+
+    func testLongestShutter_isRememberedOnceTheCameraReportsIt() {
+        let defaults = UserDefaults(suiteName: "LongestShutterTests")!
+        defaults.removePersistentDomain(forName: "LongestShutterTests")
+        XCTAssertNil(LongestShutter.known(in: defaults))
+        LongestShutter.record(.nan, in: defaults)
+        XCTAssertNil(LongestShutter.known(in: defaults))
+        LongestShutter.record(1, in: defaults)
+        XCTAssertEqual(LongestShutter.known(in: defaults), 1)
     }
 
     func testApply_bookRecipes_publishRecipeAndNotes() async {
