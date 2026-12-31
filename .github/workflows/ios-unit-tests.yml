@@ -113,12 +113,6 @@ jobs:
           xcodegen generate
           xcodebuild -list -project PhotoRecipes.xcodeproj
 
-      # A cold simulator takes minutes to start, so let it boot while the builds run.
-      # Not earlier: project setup hung for 25 minutes when the boot started before it.
-      - name: Start booting the simulator
-        if: steps.pick.outputs.args != 'none'
-        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}"
-
       - name: Build for iOS device SDK
         timeout-minutes: 12
         working-directory: ios
@@ -160,9 +154,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
 
-      - name: Wait for the simulator
+      # Boot only after the builds. Booting alongside them stalled the runner: project setup
+      # hung for 25 minutes, and a 2-minute device build passed its 12-minute limit.
+      # A cold boot has taken up to 20 minutes here.
+      - name: Boot the simulator
         if: steps.pick.outputs.args != 'none'
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
 
       - name: Run PhotoRecipesTests
