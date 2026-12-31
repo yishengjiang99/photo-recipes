@@ -1006,26 +1006,26 @@ enum BundledPresets {
         id: "night-neon-street",
         page: 0,
         title: "Neon & Night Street",
-        blurb: "Highlight protection for signs and streetlights, punchy contrast, and richer blues and magentas.",
+        blurb: "Highlight protection for signs and streetlights, punchy contrast, and stronger color.",
         whenToUse: "Night streets, neon, shop signs, and wet pavement where auto exposure blows the lights.",
         tags: [.hdr],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.7 to −1.0 EV",
-            notes: "Protect sign highlights. Richer blues/magentas via HSL."
+            notes: "Protect sign highlights. Stronger color across the whole photo."
         ),
         steps: [
             "Find a sign or storefront as the key light; keep the brightest tube from clipping.",
-            "Apply this preset: −0.7 EV, low-light boost, Lo-Fi Punch, HSL toward blue/magenta.",
+            "Apply this preset: −0.7 EV, low-light boost, Lo-Fi Punch, and a color boost that turns reds slightly pink.",
             "Brace against a wall or pole — night shutter speeds still need a steady hold.",
         ],
         tips: [
             "Underexposing keeps neon color; the sensor can lift shadows more easily than recover clipped tubes.",
-            "ISO is capped so night noise does not smear the color.",
+            "ISO stays at 1600 or below when a handheld shutter allows it, so noise does not smear the color. On darker streets it rises rather than leave the photo dark.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −0.7 EV, low-light boost, ISO cap 1600, Lo-Fi Punch, and blue/magenta HSL."
+        phoneTip: "Applies −0.7 EV, low-light boost, ISO up to 1600 where the light allows, Lo-Fi Punch, and stronger color."
     )
 
     static let nightCandlelight = Recipe(
@@ -1043,7 +1043,7 @@ enum BundledPresets {
         ),
         steps: [
             "Apply this preset: WB locks warm (~3200K) so auto-WB does not gray-out the candles.",
-            "Shutter floor 1/30s keeps handheld frames from smearing; brace your elbows.",
+            "The shutter stays at 1/30s or faster so handheld frames do not smear; brace your elbows.",
             "Turn faces toward the candle or lamp rather than the dark side of the table.",
         ],
         tips: [
@@ -1051,7 +1051,7 @@ enum BundledPresets {
             "If the frame is still soft, rest the phone on the table edge.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies 3200K warm WB, 1/30s shutter floor, ISO cap 1600, Warm Glow, and low-light boost."
+        phoneTip: "Applies 3200K warm WB, a shutter of 1/30s or faster, ISO up to 3200, Warm Glow, and low-light boost."
     )
 
     static let nightLightTrails = Recipe(

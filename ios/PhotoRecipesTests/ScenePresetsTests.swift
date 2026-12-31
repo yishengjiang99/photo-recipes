@@ -154,7 +154,7 @@ final class ScenePresetsTests: XCTestCase {
         let candle = ScenePresets.preset(recipeId: "night-candlelight")!
         XCTAssertEqual(kelvin(candle.targets.whiteBalance), 3200)
         XCTAssertEqual(candle.shutterFloorSeconds ?? 0, 1.0 / 30.0, accuracy: 1e-9)
-        XCTAssertEqual(candle.isoCap, 1600)
+        XCTAssertEqual(candle.isoCap, 3200)
         XCTAssertEqual(candle.lookId, "warmGlow")
         XCTAssertNil(candle.targets.shutter, "floor, not a locked shutter")
 

@@ -198,7 +198,7 @@ enum ScenePresets {
             lookId: "loFiPunch",
             colorGrade: ColorGrade(hueDegrees: -8, saturation: 1.18, luminosity: -0.02),
             isoCap: 1600,
-            applyNote: "−0.7 EV holds neon and streetlights. Blues and magentas lifted in HSL."
+            applyNote: "−0.7 EV holds neon and streetlights. Stronger color across the whole photo."
         ),
         Preset(
             recipeId: "night-candlelight",
@@ -211,8 +211,8 @@ enum ScenePresets {
             lookId: "warmGlow",
             colorGrade: ColorGrade(hueDegrees: 5, saturation: 1.06, luminosity: 0.02),
             shutterFloorSeconds: 1.0 / 30.0,
-            isoCap: 1600,
-            applyNote: "Handheld floor 1/30s and tungsten WB so candlelight stays warm, not muddy gray."
+            isoCap: 3200,
+            applyNote: "Shutter 1/30s or faster for handheld, and warm white balance so candlelight does not turn gray."
         ),
         Preset(
             recipeId: "night-light-trails",

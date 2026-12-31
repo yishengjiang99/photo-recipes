@@ -129,6 +129,35 @@ final class RecipeExposureSolverTests: XCTestCase {
         XCTAssertEqual(custom(s).iso, 6400, accuracy: 1)
     }
 
+    // MARK: - Night recipes
+
+    @MainActor
+    func testCandlelight_holds130thUpToISO3200() {
+        let candle = ScenePresets.preset(recipeId: "night-candlelight")!.exposureRequest!
+        XCTAssertEqual(solve(candle, shutter: 1.0 / 30, iso: 3000).exposure, .auto(ev: 0), "auto already fits")
+        // Auto chose 1/60s at ISO 5000: 1/39s at the cap is as bright and cleaner.
+        let c = custom(solve(candle, shutter: 1.0 / 60, iso: 5000))
+        XCTAssertEqual(c.iso, 3200, accuracy: 1)
+        XCTAssertEqual(c.shutter, 1.0 / 38.4, accuracy: 1e-4)
+        // Darker than the recipe can do: bright photo first, and it says so.
+        let dark = solve(candle, shutter: 1.0 / 30, iso: 5000)
+        XCTAssertEqual(custom(dark).shutter, 1.0 / 30, accuracy: 1e-6)
+        XCTAssertEqual(custom(dark).iso, 5000, accuracy: 2)
+        XCTAssertEqual(dark.notice, "Low light: ISO 5000 instead of 3200 to keep the photo bright.")
+    }
+
+    @MainActor
+    func testNeonStreet_evIsAppliedOnce() {
+        let neon = ScenePresets.preset(recipeId: "night-neon-street")!.exposureRequest!
+        // −0.7 EV alone brings ISO 2400 under the cap, so auto stays on.
+        XCTAssertEqual(solve(neon, shutter: 1.0 / 30, iso: 2400).exposure, .auto(ev: neon.ev))
+        XCTAssertEqual(neon.ev, -0.7, accuracy: 1e-6)
+        let c = custom(solve(neon, shutter: 1.0 / 30, iso: 4000))
+        XCTAssertEqual(c.iso, 1600, accuracy: 1)
+        XCTAssertEqual(error(c, metered: 4000.0 / 30, ev: -0.7), 0, accuracy: 0.02)
+        XCTAssertEqual(c.shutter, 1.0 / 19.5, accuracy: 1e-3)
+    }
+
     // MARK: - EV and dark scenes
 
     func testEV_isPartOfTheSolve() {
