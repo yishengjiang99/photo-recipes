@@ -15,7 +15,8 @@ final class RecipeSurvey: SimCameraTestCase {
         let after = environment["SIM_SCENE_AFTER"] ?? "indoor"
         try survey(resetting: true, startScene: true) { id in
             try self.send(["scene": after])
-            try self.settled()
+            // Recipes wait up to 4 s before they follow a change of light, then meter again.
+            try self.settled(for: 6, timeout: 30)
             self.snap("\(id) then \(after)")
         }
     }
