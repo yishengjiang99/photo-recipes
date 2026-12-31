@@ -71,11 +71,11 @@ final class RecipeBaselineTests: XCTestCase {
     }
 
     func testKeepsLook_rules() {
-        func keeps(_ active: String?, _ owner: LookOwner?, _ look: String?, intensity: Double = 0.55,
+        func keeps(_ active: String?, _ owner: LookOwner?, _ look: String?,
                    scene: Bool = true, same: Bool = false) -> Bool {
             CameraResetPlan.recipeKeepsLook(
                 activeLookId: active, owner: owner, recipeLookId: look,
-                recipeLookIntensity: intensity, isScenePack: scene, isSameRecipe: same)
+                isScenePack: scene, isSameRecipe: same)
         }
         XCTAssertFalse(keeps(nil, nil, "warmGlow"))
         XCTAssertFalse(keeps("monoInk", .user, "warmGlow"), "another look")
@@ -83,8 +83,6 @@ final class RecipeBaselineTests: XCTestCase {
         XCTAssertTrue(keeps("warmGlow", .recipe, "warmGlow", same: true))
         XCTAssertTrue(keeps("warmGlow", .user, "warmGlow"))
         XCTAssertFalse(keeps("warmGlow", .recipe, "warmGlow"))
-        XCTAssertFalse(keeps("monoInk", .user, "monoInk", intensity: 1), "the recipe needs the full look")
-        XCTAssertTrue(keeps("monoInk", .recipe, "monoInk", intensity: 1, same: true))
         // Scene pack without a look: no look, whoever set it.
         for owner: LookOwner in [.auto, .user, .recipe, .forced] {
             XCTAssertFalse(keeps("monoInk", owner, nil), "\(owner)")
@@ -150,6 +148,23 @@ final class RecipeBaselineTests: XCTestCase {
         XCTAssertEqual(session.activeCreativeLook?.id, "softDream")
         XCTAssertEqual(session.activeCreativeLook?.intensity, 0.4)
         XCTAssertEqual(session.activeLookOwner, .user)
+    }
+
+    /// The finder message is about the recipe that is applied, so it goes when that recipe does.
+    func testRecipeNotice_endsWithTheRecipe() async {
+        let session = CameraSession()
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        _ = await session.apply(recipe: recipe("look-moody-overcast"))
+        XCTAssertNil(session.recipeNotice, "another recipe")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        session.resetToDefaults()
+        XCTAssertNil(session.recipeNotice, "Reset camera")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        session.clearRecipe()
+        XCTAssertNil(session.recipeNotice, "Undo")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        await session.setShutter(1.0 / 60)
+        XCTAssertNil(session.recipeNotice, "shutter set by hand")
     }
 
     func testReapply_keepsTheIntensityTheUserChose() async {

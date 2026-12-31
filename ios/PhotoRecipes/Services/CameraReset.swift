@@ -171,8 +171,7 @@ enum CameraResetPlan {
 
     /// Whether the look on the finder survives into the recipe being applied.
     /// - A recipe with the same look keeps the intensity the user chose: the user
-    ///   picked that look by hand, or is applying the same recipe again. A recipe
-    ///   that needs its look at 100% only keeps it when applied again.
+    ///   picked that look by hand, or is applying the same recipe again.
     /// - A scene pack recipe without a look clears any look.
     /// - A core recipe says nothing about looks: a hand-picked look stays, one
     ///   from a recipe or Auto Optimize goes.
@@ -180,15 +179,13 @@ enum CameraResetPlan {
         activeLookId: String?,
         owner: LookOwner?,
         recipeLookId: String?,
-        recipeLookIntensity: Double = CreativeLookCatalog.defaultIntensity,
         isScenePack: Bool,
         isSameRecipe: Bool
     ) -> Bool {
         guard let activeLookId else { return false }
         let pickedByHand = owner == .user || owner == .forced
         if let recipeLookId {
-            guard activeLookId == recipeLookId else { return false }
-            return isSameRecipe || (pickedByHand && recipeLookIntensity < 1)
+            return activeLookId == recipeLookId && (isSameRecipe || pickedByHand)
         }
         return !isScenePack && pickedByHand
     }

@@ -251,10 +251,12 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             lookId: "monoInk",
-            lookIntensity: 1, // below 1 the look is blended with the color photo
-            colorGrade: ColorGrade(hueDegrees: 0, saturation: 0.50, luminosity: -0.04),
+            // Mono Ink's contrast turns everything darker than mid gray solid black at 100%.
+            // The grade removes the color, so the look only has to add contrast.
+            lookIntensity: 0.30,
+            colorGrade: ColorGrade(hueDegrees: 0, saturation: 0, luminosity: 0),
             shutterFloorSeconds: 1.0 / 250.0,
-            applyNote: "Mono Ink at 100%, shutter 1/250s or faster, −0.3 EV for deeper shadows."
+            applyNote: "Black and white, Mono Ink at 30% for contrast, shutter 1/250s or faster, −0.3 EV for deeper shadows."
         ),
         Preset(
             recipeId: "look-moody-overcast",
