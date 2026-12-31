@@ -21,6 +21,8 @@ final class BookRecipesTests: XCTestCase {
         XCTAssertEqual(BundledPresets.recipe(id: "get-down-low")?.page, 40)
         XCTAssertFalse(BundledPresets.book.contains { $0.id == "get-down-low" })
         XCTAssertEqual(BundledPresets.librarySections.first { $0.id == "book" }?.recipes.map(\.id), bookIds)
+        XCTAssertEqual(BundledPresets.librarySections.first?.title, "Book basics",
+                       "the section holds ten recipes, so it is not called 30 Recipes")
 
         for recipe in BundledPresets.book {
             XCTAssertEqual(BundledPresets.recipe(id: recipe.id)?.title, recipe.title)

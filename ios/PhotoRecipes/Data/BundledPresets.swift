@@ -85,7 +85,7 @@ enum BundledPresets {
     }
 
     static let librarySections: [LibrarySection] = [
-        LibrarySection(id: "core", title: "30 Recipes", recipes: core),
+        LibrarySection(id: "core", title: "Book basics", recipes: core),
         LibrarySection(id: "book", title: "More from the book", recipes: book),
         LibrarySection(id: "selfie", title: "Selfie", recipes: selfie),
         LibrarySection(id: "everyday", title: "Everyday", recipes: everyday),
