@@ -57,9 +57,11 @@ enum ScenePresets {
         /// Rules `RecipeExposureSolver` has to meet. Nil when auto exposure with the EV
         /// offset is enough, or the recipe locks its own shutter and ISO.
         var exposureRequest: RecipeExposureSolver.Request? {
-            guard targets.shutter == nil, shutterFloorSeconds != nil || isoCap != nil else { return nil }
+            guard targets.iso == nil,
+                  targets.shutter != nil || shutterFloorSeconds != nil || isoCap != nil else { return nil }
             return .init(
                 ev: targets.ev.flatMap { RecipeCameraMapper.parseEV($0) }.map(Double.init) ?? 0,
+                shutterSeconds: targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) },
                 shutterFloorSeconds: shutterFloorSeconds,
                 isoCap: isoCap)
         }
@@ -278,7 +280,7 @@ enum ScenePresets {
             lookId: "blockbuster",
             mediaMode: .video,
             lockWhiteBalanceAfterAE: true,
-            applyNote: "Video mode, 24 fps, 1/48s (180° shutter), WB held after exposure settles."
+            applyNote: "Video mode, 24 fps, 1/48s (180° shutter), faster in bright light. White balance held after exposure settles."
         ),
         Preset(
             recipeId: "video-concert-stage",

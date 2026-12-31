@@ -950,6 +950,7 @@ final class CameraSession: NSObject, ObservableObject {
         let exposure = preset.exposureRequest
         if exposure != nil {
             // Solved below, once the lens and format are set.
+            targets.shutter = nil
             targets.ev = nil
             targets.lowLightBoost = nil
         }
@@ -1014,6 +1015,9 @@ final class CameraSession: NSObject, ObservableObject {
     /// when auto already follows them.
     private func applyRecipeExposure(_ request: RecipeExposureSolver.Request) async {
         guard capabilities.supportsCustomExposure else {
+            if request.shutterSeconds != nil {
+                clampMessages.append("Custom exposure unavailable on this lens/format — guidance only.")
+            }
             setEV(Float(request.ev))
             return
         }

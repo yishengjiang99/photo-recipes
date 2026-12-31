@@ -1,6 +1,6 @@
 import Foundation
 
-/// Turns a recipe's exposure rules (slowest shutter, ISO cap, EV) into the shutter
+/// Turns a recipe's exposure rules (shutter, slowest shutter, ISO cap, EV) into the shutter
 /// and ISO to write, at the brightness the meter asks for. A faster shutter raises
 /// ISO and an ISO cap lengthens the shutter. When the light cannot support the
 /// rules, correct exposure wins and the notice says what changed.
@@ -13,6 +13,9 @@ enum RecipeExposureSolver {
         /// Exposure offset in stops. Solved into shutter × ISO, because the phone
         /// ignores its EV dial once shutter and ISO are set.
         var ev: Double = 0
+        /// Shutter the recipe is built around (180° video, a pan, a water blur).
+        /// Always written, faster only when the light would overexpose it.
+        var shutterSeconds: Double?
         /// Slowest shutter the recipe wants, in seconds.
         var shutterFloorSeconds: Double?
         var isoCap: Float?
@@ -58,10 +61,13 @@ enum RecipeExposureSolver {
         let target = eAuto * pow(2, request.ev)
         let floor = request.shutterFloorSeconds ?? .infinity
         let cap = request.isoCap ?? .infinity
+        // The creative shutter if there is one, else auto's own, no slower than the floor.
+        let start = request.shutterSeconds ?? min(metered.shutterSeconds, floor)
 
         // EV mostly moves the ISO auto exposure picks.
         let autoISO = Double(metered.iso) * pow(2, request.ev)
-        guard metered.shutterSeconds > floor * slack || autoISO > Double(cap) * slack else {
+        guard request.shutterSeconds != nil
+            || metered.shutterSeconds > floor * slack || autoISO > Double(cap) * slack else {
             return Solution(exposure: .auto(ev: request.ev))
         }
 
@@ -76,11 +82,11 @@ enum RecipeExposureSolver {
         func isDark(_ p: ExposurePlanner.Plan) -> Bool { p.residualEV < -0.05 }
 
         let handheld = max(handheldLimitSeconds, metered.shutterSeconds)
-        var p = plan(min(metered.shutterSeconds, floor), capped)
+        var p = plan(start, capped)
         // At the ISO cap: lengthen the shutter, up to the recipe's floor or the handheld limit.
         if isDark(p) {
             let needed = target / Double(capped.maxISO)
-            p = plan(max(p.shutterSeconds, min(needed, request.shutterFloorSeconds ?? handheld)), capped)
+            p = plan(max(p.shutterSeconds, min(needed, request.shutterFloorSeconds ?? request.shutterSeconds ?? handheld)), capped)
         }
         // Still dark: ISO past the cap, then the shutter past the floor.
         if isDark(p) { p = plan(p.shutterSeconds, limits) }
@@ -98,8 +104,11 @@ enum RecipeExposureSolver {
             return "Too dark for this camera: the photo will be about "
                 + String(format: "%.0f", max(1, -p.residualEV)) + " stops dark. Add light."
         }
-        if let floor = request.shutterFloorSeconds, p.shutterSeconds > floor * slack {
-            return "Low light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(floor)) to keep the photo bright."
+        if let wanted = request.shutterSeconds, p.yieldedFromShutterSeconds != nil {
+            return "Bright light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)). An ND filter or shade keeps the effect."
+        }
+        if let wanted = request.shutterSeconds ?? request.shutterFloorSeconds, p.shutterSeconds > wanted * slack {
+            return "Low light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)) to keep the photo bright."
         }
         if let cap = request.isoCap, Double(p.iso) > Double(cap) * slack {
             return "Low light: ISO \(RecipeCameraMapper.formatISO(p.iso)) instead of \(RecipeCameraMapper.formatISO(cap)) to keep the photo bright."

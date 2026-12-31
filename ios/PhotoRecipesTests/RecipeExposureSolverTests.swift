@@ -86,6 +86,37 @@ final class RecipeExposureSolverTests: XCTestCase {
         XCTAssertEqual(error(c, metered: 2 * 6400.0 / 60), 0, accuracy: 0.05)
     }
 
+    // MARK: - Creative shutter (Cinematic)
+
+    private let cinematic = RecipeExposureSolver.Request(shutterSeconds: 1.0 / 48)
+
+    func testCinematic_indoors_holds180DegreeShutter() {
+        let s = solve(cinematic, shutter: 1.0 / 100, iso: 200)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, 1.0 / 48, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 96, accuracy: 1)
+        XCTAssertNil(s.notice)
+    }
+
+    func testCinematic_inSun_goesFasterInsteadOfOverexposing() {
+        let s = solve(cinematic, shutter: 1.0 / 2000, iso: 50)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, 1.0 / 2000, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 50, accuracy: 0.1)
+        XCTAssertEqual(
+            s.notice,
+            "Bright light: shutter 1/2000s instead of 1/48s. An ND filter or shade keeps the effect.")
+    }
+
+    func testCinematic_dark_neverLongerThanOneFrame() {
+        var video = limits
+        video.maxShutterSeconds = 1.0 / 24
+        let s = RecipeExposureSolver.solve(
+            cinematic, metered: .init(shutterSeconds: 1.0 / 24, iso: 6400, targetOffset: -2), limits: video)
+        XCTAssertEqual(custom(s).shutter, 1.0 / 24, accuracy: 1e-6)
+        XCTAssertEqual(custom(s).iso, 6400, accuracy: 1)
+    }
+
     // MARK: - EV and dark scenes
 
     func testEV_isPartOfTheSolve() {
@@ -118,6 +149,7 @@ final class RecipeExposureSolverTests: XCTestCase {
         let presets = ScenePresets.all.filter { $0.exposureRequest != nil }
         XCTAssertEqual(presets.map(\.recipeId), [
             "everyday-pets-kids", "everyday-macro-detail", "night-neon-street", "night-candlelight", "look-street-bw",
+            "video-cinematic",
         ])
         for preset in presets {
             for (shutter, iso) in scenes {

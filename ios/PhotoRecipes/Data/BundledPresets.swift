@@ -1179,13 +1179,14 @@ enum BundledPresets {
             "Apply this preset: camera switches to Video, 24 fps, 1/48s shutter (180° rule).",
             "White balance holds after exposure settles so the clip does not drift.",
             "Move slowly. The 180° shutter keeps motion blur natural.",
+            "In daylight 1/48s is too bright for a phone lens, so the shutter goes faster and the finder says so. A clip-on ND filter keeps 1/48s.",
         ],
         tips: [
             "Locking WB and exposure stops the 'breathing' you see when auto rides through a pan.",
             "If 24 fps is unavailable, the camera clamps to the nearest supported rate.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Switches to Video, 24 fps, 1/48s shutter, Blockbuster look, WB hold after AE."
+        phoneTip: "Switches to Video, 24 fps, 1/48s shutter (faster in bright light), Blockbuster look, WB hold after AE."
     )
 
     static let videoConcertStage = Recipe(
