@@ -17,6 +17,8 @@ let lock = open(folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR, 0o
 guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { print("already running"); exit(0) }
 func stop(_ why: String, _ code: Int32 = 0) -> Never {
     try? FileManager.default.removeItem(at: frame)
+    // For runs that joined later and cannot read this output.
+    try? why.write(to: folder.appendingPathComponent("stopped"), atomically: true, encoding: .utf8)
     print("stopped: \(why)")
     exit(code)
 }

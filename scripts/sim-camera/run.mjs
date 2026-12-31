@@ -321,6 +321,7 @@ async function startWebcam(name, minutes) {
   if (!existsSync(tool)) { await run('swiftc', ['-O', source, '-o', `${tool}.${process.pid}`]); renameSync(`${tool}.${process.pid}`, tool) }
   const lease = path.join(leases, String(process.pid))
   writeFileSync(lease, '')
+  rmSync(path.join(dir, 'stopped'), { force: true })
   // Not in `children`: another run may still need it when this one ends. It stops itself without leases.
   const child = spawn(tool, [dir, name ?? '', String(minutes)], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
   let output = '', ended = null
@@ -472,7 +473,9 @@ async function main() {
   const webcam = options.source === 'live' && setInterval(() => {
     if (Date.now() - (statSync(image, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 10_000) return
     clearInterval(webcam)
-    abort('The webcam stopped, because a Zoom meeting started, the screen was locked or its time limit passed.')
+    let why = 'its helper ended without a message'
+    try { why = readFileSync(path.join(webcamDir, 'stopped'), 'utf8') } catch { /* crashed or killed */ }
+    abort(`The webcam stopped: ${why}.`)
   }, 2000)
   let index = 0
   await Promise.all(udids.map(async (udid) => { for (let job; (job = jobs.shift());) await runTests(job, udid, env, ++index) }))

@@ -43,8 +43,9 @@ npm run sim:camera -- --source live --webcam "MacBook Pro Camera" --minutes 5
 ```
 
 One webcam process serves every simulator and every run. It is on only while tests run: it stops when no run uses
-it, when a Zoom meeting starts, when the screen is locked, and at the time limit, and deletes its last frame. The
-command does not start it while a Zoom meeting is open. Other video call apps are not detected, so check for those
+it, when a Zoom meeting starts, when the screen is locked, and at the time limit, and deletes its last frame. If it
+stops early, the run ends too, and tests that did not finish count as not run. The command does not start it while a
+Zoom meeting is open. Other video call apps are not detected, so check for those
 yourself. The first use asks for camera permission for your terminal.
 
 Screenshots and photos from a live run show whatever the webcam saw. The command refuses an output folder that git
@@ -57,7 +58,8 @@ only one build runs at a time. When the load is above four times the core count,
 and then stops with a message. Several runs at once are safe; they share these limits.
 
 Simulators are named `simcam-1`, `simcam-2` and so on. They are shut down after a run and kept for the next one.
-`npm run sim:camera -- --delete-sims` deletes the ones not in use. No other simulator is ever changed.
+`npm run sim:camera -- --delete-sims` deletes the ones not in use. No other simulator is ever changed. Do not run
+other tests on these: a run that ends shuts its simulator down.
 
 ## Output
 
