@@ -5,7 +5,7 @@ import path from 'node:path'
 const FLAGS = {
   out: 'one', app: 'many', tests: 'one', recipes: 'one', sims: 'one', source: 'one', image: 'one', webcam: 'one', scene: 'one',
   profile: 'one', device: 'one', name: 'one', build: 'one', minutes: 'one',
-  'reuse-build': 'flag', 'keep-gallery': 'flag', 'no-gallery': 'flag', help: 'flag',
+  'reuse-build': 'flag', 'keep-gallery': 'flag', 'no-gallery': 'flag', 'delete-sims': 'flag', help: 'flag',
 }
 
 export function parseArgs(argv) {

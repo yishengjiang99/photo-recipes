@@ -24,22 +24,29 @@ const HELP = `Usage: npm run sim:camera -- [options]
   --webcam NAME         Webcam for --source live. Default: the first one
   --scene NAME|EV       daylight (default), overcast, indoor, lamp, candle, or an exposure value
   --profile NAME        pro (default), standard, or 16e (no ultrawide)
-  --sims N              Simulators to create, 1 to 3. Default: 2
+  --sims N              Simulators to use at once, 1 to 3. Default: 2. Fewer are used when the Mac already
+                        has simulators booted: the total never goes past 3
   --device NAME         Simulator model. Default: iPhone 17 Pro
-  --name PREFIX         Simulator name prefix. Default: simcam-<process id>
+  --name PREFIX         Simulator name prefix. Default: simcam
   --out FOLDER          Output folder. Default: a new one in the cache folder
   --build FOLDER        Build folder, when testing one app
   --reuse-build         Use the last build in the build folder without building
   --minutes N           Time limit for the tests and the webcam. Default: 20
   --keep-gallery        Keep the gallery page open after the tests, until Ctrl-C
-  --no-gallery          Do not start the gallery page`
+  --no-gallery          Do not start the gallery page
+  --delete-sims         Delete the harness simulators that no run is using, then stop`
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const home = process.env.SIM_CAMERA_HOME || path.join(os.homedir(), 'Library/Caches/protune-sim-camera')
-const MAX_SIMULATORS = Number(process.env.SIM_CAMERA_MAX_SIMULATORS || 6)
+/** Booted simulators on this Mac, counting everyone's. */
+const MAX_BOOTED = 3
+/** One-minute load above which nothing heavy is started. */
+const MAX_LOAD = Number(process.env.SIM_CAMERA_MAX_LOAD || os.cpus().length * 4)
+const WAIT_MINUTES = 10
 const BUNDLE = 'com.ragnus.mvp'
 const run = promisify(execFile)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
+const builds = path.join(home, 'builds.noindex') // Spotlight skips folders with this suffix.
 const started = Date.now()
 const say = (text) => console.log(`[${String(Math.round((Date.now() - started) / 1000)).padStart(4)}s] ${text}`)
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
@@ -61,16 +68,20 @@ function start(cmd, args, options = {}) {
   return child
 }
 
-function deleteSimulator(udid) {
-  for (const verb of ['shutdown', 'delete']) try { execFileSync('xcrun', ['simctl', verb, udid], { stdio: 'ignore', timeout: 60_000 }) } catch { /* already gone */ }
-  rmSync(path.join(home, 'sims', udid), { force: true })
+const simFile = (udid) => path.join(home, 'sims', udid)
+
+/** Shuts a harness simulator down and leaves it for the next run, which saves the slow first boot. */
+function releaseSimulator(udid) {
+  try { execFileSync('xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore', timeout: 60_000 }) } catch { /* already off */ }
+  const sim = json(simFile(udid))
+  if (sim) writeFileSync(simFile(udid), JSON.stringify({ ...sim, owner: 0 }))
 }
 
 function cleanUp() {
   for (const child of children) try { process.kill(-child.pid, 'SIGTERM') } catch { /* already gone */ }
   if (children.size) try { execFileSync('sleep', ['1']) } catch { /* interrupted */ }
   for (const child of children) try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
-  for (const udid of mine.sims) deleteSimulator(udid)
+  for (const udid of mine.sims) releaseSimulator(udid)
   mine.sims.clear()
   for (const file of mine.files) rmSync(file, { force: true, recursive: true })
 }
@@ -78,20 +89,32 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     if (stopping) return
     stopping = true
-    say(`${signal}: stopping, deleting this run's simulators`)
+    say(`${signal}: stopping, shutting down this run's simulators`)
     finishResults('stopped')
     cleanUp()
     process.exit(130)
   })
 }
 
-/** Simulators whose run was killed before it could clean up. Each was recorded when it was created. */
+/** Harness simulators: only ones a run created and recorded here. */
+const harnessSims = () => readdirSync(path.join(home, 'sims')).map((udid) => ({ udid, ...json(simFile(udid)) }))
+
+/** Shuts down simulators whose run was killed before it could. */
 function sweepOrphans() {
-  for (const udid of readdirSync(path.join(home, 'sims'))) {
-    const owner = Number(readFileSync(path.join(home, 'sims', udid), 'utf8'))
-    if (!alive(owner)) { say(`Deleting simulator ${udid}, left by run ${owner}, which is gone`); deleteSimulator(udid) }
+  for (const s of harnessSims()) if (s.owner && !alive(s.owner)) { say(`Shutting down ${s.name}, left by run ${s.owner}, which is gone`); releaseSimulator(s.udid) }
+}
+
+/** Waits until `ready()` returns true, says once why it waits, and gives up after WAIT_MINUTES. */
+async function waitUntil(ready, why) {
+  const end = Date.now() + WAIT_MINUTES * 60_000
+  for (let told = false; !(await ready());) {
+    if (Date.now() > end) throw new Error(`Gave up after ${WAIT_MINUTES} minutes: ${why()}`)
+    if (!told) { say(`Waiting up to ${WAIT_MINUTES} minutes: ${why()}`); told = true }
+    await sleep(5000)
   }
 }
+
+const calm = () => waitUntil(() => os.loadavg()[0] <= MAX_LOAD, () => `the Mac is overloaded (load ${Math.round(os.loadavg()[0])} on ${os.cpus().length} cores, limit ${MAX_LOAD})`)
 
 async function withLock(file, what, body) {
   for (let told = false; ;) {
@@ -159,12 +182,13 @@ async function build(app, dir) {
     } else {
       rmSync(path.join(dir, 'build.json'), { force: true })
       from = await prepareSource(app, dir)
+      await calm()
       say(`${app.label}: building ${from}`)
       if (!existsSync(packages) && existsSync(shared)) await run('cp', ['-Rc', shared, packages])
       const log = path.join(dir, 'build.log')
       await run('xcodegen', ['generate', '--quiet'], { cwd: path.join(dir, 'src') }).catch((e) => { throw new Error(e.code === 'ENOENT' ? 'xcodegen is missing: brew install xcodegen' : e.stderr) })
       const child = start('xcodebuild', ['build-for-testing', '-project', 'PhotoRecipes.xcodeproj', '-scheme', 'SimCamera', '-destination', 'generic/platform=iOS Simulator',
-        '-derivedDataPath', path.join(dir, 'dd'), '-clonedSourcePackagesDirPath', packages, `ARCHS=${os.arch() === 'arm64' ? 'arm64' : 'x86_64'}`, 'COMPILER_INDEX_STORE_ENABLE=NO'], { cwd: path.join(dir, 'src') })
+        '-derivedDataPath', path.join(dir, 'dd'), '-clonedSourcePackagesDirPath', packages, '-jobs', String(Math.max(2, Math.floor(os.cpus().length / 2))), `ARCHS=${os.arch() === 'arm64' ? 'arm64' : 'x86_64'}`, 'COMPILER_INDEX_STORE_ENABLE=NO'], { cwd: path.join(dir, 'src') })
       const out = createWriteStream(log)
       child.stdout.pipe(out)
       child.stderr.pipe(out)
@@ -194,20 +218,43 @@ async function build(app, dir) {
 
 // ---- simulators ----
 
+const booted = async () => Object.values(JSON.parse((await simctl('list', 'devices', 'booted', '-j')).stdout).devices).flat().map((d) => d.udid)
+
+/**
+ * Starts up to `count` simulators, one after the other, and never takes the Mac past MAX_BOOTED. Waits for a place
+ * for the first one; goes ahead with fewer when there is no room for the rest.
+ */
 async function bootSimulators(count, prefix, device) {
-  await withLock(path.join(home, 'sims.lock'), 'starting simulators', async () => {
-    for (let told = false; readdirSync(path.join(home, 'sims')).length + count > MAX_SIMULATORS;) {
+  while (mine.sims.size < count) {
+    const got = await withLock(path.join(home, 'sims.lock'), 'starting a simulator', async () => {
       sweepOrphans()
-      if (!told) { say(`Waiting: at most ${MAX_SIMULATORS} harness simulators at once`); told = true }
-      await sleep(2000)
-    }
-    for (let i = 1; i <= count; i++) {
-      const udid = (await simctl('create', `${prefix}-${i}`, device)).stdout.trim()
-      mine.sims.add(udid)
-      writeFileSync(path.join(home, 'sims', udid), String(process.pid))
-    }
-  })
-  return Promise.all([...mine.sims].map(async (udid) => { await simctl('boot', udid); await simctl('bootstatus', udid, '-b'); return udid }))
+      const known = new Set(Object.values(JSON.parse((await simctl('list', 'devices', '-j')).stdout).devices).flat().map((d) => d.udid))
+      for (const s of harnessSims()) if (!known.has(s.udid)) rmSync(simFile(s.udid), { force: true })
+      const free = harnessSims().filter((s) => !s.owner && s.device === device && s.name.startsWith(`${prefix}-`))
+      const on = await booted()
+      let sim = free.find((s) => on.includes(s.udid))
+      if (!sim && on.length >= MAX_BOOTED) return false
+      await calm()
+      sim ??= free[0]
+      if (!sim) {
+        const taken = new Set(harnessSims().map((s) => s.name))
+        let n = 1
+        while (taken.has(`${prefix}-${n}`)) n++
+        const name = `${prefix}-${n}`
+        sim = { udid: (await simctl('create', name, device)).stdout.trim(), name, device }
+      }
+      writeFileSync(simFile(sim.udid), JSON.stringify({ owner: process.pid, name: sim.name, device }))
+      mine.sims.add(sim.udid)
+      if (!on.includes(sim.udid)) await simctl('boot', sim.udid)
+      await simctl('bootstatus', sim.udid, '-b')
+      say(`${sim.name} is ready`)
+      return true
+    })
+    if (got) continue
+    if (mine.sims.size) { say(`Using ${mine.sims.size} simulator${mine.sims.size > 1 ? 's' : ''}: ${MAX_BOOTED} are booted on this Mac`); break }
+    await waitUntil(async () => (await booted()).length < MAX_BOOTED, () => `${MAX_BOOTED} simulators are already booted on this Mac`)
+  }
+  return [...mine.sims]
 }
 
 // ---- webcam, shared by every run on this Mac ----
@@ -268,7 +315,7 @@ async function watchSockets(udids) {
         for (const n of stdout.split('\n').filter((l) => l.startsWith('n') && l.includes('->') && !/->(127\.0\.0\.1|\[::1\]):/.test(l))) results.network.connections = [...new Set([...results.network.connections, n.slice(1)])]
       }
     } catch { /* no app running, or no sockets */ }
-    await sleep(700)
+    await sleep(3000)
   }
 }
 
@@ -312,6 +359,10 @@ async function main() {
   mkdirSync(path.join(home, 'sims'), { recursive: true })
   chmodSync(home, 0o700)
   sweepOrphans()
+  if (options['delete-sims']) {
+    for (const s of harnessSims().filter((s) => !s.owner)) { await simctl('delete', s.udid).catch(() => {}); rmSync(simFile(s.udid), { force: true }); say(`Deleted ${s.name}`) }
+    return 0
+  }
 
   const out = path.resolve(options.out ?? path.join(home, 'runs', new Date().toISOString().replace(/[:.]/g, '-')))
   if (existsSync(path.join(out, 'results.json'))) throw new Error(`${out} already holds a run. Choose another --out.`)
@@ -333,9 +384,13 @@ async function main() {
   const gallery = options['no-gallery'] ? null : await serve(out)
   if (gallery) say(`Gallery: ${gallery.url}`)
 
-  const boot = bootSimulators(options.sims, options.name ?? `simcam-${process.pid}`, options.device ?? 'iPhone 17 Pro')
-  const builds = Promise.all(apps.map((a) => build(a, path.resolve(options.build ?? path.join(home, 'builds', a.source ? createHash('sha256').update(`${repo}\0${a.source}`).digest('hex').slice(0, 12) : createHash('sha256').update(repo).digest('hex').slice(0, 12))))))
-  const [built, udids] = await Promise.all([builds, boot])
+  // One heavy thing at a time: builds, then simulators.
+  const built = []
+  for (const app of apps) {
+    const key = createHash('sha256').update(`${repo}\0${app.source ?? ''}`).digest('hex').slice(0, 12)
+    built.push(await withLock(path.join(home, 'build.lock'), 'building', () => build(app, path.resolve(options.build ?? path.join(builds, key)))))
+  }
+  const udids = await bootSimulators(options.sims, options.name ?? 'simcam', options.device ?? 'iPhone 17 Pro')
   if (options.source === 'live') image = await startWebcam(options.webcam, options.minutes)
 
   const durations = json(path.join(home, 'durations.json')) ?? {}
@@ -343,11 +398,12 @@ async function main() {
     const tests = chooseTests(built[i].tests, options.tests)
     results.runs[i].app = built[i].from
     results.runs[i].tests = tests.map((id) => ({ id, status: 'waiting', messages: [], folder: path.join(app.label, 'tests', id.replace('/', '.')) }))
-    return split(tests, Math.max(1, Math.round(options.sims / apps.length)), durations).map((group) => ({ app, build: built[i], tests: group }))
+    return split(tests, Math.max(1, Math.round(udids.length / apps.length)), durations).map((group) => ({ app, build: built[i], tests: group }))
   })
   results.status = 'running'
   saveResults()
   say(`Running ${jobs.reduce((n, j) => n + j.tests.length, 0)} tests on ${Math.min(udids.length, jobs.length)} simulators`)
+  await calm()
   watchSockets(udids)
   const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}` }
   const limit = setTimeout(() => { say(`Time limit of ${options.minutes} minutes`); for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } jobs.length = 0 }, options.minutes * 60_000)

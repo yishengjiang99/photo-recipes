@@ -65,6 +65,20 @@ final class SmokeTests: SimCameraTestCase {
         }
     }
 
+    /// The webcam writes over one file, so the finder must follow a file that changes.
+    func testFinderFollowsAChangingPicture() throws {
+        let picture = folder.appendingPathComponent("live.jpg")
+        func paint(_ colour: UIColor) throws {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).image { colour.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 300, height: 400)) }
+            try XCTUnwrap(image.jpegData(compressionQuality: 0.9)).write(to: picture, options: .atomic)
+        }
+        try paint(UIColor(red: 0.6, green: 0.2, blue: 0.2, alpha: 1))
+        try launch(image: picture.path)
+        try waitFor("a red finder") { $0.finder.raw[0] > 0.5 && $0.finder.raw[2] < 0.3 }
+        try paint(UIColor(red: 0.2, green: 0.2, blue: 0.6, alpha: 1))
+        try waitFor("a blue finder") { $0.finder.raw[2] > 0.5 && $0.finder.raw[0] < 0.3 }
+    }
+
     func testAutoOptimize() throws {
         try launch(scene: "indoor")
         let after = try runAutoOptimize()

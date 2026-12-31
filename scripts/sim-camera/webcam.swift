@@ -40,7 +40,7 @@ final class Writer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let jpeg = context.jpegRepresentation(of: CIImage(cvPixelBuffer: buffer), colorSpace: sRGB, options: [quality: 0.92]) else { return }
         try? jpeg.write(to: frame, options: .atomic)
-        if !announced { announced = true; print("frames \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer)) from \(camera.localizedName)") }
+        if !announced { announced = true; print("frames \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))") }
     }
 }
 
