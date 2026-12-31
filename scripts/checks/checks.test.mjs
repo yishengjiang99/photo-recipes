@@ -6,6 +6,7 @@ import path from 'node:path'
 import { checkBlog } from './blog.mjs'
 import { checkLanding, LOCKED_H1 } from './landing.mjs'
 import { serverTestsRegistered, noSecretLogging, iosWorkflowsUseXcode27 } from './repo-rules.mjs'
+import { affectedTests, xcodebuildArgs } from '../ci/ios-affected-tests.mjs'
 
 function blogWith(slug, md, files = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'blog-'))
@@ -95,4 +96,27 @@ test('iOS workflows must pin Xcode 27 with no older fallback', () => {
 
 test('current iOS workflows pin Xcode 27', () => {
   assert.deepEqual(iosWorkflowsUseXcode27(), [])
+})
+
+test('iOS PRs run only the tests a change can reach', () => {
+  const sources = {
+    'ios/PhotoRecipes/Engine.swift': 'final class Engine {}',
+    'ios/PhotoRecipes/Session.swift': 'final class Session { let e = Engine() }',
+    'ios/PhotoRecipes/Session+Video.swift': 'extension Session {}',
+    'ios/PhotoRecipes/Push.swift': 'enum Push {} // Engine',
+    'ios/PhotoRecipesTests/Support.swift': 'struct Support {}',
+    'ios/PhotoRecipesTests/SessionTests.swift': 'final class SessionTests: XCTestCase { let s = Session() }',
+    'ios/PhotoRecipesTests/PushTests.swift': 'final class PushTests: XCTestCase { let p = Push.self; let s = Support() }',
+  }
+  const pick = (...changed) => affectedTests(changed, sources)
+  assert.deepEqual(pick('ios/PhotoRecipes/Engine.swift'), ['SessionTests'], 'through Session; a comment is not a use')
+  assert.deepEqual(pick('ios/PhotoRecipes/Session+Video.swift'), ['SessionTests'])
+  assert.deepEqual(pick('ios/PhotoRecipesTests/Support.swift'), ['PushTests'])
+  assert.deepEqual(pick('ios/PhotoRecipesTests/PushTests.swift'), ['PushTests'])
+  assert.deepEqual(pick('ios/README.md'), [])
+  assert.equal(pick('ios/project.yml'), 'all')
+  assert.equal(pick('ios/PhotoRecipes/Deleted.swift'), 'all')
+  assert.equal(xcodebuildArgs('all'), '')
+  assert.equal(xcodebuildArgs([]), 'none')
+  assert.equal(xcodebuildArgs(['A', 'B']), '-only-testing:PhotoRecipesTests/A -only-testing:PhotoRecipesTests/B')
 })
