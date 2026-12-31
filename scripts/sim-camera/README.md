@@ -56,8 +56,8 @@ could pick up. Never commit or upload these pictures.
 At most 3 simulators are booted on the Mac, counting ones that other tools started. They start one at a time, and
 only one build runs at a time. When the load is above four times the core count, the command waits up to 10 minutes
 and then stops with a message. Several runs at once are safe; they share these limits.
-A run asks the Mac not to sleep when idle. With the lid closed on battery it sleeps anyway, and tests stall or look
-very slow. Check a strange test time against `pmset -g log`.
+A run asks the Mac not to sleep when idle. That does not help a Mac that is already asleep and only wakes briefly in
+the background: tests stall or look very slow until someone wakes it. Check a strange test time against `pmset -g log`.
 
 Simulators are named `simcam-1`, `simcam-2` and so on. They are shut down after a run and kept for the next one.
 `npm run sim:camera -- --delete-sims` deletes the ones not in use. No other simulator is ever changed. Do not run
