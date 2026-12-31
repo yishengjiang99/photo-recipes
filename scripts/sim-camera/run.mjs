@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the app's camera tests in its own iOS simulators. See README.md in this folder.
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -401,8 +401,15 @@ async function main() {
   // Fail on a wrong test name before spending time on a build.
   chooseTests(findTests(readdirSync(path.join(repo, 'ios/SimCameraUITests')).filter((f) => f.endsWith('.swift')).map((f) => readFileSync(path.join(repo, 'ios/SimCameraUITests', f), 'utf8'))), options.tests)
 
-  const hits = { fromTest: 0, fromApp: 0 }
-  const canary = http.createServer((req, res) => { if (req.url === '/from-test') hits.fromTest++; else hits.fromApp++; res.end('ok') })
+  // The random part tells the tests' requests from other programs that try local ports.
+  const token = randomBytes(12).toString('hex')
+  const hits = { fromTest: 0, fromApp: 0, fromOthers: [] }
+  const canary = http.createServer((req, res) => {
+    if (req.url === `/${token}/from-test`) hits.fromTest++
+    else if (req.url.includes(token)) hits.fromApp++
+    else hits.fromOthers.push(`${req.method} ${req.url.slice(0, 80)} ${req.headers['user-agent'] ?? ''}`.trim())
+    res.end('ok')
+  })
   await new Promise((ok) => canary.listen(0, '127.0.0.1', ok))
 
   results = { status: 'building', source: options.source, scene: options.scene ?? 'daylight', profile: options.profile ?? 'pro', out, startedAt: new Date().toISOString(), network: { canary: hits, connections: [] }, runs: apps.map((a) => ({ label: a.label, app: a.source ?? 'this checkout', tests: [] })) }
@@ -432,7 +439,7 @@ async function main() {
   await calm()
   if (options.source === 'live') { await checkLiveIsSafe(out); image = await startWebcam(options.webcam, options.minutes) }
   watchSockets(udids)
-  const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}` }
+  const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}/${token}` }
   const abort = (why) => { say(why); jobs.length = 0; for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } }
   const limit = setTimeout(() => abort(`Time limit of ${options.minutes} minutes`), options.minutes * 60_000)
   const webcam = options.source === 'live' && setInterval(() => {
