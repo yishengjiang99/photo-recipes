@@ -29,16 +29,20 @@ struct SimLens {
     var shutterRange: ClosedRange<Double> = (1.0 / 20_000)...1
     var maxZoom: Double = 10
     var fieldOfView: Float
+    /// Closest distance the lens focuses on. A lens without autofocus stays sharp only further away.
+    var minimumFocusMM: Int
+    var hasAutofocus = true
 
-    static let ultraWide = SimLens(type: .builtInUltraWideCamera, position: .back, aperture: 2.2, isoRange: 50...3200, fieldOfView: 106)
-    static let wide = SimLens(type: .builtInWideAngleCamera, position: .back, aperture: 1.78, isoRange: 50...6400, fieldOfView: 73)
-    static let tele = SimLens(type: .builtInTelephotoCamera, position: .back, aperture: 2.8, isoRange: 50...3200, fieldOfView: 20)
-    static let front = SimLens(type: .builtInWideAngleCamera, position: .front, aperture: 1.9, isoRange: 50...3200, maxZoom: 5, fieldOfView: 70)
+    static let ultraWide = SimLens(type: .builtInUltraWideCamera, position: .back, aperture: 2.2, isoRange: 50...3200, fieldOfView: 106, minimumFocusMM: 20)
+    static let fixedUltraWide = SimLens(type: .builtInUltraWideCamera, position: .back, aperture: 2.4, isoRange: 50...3200, fieldOfView: 106, minimumFocusMM: 300, hasAutofocus: false)
+    static let wide = SimLens(type: .builtInWideAngleCamera, position: .back, aperture: 1.78, isoRange: 50...6400, fieldOfView: 73, minimumFocusMM: 200)
+    static let tele = SimLens(type: .builtInTelephotoCamera, position: .back, aperture: 2.8, isoRange: 50...3200, fieldOfView: 20, minimumFocusMM: 1000)
+    static let front = SimLens(type: .builtInWideAngleCamera, position: .front, aperture: 1.9, isoRange: 50...3200, maxZoom: 5, fieldOfView: 70, minimumFocusMM: 200)
 
     /// Phone models by the lenses they have.
     static let profiles: [String: [SimLens]] = [
         "pro": [.ultraWide, .wide, .tele, .front],
-        "standard": [.ultraWide, .wide, .front],
+        "standard": [.fixedUltraWide, .wide, .front],
         "16e": [.wide, .front],
     ]
 }

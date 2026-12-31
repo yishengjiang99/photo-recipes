@@ -113,6 +113,18 @@ final class SmokeTests: SimCameraTestCase {
         try switchTo("photo")
     }
 
+    /// Macro asks for each lens by type and compares how close they focus. Only the pro phone's ultrawide focuses.
+    func testCloseUpsUseTheLensThatFocusesClosest() throws {
+        for (profile, lens) in [("pro", "UltraWide"), ("standard", "WideAngle"), ("16e", "WideAngle")] {
+            try launch(profile: profile)
+            try applyRecipe("everyday-macro-detail")
+            let state = try settled()
+            XCTAssertEqual(state.device?.lens, "AVCaptureDeviceTypeBuiltIn\(lens)Camera", profile)
+            XCTAssertEqual(state.device?.zoom, 2, profile)
+            snap("macro-\(profile)")
+        }
+    }
+
     /// The runner starts a small web server on this Mac and counts what reaches it.
     func testOfflineHolds() throws {
         let canary = try XCTUnwrap(ProcessInfo.processInfo.environment["SIM_CANARY"], "Run this through scripts/sim-camera")

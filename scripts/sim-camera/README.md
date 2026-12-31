@@ -56,6 +56,8 @@ could pick up. Never commit or upload these pictures.
 At most 3 simulators are booted on the Mac, counting ones that other tools started. They start one at a time, and
 only one build runs at a time. When the load is above four times the core count, the command waits up to 10 minutes
 and then stops with a message. Several runs at once are safe; they share these limits.
+A run asks the Mac not to sleep when idle. With the lid closed on battery it sleeps anyway, and tests stall or look
+very slow. Check a strange test time against `pmset -g log`.
 
 Simulators are named `simcam-1`, `simcam-2` and so on. They are shut down after a run and kept for the next one.
 `npm run sim:camera -- --delete-sims` deletes the ones not in use. No other simulator is ever changed. Do not run
@@ -105,13 +107,14 @@ Simulated by arithmetic, so good for finding wrong settings but no proof of how 
   custom, as Apple documents. An out-of-range value stops the app, as on a phone.
 - White balance. Auto is always perfect. A lock tints the picture when the light has another temperature. Real
   gains, and iPhone's habit of leaving some warmth, differ.
-- Lens limits are round numbers: 1/20000 to 1 s, ISO 50 to 6400 (3200 on the other lenses).
+- Lens limits are round numbers: 1/20000 to 1 s, ISO 50 to 6400 (3200 on the other lenses). Each lens also
+  reports how close it focuses. The ultrawide has autofocus on `pro` only.
 
 Not simulated:
 
 - An ultrawide or telephoto view. The lens choice is recorded and its limits apply, but the picture stays the
   same. Zoom crops the picture.
-- Noise at high ISO, motion blur, depth of field, focus, HDR, flash and torch light, low-light boost.
+- Noise at high ISO, motion blur, depth of field, sharpness, HDR, flash and torch light, low-light boost.
 - Metering on a tapped point or a face. The whole scene has one brightness.
 - Recording video. Switching to video works; the record button reports that recording is unavailable.
 - Rotation, and a separate front view. The front camera shows the same picture mirrored; photos are portrait.

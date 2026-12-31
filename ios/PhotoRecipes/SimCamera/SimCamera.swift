@@ -51,7 +51,7 @@ final class SimCamera {
         SimScene.named(value) ?? Double(value).map { SimScene(name: "EV \($0)", ev100: $0, kelvin: 5600) }
     }
 
-    /// Discovery and input creation return simulated lenses, wherever the app asks for them.
+    /// Discovery, the default device of a type, and input creation return simulated lenses, wherever the app asks for them.
     private func takeOverDiscovery() {
         typealias DiscoverOriginal = @convention(c) (AnyObject, Selector, NSArray, NSString?, Int) -> AVCaptureDevice.DiscoverySession
         typealias Discover = @convention(block) (AnyObject, NSArray, NSString?, Int) -> AVCaptureDevice.DiscoverySession
@@ -65,6 +65,16 @@ final class SimCamera {
                     devices.filter { $0.deviceType.rawValue == type && (position == 0 || $0.position.rawValue == position) }
                 })
             } as Discover
+        }
+        typealias DefaultOriginal = @convention(c) (AnyObject, Selector, NSString, NSString?, Int) -> AVCaptureDevice?
+        typealias Default = @convention(block) (AnyObject, NSString, NSString?, Int) -> AVCaptureDevice?
+        simReplace(object_getClass(AVCaptureDevice.self)!, NSSelectorFromString("defaultDeviceWithDeviceType:mediaType:position:")) { [devices] original in
+            { target, type, media, position in
+                if Self.calledByAVFoundation() {
+                    return unsafeBitCast(original.imp, to: DefaultOriginal.self)(target, original.selector, type, media, position)
+                }
+                return devices.first { $0.deviceType.rawValue == type as String && (position == 0 || $0.position.rawValue == position) }
+            } as Default
         }
         typealias Original = @convention(c) (AnyObject, Selector, AVCaptureDevice, UnsafeMutableRawPointer?) -> AnyObject?
         typealias Make = @convention(block) (AnyObject, AVCaptureDevice, UnsafeMutableRawPointer?) -> AnyObject?

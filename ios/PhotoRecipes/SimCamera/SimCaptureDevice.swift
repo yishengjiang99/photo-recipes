@@ -195,11 +195,12 @@ final class SimCaptureDevice: AVCaptureDevice {
 
     // MARK: Focus, zoom, light (recorded; only zoom changes the picture)
 
-    override func isFocusModeSupported(_ mode: AVCaptureDevice.FocusMode) -> Bool { true }
+    override func isFocusModeSupported(_ mode: AVCaptureDevice.FocusMode) -> Bool { mode == .locked || lens.hasAutofocus }
+    override var minimumFocusDistance: Int { lens.minimumFocusMM }
     override var focusMode: AVCaptureDevice.FocusMode { get { state.read { $0.focusMode } } set { state.write { $0.focusMode = newValue } } }
-    override var isFocusPointOfInterestSupported: Bool { true }
+    override var isFocusPointOfInterestSupported: Bool { lens.hasAutofocus }
     override var focusPointOfInterest: CGPoint { get { state.read { $0.focusPoint } } set { state.write { $0.focusPoint = newValue } } }
-    override var isLockingFocusWithCustomLensPositionSupported: Bool { true }
+    override var isLockingFocusWithCustomLensPositionSupported: Bool { lens.hasAutofocus }
     override var lensPosition: Float { state.read { $0.lensPosition } }
     override func setFocusModeLocked(lensPosition: Float, completionHandler handler: ((CMTime) -> Void)?) {
         state.write { $0.focusMode = .locked; $0.lensPosition = lensPosition }
