@@ -905,7 +905,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
         guard resetEpoch == epoch else { return }
         if preset.lockWhiteBalanceAfterAE {
-            await lockWhiteBalanceAfterExposureSettles()
+            await lockWhiteBalanceAfterExposureSettles(minimumWait: 0.5)
         }
     }
 
@@ -979,8 +979,9 @@ final class CameraSession: NSObject, ObservableObject {
         guard resetEpoch == epoch else { return }
 
         if preset.lockWhiteBalanceAfterAE {
-            await lockWhiteBalanceAfterExposureSettles()
+            await lockWhiteBalanceAfterExposureSettles(minimumWait: 0.5)
         }
+        guard resetEpoch == epoch else { return }
 
         if preset.lockCurrentExposure {
             if capabilities.supportsCustomExposure {
@@ -1094,7 +1095,9 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     /// Hold white balance at the current gains once auto exposure stops adjusting (≤ 1.5 s).
-    func lockWhiteBalanceAfterExposureSettles(timeout: TimeInterval = 1.5) async {
+    /// `minimumWait`: right after white balance went back to auto, the camera needs a
+    /// moment to start adjusting; without the wait the previous recipe's gains would be held.
+    func lockWhiteBalanceAfterExposureSettles(timeout: TimeInterval = 1.5, minimumWait: TimeInterval = 0) async {
         guard let device = input?.device else { return }
         guard device.isWhiteBalanceModeSupported(.locked) else {
             clampMessages.append("WB lock unavailable — guidance only.")
@@ -1102,8 +1105,10 @@ final class CameraSession: NSObject, ObservableObject {
         }
         let epoch = resetEpoch
         let start = Date()
-        while (device.isAdjustingExposure || device.isAdjustingWhiteBalance),
-              Date().timeIntervalSince(start) < timeout, resetEpoch == epoch {
+        while Date().timeIntervalSince(start) < minimumWait
+                || ((device.isAdjustingExposure || device.isAdjustingWhiteBalance)
+                    && Date().timeIntervalSince(start) < timeout),
+              resetEpoch == epoch {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         // "Reset camera" during the wait: keep continuous auto white balance.

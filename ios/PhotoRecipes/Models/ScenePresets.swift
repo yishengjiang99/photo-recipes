@@ -45,7 +45,7 @@ enum ScenePresets {
         var switchToRear: Bool = true
         /// Meter + focus on a detected face (talking-head / pets).
         var meterOnFace: Bool = false
-        /// Hold the current white balance once AE settles (video looks).
+        /// Hold the current white balance once AE settles (video looks, indoor light).
         var lockWhiteBalanceAfterAE: Bool = false
         /// Turn the rule-of-thirds grid on (architecture).
         var showGrid: Bool = false
@@ -144,12 +144,13 @@ enum ScenePresets {
             pack: .everyday,
             targets: PhoneTargets(
                 ev: "+0.3",
-                whiteBalance: .temperatureTint(temperature: 5200, tint: 6),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous"
             ),
             lookId: "warmGlow",
             colorGrade: ColorGrade(hueDegrees: 4, saturation: 1.12, luminosity: 0.04),
-            applyNote: "+0.3 EV, warm WB, and a light orange/red HSL lift for plates and café light."
+            lockWhiteBalanceAfterAE: true,
+            applyNote: "+0.3 EV, white balance matched to the room and held, then Warm Glow and a light color lift."
         ),
         Preset(
             recipeId: "everyday-pets-kids",
@@ -175,13 +176,14 @@ enum ScenePresets {
             pack: .everyday,
             targets: PhoneTargets(
                 ev: "-0.3",
-                whiteBalance: .temperatureTint(temperature: 5600, tint: 0),
+                whiteBalance: .mode("auto"),
                 focusMode: "continuous",
                 cameraDevice: "wide"
             ),
             lookId: "crispCool",
+            lockWhiteBalanceAfterAE: true,
             showGrid: true,
-            applyNote: "1× wide lens, thirds grid, −0.3 EV for windows, neutral 5600K WB."
+            applyNote: "1× wide lens, thirds grid, −0.3 EV for windows, white balance matched to the room and held."
         ),
     ]
 

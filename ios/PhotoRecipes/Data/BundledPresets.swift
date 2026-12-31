@@ -899,26 +899,26 @@ enum BundledPresets {
         id: "everyday-food-cafe",
         page: 0,
         title: "Food & Café",
-        blurb: "A slight exposure lift, warm white balance, and a gentle orange/red HSL boost for plates and café light.",
+        blurb: "A slight exposure lift, white balance matched to the room, and a warm look with a little more color.",
         whenToUse: "Restaurant tables, coffee, and plated food where you want the dish to look warm and appetizing.",
         tags: [.composition],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "+0.3 EV",
-            notes: "Warm WB. Subtle orange/red saturation and luminance via HSL."
+            notes: "Auto WB, then held. Warm Glow adds the warmth, with a little more color and brightness."
         ),
         steps: [
             "Shoot from a 45° angle or overhead — pick one and keep the plate filling the frame.",
-            "Apply this preset: +0.3 EV, warm WB, Warm Glow look, and a light HSL lift on warm hues.",
+            "Apply this preset: +0.3 EV, Warm Glow, a light color lift, and white balance held once it matches the room.",
             "Move window light across the plate rather than mixing it with overhead café spots.",
         ],
         tips: [
-            "Warm WB keeps wood tables and crust from going gray.",
-            "HSL saturation and luminance stay modest so greens in garnish do not neon.",
+            "White balance follows the light on the table, so lamps do not turn the plate orange. Moved to another table? Apply again.",
+            "The color lift stays small so greens in garnish do not turn neon.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies +0.3 EV, warm 5200K WB, Warm Glow, and HSL saturation/luminance lift."
+        phoneTip: "Applies +0.3 EV, auto WB held after exposure settles, Warm Glow, and a light color and brightness lift."
     )
 
     static let everydayPetsKids = Recipe(
@@ -978,26 +978,26 @@ enum BundledPresets {
         id: "everyday-architecture",
         page: 0,
         title: "Architecture & Interiors",
-        blurb: "1× / ultrawide framing with the thirds grid, window highlight protection, and neutral white balance.",
+        blurb: "1× / ultrawide framing with the thirds grid, window highlight protection, and white balance matched to the room.",
         whenToUse: "Buildings, rooms, and interiors where verticals and window light matter more than mood grades.",
         tags: [.composition],
         gear: [.phone, .wideAngle],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.3 EV",
-            notes: "Ultrawide or 1× with grid alignment. Neutral WB. Protect window highlights."
+            notes: "Ultrawide or 1× with grid alignment. Auto WB, then held. Protect window highlights."
         ),
         steps: [
             "Turn on the grid. Keep verticals parallel to the frame edges; step back rather than tilting up.",
-            "Apply this preset: 1× wide lens, −0.3 EV for windows, 5600K neutral WB.",
+            "Apply this preset: 1× wide lens, −0.3 EV for windows, white balance held once it matches the room.",
             "If the room needs more width, pinch to 0.5× ultrawide after apply.",
         ],
         tips: [
-            "Neutral WB keeps white walls white under mixed indoor light.",
+            "Holding white balance keeps white walls the same color from frame to frame. Apply again in a room with different light.",
             "A slight underexposure holds window views; lift interior shadows later if needed.",
         ],
         equipmentChecklist: ["Phone (rear camera)", "Rule-of-thirds grid on"],
-        phoneTip: "Applies 1× wide, grid on, −0.3 EV, 5600K WB, and the Crisp Cool look."
+        phoneTip: "Applies 1× wide, grid on, −0.3 EV, auto WB held after exposure settles, and the Crisp Cool look."
     )
 
     // MARK: - Night pack (rear camera, iOS only)

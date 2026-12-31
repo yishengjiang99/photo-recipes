@@ -117,7 +117,7 @@ final class ScenePresetsTests: XCTestCase {
 
         let food = ScenePresets.preset(recipeId: "everyday-food-cafe")!
         XCTAssertEqual(food.targets.ev, "+0.3")
-        XCTAssertEqual(kelvin(food.targets.whiteBalance), 5200)
+        assertWhiteBalanceFollowsTheRoom(food)
         XCTAssertEqual(food.lookId, "warmGlow")
         XCTAssertGreaterThan(food.colorGrade.saturation, 1)
         XCTAssertGreaterThan(food.colorGrade.luminosity, 0)
@@ -135,7 +135,7 @@ final class ScenePresetsTests: XCTestCase {
 
         let arch = ScenePresets.preset(recipeId: "everyday-architecture")!
         XCTAssertEqual(arch.targets.ev, "-0.3")
-        XCTAssertEqual(kelvin(arch.targets.whiteBalance), 5600)
+        assertWhiteBalanceFollowsTheRoom(arch)
         XCTAssertEqual(arch.targets.cameraDevice, "wide")
         XCTAssertTrue(arch.showGrid)
         XCTAssertEqual(arch.lookId, "crispCool")
@@ -333,6 +333,20 @@ final class ScenePresetsTests: XCTestCase {
     }
 
     // MARK: - helpers
+
+    /// A fixed daylight Kelvin turns lamp-lit rooms orange: meter it, then hold it.
+    private func assertWhiteBalanceFollowsTheRoom(
+        _ preset: ScenePresets.Preset, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        guard case .mode("auto") = preset.targets.whiteBalance else {
+            return XCTFail("\(preset.recipeId) locks a fixed white balance", file: file, line: line)
+        }
+        XCTAssertTrue(preset.lockWhiteBalanceAfterAE, preset.recipeId, file: file, line: line)
+        let recipe = BundledPresets.recipe(id: preset.recipeId)!
+        let copy = ([recipe.blurb, recipe.phoneTip ?? "", recipe.dials.notes ?? "", preset.applyNote ?? ""]
+            + recipe.steps + recipe.tips).joined(separator: " ")
+        XCTAssertNil(copy.range(of: "[0-9]{4}K", options: .regularExpression), copy, file: file, line: line)
+    }
 
     private func kelvin(_ wb: WhiteBalanceTarget?) -> Double? {
         if case .temperatureTint(let temperature, _) = wb { return temperature }
