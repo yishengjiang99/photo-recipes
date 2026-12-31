@@ -115,6 +115,8 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var apertureGuidance: String?
     @Published var clampMessages: [String] = []
     @Published var applyNotes: [String] = []
+    /// What the last recipe could not do as written, and why. Shown on the finder.
+    @Published var recipeNotice: String?
     @Published var lensLabel = "1×"
     /// Live `videoZoomFactor` of the active camera. Pinch, recipe zoom, the
     /// 1×/2×/3× chips, lens switches and Reset camera all write through here.
@@ -929,7 +931,7 @@ final class CameraSession: NSObject, ObservableObject {
 
     /// Applies an everyday / night / color-look / video pack preset: media mode,
     /// PhoneTargets (EV, WB, shutter, ISO, lens, fps), Creative Look, HSL,
-    /// shutter floor, ISO cap, optional face metering, and WB hold.
+    /// solved exposure (shutter floor, ISO cap), optional face metering, and WB hold.
     func applyScenePreset(_ preset: ScenePresets.Preset) async {
         let epoch = resetEpoch
         if mediaMode != preset.mediaMode {
@@ -945,6 +947,12 @@ final class CameraSession: NSObject, ObservableObject {
 
         var targets = preset.targets
         targets.creativeLook = nil
+        let exposure = preset.exposureRequest
+        if exposure != nil {
+            // Solved below, once the lens and format are set.
+            targets.ev = nil
+            targets.lowLightBoost = nil
+        }
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
 
@@ -955,25 +963,14 @@ final class CameraSession: NSObject, ObservableObject {
             showGrid = true
         }
 
-        if let floor = preset.shutterFloorSeconds {
-            let live = currentExposure()
-            if let next = ScenePresetExposurePolicy.shutterAfterFloor(
-                current: live.shutterSeconds, floorSeconds: floor
-            ) {
-                await setShutter(next)
-                applyNotes.append("Shutter floor \(RecipeCameraMapper.formatShutter(floor)).")
+        if let exposure {
+            await applyRecipeExposure(exposure)
+            guard resetEpoch == epoch else { return }
+            // Boost only works in auto exposure.
+            if let boost = preset.targets.lowLightBoost, !exposureLocked {
+                setLowLightBoost(boost)
             }
         }
-        guard resetEpoch == epoch else { return }
-
-        if let cap = preset.isoCap {
-            let live = currentExposure()
-            if let next = ScenePresetExposurePolicy.isoAfterCap(current: live.iso, cap: cap) {
-                await setISO(next)
-                applyNotes.append("ISO cap \(RecipeCameraMapper.formatISO(cap)).")
-            }
-        }
-        guard resetEpoch == epoch else { return }
 
         if preset.meterOnFace {
             _ = await meterOnDetectedFace()
@@ -986,13 +983,10 @@ final class CameraSession: NSObject, ObservableObject {
 
         if preset.lockCurrentExposure {
             if capabilities.supportsCustomExposure {
-                let live = currentExposure()
-                await settleAfterWrite(exposureDurationSeconds: live.shutterSeconds)
-                guard resetEpoch == epoch else { return }
-                let settled = currentExposure()
-                _ = await setCustom(duration: settled.shutterSeconds, iso: settled.iso)
+                guard let settled = await meterSettledAutoExposure() else { return }
+                _ = await setCustom(duration: settled.exposureSeconds, iso: settled.iso)
                 applyNotes.append(
-                    "Exposure locked at \(RecipeCameraMapper.formatShutter(settled.shutterSeconds)), ISO \(RecipeCameraMapper.formatISO(settled.iso))."
+                    "Exposure locked at \(RecipeCameraMapper.formatShutter(settled.exposureSeconds)), ISO \(RecipeCameraMapper.formatISO(settled.iso))."
                 )
             } else {
                 applyNotes.append("This lens cannot lock exposure — keep the light steady and do not change settings between frames.")
@@ -1013,6 +1007,49 @@ final class CameraSession: NSObject, ObservableObject {
             applyNotes.append(note)
         }
         apertureGuidance = nil
+    }
+
+    /// Meters the scene in auto exposure, then writes the shutter and ISO the recipe's
+    /// rules need at that brightness (`RecipeExposureSolver`). Stays in auto exposure
+    /// when auto already follows them.
+    private func applyRecipeExposure(_ request: RecipeExposureSolver.Request) async {
+        guard capabilities.supportsCustomExposure else {
+            setEV(Float(request.ev))
+            return
+        }
+        guard let settled = await meterSettledAutoExposure() else { return }
+        var limits = currentExposureLimits()
+        if mediaMode == .video {
+            limits.maxShutterSeconds = min(limits.maxShutterSeconds, activeVideoMaxFrameDurationSeconds())
+        }
+        let solution = RecipeExposureSolver.solve(
+            request,
+            metered: .init(
+                shutterSeconds: settled.exposureSeconds, iso: settled.iso,
+                targetOffset: settled.exposureTargetOffset),
+            limits: limits)
+        switch solution.exposure {
+        case .auto(let ev):
+            setEV(Float(ev))
+        case .custom(let shutterSeconds, let iso):
+            let epoch = resetEpoch
+            _ = await setCustom(duration: shutterSeconds, iso: iso)
+            guard resetEpoch == epoch else { return }
+            if captureMode == .auto { captureMode = .manual }
+        }
+        if let note = solution.note { applyNotes.append(note) }
+        recipeNotice = solution.notice
+    }
+
+    /// Auto exposure's reading once a lens, format or mode change has reached the
+    /// meter. Nil when a newer recipe or "Reset camera" took over during the wait.
+    private func meterSettledAutoExposure() async -> AEConvergeResult? {
+        let epoch = resetEpoch
+        // The first frames after a change still report the old exposure.
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard resetEpoch == epoch, let settled = try? await convergeAutoExposure(),
+              resetEpoch == epoch else { return nil }
+        return settled
     }
 
     /// Face-weighted continuous AF/AE at the face the scene sensor last saw.
@@ -2640,6 +2677,7 @@ final class CameraSession: NSObject, ObservableObject {
         appliedRecipeTitle = target.appliedRecipeTitle
         clampMessages = target.clampMessages
         applyNotes = target.applyNotes
+        recipeNotice = nil
         optimizeReason = target.optimizeReason
         apertureGuidance = target.apertureGuidance
         simulatedApertureCoach = target.simulatedApertureCoach

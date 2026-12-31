@@ -140,6 +140,9 @@ struct CameraView: View {
             }
         }
         .onChange(of: router.stagedRecipeId) { _, _ in applyStagingIfNeeded() }
+        .onChange(of: session.recipeNotice) { _, notice in
+            if let notice { presentChromeToast(notice, seconds: 5) }
+        }
         .onChange(of: optimizer.phase) { _, phase in
             if case .ready = phase, FeatureFlags().captureReadyUIEnabled,
                let runId = optimizer.lastRunId, captureReadyEmittedForRun != runId {
@@ -1102,6 +1105,7 @@ struct CameraView: View {
                 Text(chromeToast)
                     .font(AppTheme.caption())
                     .foregroundStyle(AppTheme.ink)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule().fill(AppTheme.agentStatusBg))
@@ -3005,11 +3009,11 @@ struct CameraView: View {
         }
     }
 
-    private func presentChromeToast(_ message: String) {
+    private func presentChromeToast(_ message: String, seconds: Double = 1.4) {
         chromeToastTask?.cancel()
         withAnimation(.easeOut(duration: 0.15)) { chromeToast = message }
         chromeToastTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.2)) { chromeToast = nil }
         }

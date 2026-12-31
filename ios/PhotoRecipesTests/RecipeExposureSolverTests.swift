@@ -1,0 +1,132 @@
+import XCTest
+@testable import PhotoRecipes
+
+/// Shutter floors and ISO caps must not change how bright the photo is.
+final class RecipeExposureSolverTests: XCTestCase {
+
+    private let limits = ExposurePlanner.DeviceLimits(
+        minShutterSeconds: 1.0 / 20_000, maxShutterSeconds: 1, minISO: 50, maxISO: 6400)
+
+    private func solve(
+        _ request: RecipeExposureSolver.Request,
+        shutter: Double, iso: Float, offset: Float = 0
+    ) -> RecipeExposureSolver.Solution {
+        RecipeExposureSolver.solve(
+            request, metered: .init(shutterSeconds: shutter, iso: iso, targetOffset: offset), limits: limits)
+    }
+
+    private func custom(
+        _ s: RecipeExposureSolver.Solution, file: StaticString = #filePath, line: UInt = #line
+    ) -> (shutter: Double, iso: Double) {
+        guard case .custom(let shutter, let iso) = s.exposure else {
+            XCTFail("expected custom exposure, got \(s.exposure)", file: file, line: line)
+            return (0, 0)
+        }
+        return (shutter, Double(iso))
+    }
+
+    /// Stops between what was written and what auto metered plus the recipe's EV.
+    private func error(_ c: (shutter: Double, iso: Double), metered: Double, ev: Double = 0) -> Double {
+        log2(c.shutter * c.iso / (metered * pow(2, ev)))
+    }
+
+    // MARK: - Shutter floor
+
+    func testFloor_fasterShutterRaisesISO() {
+        // Living room: auto picked 1/60s at ISO 400.
+        let s = solve(.init(shutterFloorSeconds: 1.0 / 250), shutter: 1.0 / 60, iso: 400)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, 1.0 / 250, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 1667, accuracy: 2)
+        XCTAssertNil(s.notice, "the recipe fits this light")
+        XCTAssertNotNil(s.note)
+    }
+
+    func testFloor_alreadyMet_staysInAuto() {
+        let s = solve(.init(ev: -0.3, shutterFloorSeconds: 1.0 / 250), shutter: 1.0 / 2000, iso: 50)
+        XCTAssertEqual(s, .init(exposure: .auto(ev: -0.3)), "auto keeps adapting, EV on the bias dial")
+    }
+
+    func testFloor_notReachable_exposureWinsAndSaysSo() {
+        // 1/30s at ISO 3200: 1/250s would need ISO 26 667.
+        let s = solve(.init(shutterFloorSeconds: 1.0 / 250), shutter: 1.0 / 30, iso: 3200)
+        let c = custom(s)
+        XCTAssertEqual(c.iso, 6400, accuracy: 1)
+        XCTAssertEqual(c.shutter, 1.0 / 60, accuracy: 1e-4)
+        XCTAssertEqual(error(c, metered: 3200.0 / 30), 0, accuracy: 0.05)
+        XCTAssertEqual(s.notice, "Low light: shutter 1/60s instead of 1/250s to keep the photo bright.")
+    }
+
+    // MARK: - ISO cap
+
+    func testCap_lengthensShutterUpToTheHandheldLimit() {
+        // 1/30s at ISO 3000, no floor: ISO 1600 needs 1/16s.
+        let s = solve(.init(isoCap: 1600), shutter: 1.0 / 30, iso: 3000)
+        let c = custom(s)
+        XCTAssertEqual(c.iso, 1600, accuracy: 1)
+        XCTAssertEqual(c.shutter, 1.0 / 16, accuracy: 1e-3)
+        XCTAssertEqual(error(c, metered: 100), 0, accuracy: 0.05)
+        XCTAssertNil(s.notice)
+    }
+
+    func testCap_beyondTheHandheldLimit_isoGoesPastTheCap() {
+        let s = solve(.init(isoCap: 1600), shutter: 1.0 / 30, iso: 6000)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, RecipeExposureSolver.handheldLimitSeconds, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 3000, accuracy: 2)
+        XCTAssertEqual(s.notice, "Low light: ISO 3000 instead of 1600 to keep the photo bright.")
+    }
+
+    func testFloorAndCap_shutterStopsAtTheFloorBeforeISOPassesTheCap() {
+        // Candlelight rules in a room twice too dark for them.
+        let s = solve(.init(shutterFloorSeconds: 1.0 / 30, isoCap: 3200), shutter: 1.0 / 60, iso: 6400, offset: -1)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, 1.0 / 30, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 6400, accuracy: 1)
+        XCTAssertEqual(error(c, metered: 2 * 6400.0 / 60), 0, accuracy: 0.05)
+    }
+
+    // MARK: - EV and dark scenes
+
+    func testEV_isPartOfTheSolve() {
+        let s = solve(.init(ev: -0.3, shutterFloorSeconds: 1.0 / 250), shutter: 1.0 / 60, iso: 400)
+        XCTAssertEqual(error(custom(s), metered: 400.0 / 60, ev: -0.3), 0, accuracy: 0.02)
+        XCTAssertEqual(s.note, "Exposure set to 1/250s, ISO 1354, -0.3 EV from auto.")
+    }
+
+    func testTooDark_neverSlowerThanHandheldAndSaysHowDark() {
+        // Auto is maxed out and still 3 stops under.
+        let s = solve(.init(shutterFloorSeconds: 1.0 / 250), shutter: 1.0 / 30, iso: 6400, offset: -3)
+        let c = custom(s)
+        XCTAssertEqual(c.shutter, RecipeExposureSolver.handheldLimitSeconds, accuracy: 1e-6)
+        XCTAssertEqual(c.iso, 6400, accuracy: 1)
+        XCTAssertTrue(s.notice?.hasPrefix("Too dark for this camera") == true, s.notice ?? "nil")
+    }
+
+    func testUnusableMeter_staysInAuto() {
+        XCTAssertEqual(solve(.init(shutterFloorSeconds: 0.004), shutter: .nan, iso: 100).exposure, .auto(ev: 0))
+        XCTAssertEqual(solve(.init(isoCap: 100), shutter: 0, iso: 100).exposure, .auto(ev: 0))
+    }
+
+    /// The rule itself, for every pack recipe with a floor or cap, from noon sun to a dim room.
+    @MainActor
+    func testPackRecipes_brightnessIsUnchangedAcrossLight() {
+        let scenes: [(Double, Float)] = [
+            (1.0 / 8000, 50), (1.0 / 1000, 50), (1.0 / 250, 50), (1.0 / 120, 100),
+            (1.0 / 60, 400), (1.0 / 60, 1600), (1.0 / 30, 2500), (1.0 / 30, 6000),
+        ]
+        let presets = ScenePresets.all.filter { $0.exposureRequest != nil }
+        XCTAssertEqual(presets.map(\.recipeId), [
+            "everyday-pets-kids", "everyday-macro-detail", "night-neon-street", "night-candlelight", "look-street-bw",
+        ])
+        for preset in presets {
+            for (shutter, iso) in scenes {
+                let request = preset.exposureRequest!
+                let s = solve(request, shutter: shutter, iso: iso)
+                guard case .custom = s.exposure else { continue }
+                let off = error(custom(s), metered: shutter * Double(iso), ev: request.ev)
+                XCTAssertEqual(off, 0, accuracy: 0.3, "\(preset.recipeId) at \(shutter)s ISO \(iso)")
+            }
+        }
+    }
+}

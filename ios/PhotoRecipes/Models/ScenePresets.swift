@@ -37,10 +37,9 @@ enum ScenePresets {
         /// HSL grade written with `setColorGrade`. Identity clears a previous pack grade.
         var colorGrade: ColorGrade = .identity
         var mediaMode: MediaMode = .photo
-        /// Slowest allowed shutter (seconds). Applied after targets: if the live
-        /// shutter is slower, it is raised to this floor.
+        /// Slowest shutter the recipe wants (seconds). ISO rises to keep the photo as bright.
         var shutterFloorSeconds: Double? = nil
-        /// Highest allowed ISO. Applied after targets when live ISO is above the cap.
+        /// Highest ISO the recipe wants. The shutter lengthens to keep the photo as bright.
         var isoCap: Float? = nil
         /// Flip to the rear camera before writing dials.
         var switchToRear: Bool = true
@@ -54,6 +53,16 @@ enum ScenePresets {
         var applyNote: String? = nil
         /// After the lens switch, hold the settled shutter and ISO (panorama).
         var lockCurrentExposure: Bool = false
+
+        /// Rules `RecipeExposureSolver` has to meet. Nil when auto exposure with the EV
+        /// offset is enough, or the recipe locks its own shutter and ISO.
+        var exposureRequest: RecipeExposureSolver.Request? {
+            guard targets.shutter == nil, shutterFloorSeconds != nil || isoCap != nil else { return nil }
+            return .init(
+                ev: targets.ev.flatMap { RecipeCameraMapper.parseEV($0) }.map(Double.init) ?? 0,
+                shutterFloorSeconds: shutterFloorSeconds,
+                isoCap: isoCap)
+        }
     }
 
     static let all: [Preset] = book + everyday + night + colorLooks + video
@@ -316,24 +325,12 @@ enum ScenePresets {
     }
 }
 
-/// Pure shutter-floor / ISO-cap / 180° rules used when applying a scene preset.
+/// Pure 180° shutter rule for the video presets.
 /// No AVFoundation types — unit-tested on CI.
 enum ScenePresetExposurePolicy {
     /// 180° shutter: duration = 1 / (2 × fps). Non-finite fps falls back to 24.
     static func cinematicShutterSeconds(fps: Double) -> Double {
         let safe = (fps.isFinite && fps > 0) ? fps : 24
         return 1.0 / (2.0 * safe)
-    }
-
-    /// When `current` is slower than `floorSeconds`, return the floor; else nil (no write).
-    static func shutterAfterFloor(current: Double, floorSeconds: Double) -> Double? {
-        guard current.isFinite, current > 0, floorSeconds.isFinite, floorSeconds > 0 else { return nil }
-        return current > floorSeconds + 1e-9 ? floorSeconds : nil
-    }
-
-    /// When `current` is above `cap`, return the cap; else nil (no write).
-    static func isoAfterCap(current: Float, cap: Float) -> Float? {
-        guard current.isFinite, current > 0, cap.isFinite, cap > 0 else { return nil }
-        return current > cap ? cap : nil
     }
 }

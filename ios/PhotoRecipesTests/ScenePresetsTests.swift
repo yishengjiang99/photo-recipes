@@ -231,16 +231,9 @@ final class ScenePresetsTests: XCTestCase {
         }
     }
 
-    func testExposurePolicy_floorCapAndCinematicShutter() {
+    func testExposurePolicy_cinematicShutter() {
         XCTAssertEqual(ScenePresetExposurePolicy.cinematicShutterSeconds(fps: 24), 1.0 / 48.0, accuracy: 1e-12)
         XCTAssertEqual(ScenePresetExposurePolicy.cinematicShutterSeconds(fps: 30), 1.0 / 60.0, accuracy: 1e-12)
-        XCTAssertEqual(
-            ScenePresetExposurePolicy.shutterAfterFloor(current: 1.0 / 30.0, floorSeconds: 1.0 / 500.0) ?? 0,
-            1.0 / 500.0,
-            accuracy: 1e-12)
-        XCTAssertNil(ScenePresetExposurePolicy.shutterAfterFloor(current: 1.0 / 1000.0, floorSeconds: 1.0 / 500.0))
-        XCTAssertEqual(ScenePresetExposurePolicy.isoAfterCap(current: 3200, cap: 1600), 1600)
-        XCTAssertNil(ScenePresetExposurePolicy.isoAfterCap(current: 400, cap: 1600))
     }
 
     // MARK: - Apply published state (no capture device on CI)
