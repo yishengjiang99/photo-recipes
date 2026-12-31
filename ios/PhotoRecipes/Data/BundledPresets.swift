@@ -1098,15 +1098,15 @@ enum BundledPresets {
         ),
         steps: [
             "Look for shapes, shadows, and gesture rather than color.",
-            "Apply this preset: Mono Ink, 1/250s shutter floor, −0.3 EV for deeper blacks.",
+            "Apply this preset: Mono Ink at 100%, shutter 1/250s or faster, −0.3 EV for deeper blacks.",
             "Place the subject against a bright wall or open sky so the silhouette reads.",
         ],
         tips: [
-            "High contrast B&W wants a fast shutter so edges stay crisp.",
+            "High contrast B&W wants a fast shutter so edges stay crisp. After dark, ISO rises to hold it.",
             "Watch the histogram: crushed shadows are the point, clipped faces are not.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies Mono Ink, 1/250s shutter, −0.3 EV, and a low-saturation HSL grade."
+        phoneTip: "Applies Mono Ink at 100% with no color left, a shutter of 1/250s or faster, and −0.3 EV."
     )
 
     static let lookMoodyOvercast = Recipe(

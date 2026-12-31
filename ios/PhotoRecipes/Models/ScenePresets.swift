@@ -237,10 +237,10 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             lookId: "monoInk",
-            lookIntensity: 0.85,
+            lookIntensity: 1, // below 1 the look is blended with the color photo
             colorGrade: ColorGrade(hueDegrees: 0, saturation: 0.50, luminosity: -0.04),
             shutterFloorSeconds: 1.0 / 250.0,
-            applyNote: "Mono Ink look, 1/250s+ shutter, deeper shadows."
+            applyNote: "Mono Ink at 100%, shutter 1/250s or faster, −0.3 EV for deeper shadows."
         ),
         Preset(
             recipeId: "look-moody-overcast",

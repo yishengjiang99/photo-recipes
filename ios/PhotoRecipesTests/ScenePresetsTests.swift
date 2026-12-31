@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import PhotoRecipes
 
@@ -173,6 +174,7 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(bw.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
         XCTAssertEqual(bw.targets.ev, "-0.3")
         XCTAssertLessThan(bw.colorGrade.saturation, 1)
+        XCTAssertEqual(bw.lookIntensity, 1)
 
         let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
         XCTAssertEqual(moody.targets.ev, "-0.5")
@@ -192,6 +194,26 @@ final class ScenePresetsTests: XCTestCase {
             XCTAssertFalse(preset.colorGrade.isIdentity, preset.recipeId)
             XCTAssertEqual(preset.colorGrade, preset.colorGrade.clamped(), preset.recipeId)
         }
+    }
+
+    /// Below 100% the look is blended with the color photo.
+    func testStreetBW_leavesNoColor() async throws {
+        let bw = ScenePresets.preset(recipeId: "look-street-bw")!
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor(red: 0.9, green: 0.2, blue: 0.1, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let baked = await CameraSession.bakeOffMain(
+            red.jpegData(compressionQuality: 1)!,
+            look: CreativeLook(id: bw.lookId!, intensity: bw.lookIntensity),
+            grade: bw.colorGrade)
+        let cg = try XCTUnwrap(UIImage(data: baked)?.cgImage)
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = try XCTUnwrap(CGContext(
+            data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertLessThanOrEqual(Int(px.prefix(3).max()!) - Int(px.prefix(3).min()!), 4, "\(px)")
     }
 
     func testVideoPack_mapsModeShutterAndWB() {
@@ -259,6 +281,7 @@ final class ScenePresetsTests: XCTestCase {
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-street-bw")!)
         XCTAssertEqual(session.activeCreativeLook?.id, "monoInk")
+        XCTAssertEqual(session.activeCreativeLook?.intensity, 1)
         XCTAssertEqual(session.colorGrade.saturation, 0.50, accuracy: 0.001)
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-warm-film")!)
