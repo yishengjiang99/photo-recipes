@@ -31,8 +31,7 @@ enum ScenePresets {
         var pack: Pack
         /// Capture targets written through `CameraSession.applyPhoneTargets`.
         var targets: PhoneTargets
-        /// Creative Look id from `CreativeLookCatalog.v1Ids`. Nil leaves the look unchanged
-        /// except that apply still writes HSL / dials.
+        /// Creative Look id from `CreativeLookCatalog.v1Ids`. Nil means no look.
         var lookId: String? = nil
         var lookIntensity: Double = CreativeLookCatalog.defaultIntensity
         /// HSL grade written with `setColorGrade`. Identity clears a previous pack grade.

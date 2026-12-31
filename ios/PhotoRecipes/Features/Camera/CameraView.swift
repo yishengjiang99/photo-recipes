@@ -2345,35 +2345,35 @@ struct CameraView: View {
         let canApplyDials = entitlements.canApplyDials
         // Forced look (APPLY-FILTERS / named look) wins over selfie-aware AO later this session.
         let forced = ApplyFiltersIntent.forcedLook(for: message ?? "") != nil
-        // Applies are async now (awaitable exposure writes); the dial-write
-        // branch runs on the main actor right after.
+        // The recipe apply is async and starts from a clean baseline, so the
+        // response's dials and look go on after it.
         Task { @MainActor in
-            _ = await session.apply(recipe: recipe)
-            if canApplyDials, let targets {
-                _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
-                if forced { session.markActiveLookOwner(.forced) }
+            if await session.apply(recipe: recipe) {
+                if canApplyDials, let targets {
+                    _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
+                    if forced { session.markActiveLookOwner(.forced) }
+                } else if let look = targets?.creativeLook ?? response?.creativeLook {
+                    // Free Peek may lock dials — still bake the look onto preview/still so the finder changes.
+                    session.setActiveLook(look, owner: forced ? .forced : .auto)
+                    if let lut = targets?.previewLUT, !lut.isEmpty {
+                        session.previewLUTId = lut
+                    }
+                }
             }
-        }
-        if !(canApplyDials && targets != nil), let look = targets?.creativeLook ?? response?.creativeLook {
-            // Free Peek may lock dials — still bake the look onto preview/still so the finder changes.
-            session.setActiveLook(look, owner: forced ? .forced : .auto)
-            if let lut = targets?.previewLUT, !lut.isEmpty {
-                session.previewLUTId = lut
+            session.suppressDeadEndClampMessages()
+            // Promote look onto AO chip state as active (not merely suggested).
+            if session.activeCreativeLook != nil {
+                optimizer.suggestedLook = nil
             }
+            // e.g. "Look · Mono Ink" after B&W → monoInk @ 0.55 auto-apply (no second Apply tap).
+            presentLookToastIfNeeded()
+            Analytics.shared.track("recommend_applied", props: [
+                "recipe_id": recipe.id,
+                "has_look": session.activeCreativeLook != nil ? "true" : "false",
+                "has_lut": session.previewLUTId != nil ? "true" : "false",
+                "look_id": session.activeCreativeLook?.id ?? "",
+            ])
         }
-        session.suppressDeadEndClampMessages()
-        // Promote look onto AO chip state as active (not merely suggested).
-        if session.activeCreativeLook != nil {
-            optimizer.suggestedLook = nil
-        }
-        // e.g. "Look · Mono Ink" after B&W → monoInk @ 0.55 auto-apply (no second Apply tap).
-        presentLookToastIfNeeded()
-        Analytics.shared.track("recommend_applied", props: [
-            "recipe_id": recipe.id,
-            "has_look": session.activeCreativeLook != nil ? "true" : "false",
-            "has_lut": session.previewLUTId != nil ? "true" : "false",
-            "look_id": session.activeCreativeLook?.id ?? "",
-        ])
     }
 
     private func applyRecommendStreamEvent(_ event: RecommendStreamEvent) {
@@ -2792,8 +2792,7 @@ struct CameraView: View {
             router.stagedPhoneTargets = nil
             router.pendingApply = false
             Task { @MainActor in
-                _ = await session.apply(recipe: recipe)
-                if let targets = stagedTargets {
+                if await session.apply(recipe: recipe), let targets = stagedTargets {
                     // Ask / Recommend Apply → bake look immediately (same as runRecommend).
                     _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
                 }

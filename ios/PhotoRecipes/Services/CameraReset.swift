@@ -76,6 +76,15 @@ struct CameraResetState: Equatable {
     var mirrorFrontPhotos: Bool
 }
 
+/// A user setting that a recipe changed. The next recipe puts the user's value
+/// back, unless the user changed it again in between.
+struct RecipeOverride<Value: Equatable>: Equatable {
+    var user: Value
+    var recipe: Value
+
+    func restored(from current: Value) -> Value { current == recipe ? user : current }
+}
+
 enum CameraResetPlan {
     /// In-flight work a reset cancels before it writes the defaults, so nothing
     /// lands on the device afterwards.
@@ -132,6 +141,56 @@ enum CameraResetPlan {
         r.simulatedApertureCoach = nil
         // isFront / showGrid / mirrorFrontPhotos: kept.
         return r
+    }
+
+    // MARK: - Recipe baseline
+
+    /// The state every recipe starts from, so nothing an earlier recipe, Auto
+    /// Optimize run or dial left behind leaks into it. A reset, except:
+    /// - the name of the recipe being applied stays (it is set first)
+    /// - flash and grid stay the user's (`RecipeOverride` undoes a recipe's own write)
+    /// - `keepsLook` leaves the look on (see `recipeKeepsLook`)
+    static func recipeBaseline(
+        _ s: CameraResetState,
+        keepsLook: Bool,
+        flash: RecipeOverride<CameraSession.FlashCycle>? = nil,
+        grid: RecipeOverride<Bool>? = nil
+    ) -> CameraResetState {
+        var r = reset(s)
+        r.appliedRecipeId = s.appliedRecipeId
+        r.appliedRecipeTitle = s.appliedRecipeTitle
+        r.flash = flash?.restored(from: s.flash) ?? s.flash
+        r.showGrid = grid?.restored(from: s.showGrid) ?? s.showGrid
+        if keepsLook {
+            r.activeLookId = s.activeLookId
+            r.activeLookOwner = s.activeLookOwner
+            r.lookIntensity = s.lookIntensity
+        }
+        return r
+    }
+
+    /// Whether the look on the finder survives into the recipe being applied.
+    /// - A recipe with the same look keeps the intensity the user chose: the user
+    ///   picked that look by hand, or is applying the same recipe again. A recipe
+    ///   that needs its look at 100% only keeps it when applied again.
+    /// - A scene pack recipe without a look clears any look.
+    /// - A core recipe says nothing about looks: a hand-picked look stays, one
+    ///   from a recipe or Auto Optimize goes.
+    static func recipeKeepsLook(
+        activeLookId: String?,
+        owner: LookOwner?,
+        recipeLookId: String?,
+        recipeLookIntensity: Double = CreativeLookCatalog.defaultIntensity,
+        isScenePack: Bool,
+        isSameRecipe: Bool
+    ) -> Bool {
+        guard let activeLookId else { return false }
+        let pickedByHand = owner == .user || owner == .forced
+        if let recipeLookId {
+            guard activeLookId == recipeLookId else { return false }
+            return isSameRecipe || (pickedByHand && recipeLookIntensity < 1)
+        }
+        return !isScenePack && pickedByHand
     }
 
     /// True when anything a reset would change differs from the defaults.

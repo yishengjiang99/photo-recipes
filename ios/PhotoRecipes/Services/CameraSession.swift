@@ -189,7 +189,11 @@ final class CameraSession: NSObject, ObservableObject {
     /// (custom exposure writes, the verify loop, the WB-lock-after-AE wait, a
     /// selfie look's capture light) snapshots it and drops its writes once a
     /// reset has happened — nothing in flight lands after "Reset camera".
+    /// `apply(recipe:)` bumps it too, before its own work starts.
     private(set) var resetEpoch: UInt64 = 0
+    /// Flash / grid values a recipe wrote over the user's own.
+    private var flashOverride: RecipeOverride<FlashCycle>?
+    private var gridOverride: RecipeOverride<Bool>?
     /// Selfie look → capture-light apply started by `setActiveLook`.
     private var selfieLightTask: Task<Void, Never>?
     /// Last live preview render, for the frame-rate cap.
@@ -762,19 +766,50 @@ final class CameraSession: NSObject, ObservableObject {
     /// Writes phone-settable dials for Free Peek and Pro alike.
     /// Soft paywall is Optimize quota (`AutoOptimizeController.canRun`), not dial writes.
     /// Coach-only levers (aperture / ND / tripod) stay guidance via mapper notes — never forced as phone settings.
+    /// Every recipe starts from the same baseline (`CameraResetPlan.recipeBaseline`).
+    /// - Returns: false when a newer recipe or "Reset camera" took over: don't write
+    ///   this recipe's extra targets on top.
     @discardableResult
     func apply(recipe: Recipe, dials: DialSettings? = nil) async -> Bool {
+        let scene = ScenePresets.preset(recipeId: recipe.id)
+        let selfie = SelfiePresets.preset(recipeId: recipe.id)
+        let previousId = appliedRecipeId
         appliedRecipeId = recipe.id
         appliedRecipeTitle = recipe.title
-        clampMessages = []
-        applyNotes = []
+        // Fence work still running for the previous recipe, then start this one's.
+        resetEpoch &+= 1
+        selfieLightTask?.cancel()
+        selfieLightTask = nil
+        let epoch = resetEpoch
+        await waitForSessionStart()
+        guard resetEpoch == epoch else { return false }
+
+        // Camera position first: each camera keeps its own exposure, WB and zoom.
+        if selfie != nil {
+            await ensureFrontCamera()
+        } else if scene?.switchToRear == true {
+            await ensureRearCamera()
+        }
+        guard resetEpoch == epoch else { return false }
+        restoreRecipeBaseline(keepsLook: CameraResetPlan.recipeKeepsLook(
+            activeLookId: activeCreativeLook?.id,
+            owner: activeLookOwner,
+            recipeLookId: scene?.lookId ?? selfie?.lookId,
+            recipeLookIntensity: scene?.lookIntensity ?? CreativeLookCatalog.defaultIntensity,
+            isScenePack: scene != nil,
+            isSameRecipe: previousId == recipe.id))
 
         // iOS-only scene / video packs write PhoneTargets, looks, HSL, shutter
         // floors and media mode — skip the book-recipe dial mapper so EV and
         // shutter floors are not overwritten by parsed dial strings.
-        if let preset = ScenePresets.preset(recipeId: recipe.id) {
-            await applyScenePreset(preset)
-            return true
+        if let scene {
+            await applyScenePreset(scene)
+            return resetEpoch == epoch
+        }
+        // A video recipe switched the finder to Video; core and selfie recipes are stills.
+        if mediaMode == .video, ScenePresets.preset(recipeId: previousId ?? "")?.mediaMode == .video {
+            await setMediaMode(.photo)
+            guard resetEpoch == epoch else { return false }
         }
 
         let dials = dials ?? recipe.dials
@@ -803,10 +838,29 @@ final class CameraSession: NSObject, ObservableObject {
             setEV(ev)
         }
         // Selfie preset recipes carry front-camera targets + their look.
-        if let preset = SelfiePresets.preset(recipeId: recipe.id) {
-            await applySelfiePreset(preset, switchToFront: true, setLook: true)
+        if let selfie {
+            await applySelfiePreset(selfie, switchToFront: true, setLook: true)
         }
-        return true
+        return resetEpoch == epoch
+    }
+
+    /// Library → Apply also switches tabs, and a camera (re)start puts exposure and
+    /// focus back on auto. Wait (≤ 3 s) for it, so it cannot wipe the recipe.
+    private func waitForSessionStart() async {
+        guard configured else { return }
+        for _ in 0..<60 where !isRunning {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    /// Puts the active camera at the recipe baseline.
+    private func restoreRecipeBaseline(keepsLook: Bool) {
+        let before = resetState
+        writeResetState(
+            CameraResetPlan.recipeBaseline(
+                before, keepsLook: keepsLook, flash: flashOverride, grid: gridOverride),
+            before: before,
+            reason: nil)
     }
 
     // MARK: - Selfie presets (front camera)
@@ -827,7 +881,7 @@ final class CameraSession: NSObject, ObservableObject {
             let current = activeCreativeLook?.id == preset.lookId ? activeCreativeLook?.intensity : nil
             let look = CreativeLook(id: preset.lookId, intensity: current ?? CreativeLookCatalog.defaultIntensity)
             activeCreativeLook = look
-            activeLookOwner = .user // Library selfie preset = the user's pick
+            activeLookOwner = .recipe
             applyNotes.append(
                 String(format: "Look “\(look.displayName)” @ %.0f%% — baking still.", look.resolvedIntensity * 100)
             )
@@ -838,8 +892,12 @@ final class CameraSession: NSObject, ObservableObject {
         }
         var targets = preset.targets
         targets.creativeLook = nil // look handled above; never recurse through setActiveLook
+        let userFlash = flash
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
+        if setLook, flash != userFlash {
+            flashOverride = RecipeOverride(user: userFlash, recipe: flash)
+        }
         if preset.meterOnFace {
             _ = await meterOnDetectedFace()
         }
@@ -874,11 +932,6 @@ final class CameraSession: NSObject, ObservableObject {
     /// shutter floor, ISO cap, optional face metering, and WB hold.
     func applyScenePreset(_ preset: ScenePresets.Preset) async {
         let epoch = resetEpoch
-        if preset.switchToRear, isFront {
-            await ensureRearCamera()
-        }
-        guard resetEpoch == epoch else { return }
-
         if mediaMode != preset.mediaMode {
             await setMediaMode(preset.mediaMode)
         }
@@ -887,7 +940,7 @@ final class CameraSession: NSObject, ObservableObject {
         if let lookId = preset.lookId, CreativeLookCatalog.isKnown(lookId) {
             let current = activeCreativeLook?.id == lookId ? activeCreativeLook?.intensity : nil
             let look = CreativeLook(id: lookId, intensity: current ?? preset.lookIntensity)
-            setActiveLook(look, owner: .user, applySelfieLight: false)
+            setActiveLook(look, owner: .recipe, applySelfieLight: false)
         }
 
         var targets = preset.targets
@@ -895,9 +948,10 @@ final class CameraSession: NSObject, ObservableObject {
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
 
-        setColorGrade(preset.colorGrade, owner: .user)
+        setColorGrade(preset.colorGrade, owner: .recipe)
 
-        if preset.showGrid {
+        if preset.showGrid, !showGrid {
+            gridOverride = RecipeOverride(user: false, recipe: true)
             showGrid = true
         }
 
@@ -1825,7 +1879,8 @@ final class CameraSession: NSObject, ObservableObject {
         if copy.intensity == nil { copy.intensity = CreativeLookCatalog.defaultIntensity }
         let changed = activeCreativeLook?.id != copy.id
         activeCreativeLook = copy
-        activeLookOwner = owner
+        // Tuning a recipe's look does not make it a hand-picked one: the next recipe still clears it.
+        if changed || owner != .user || activeLookOwner != .recipe { activeLookOwner = owner }
         applyNotes.append(
             String(format: "Look “\(copy.displayName)” @ %.0f%% — baking preview & still.", copy.resolvedIntensity * 100)
         )
@@ -2373,7 +2428,9 @@ final class CameraSession: NSObject, ObservableObject {
     /// The focus mode, lock and point the run applied stay in effect — the
     /// guard never measured focus, and wiping it silently dropped the applied
     /// recipe's focus decision (Sharp and in Focus's locked single point).
-    func resetToContinuousAuto(reason: String, preservingFocus: Bool = false) {
+    ///
+    /// A nil `reason` records no `camera_exposure_reset` event (recipe baseline).
+    func resetToContinuousAuto(reason: String?, preservingFocus: Bool = false) {
         guard let device = input?.device else { return }
         let prevExposure: SessionRestartPolicy.ExposureMode
         switch device.exposureMode {
@@ -2409,6 +2466,7 @@ final class CameraSession: NSObject, ObservableObject {
         if !preservingFocus { focusPoint = nil }
         evBias = target.exposureBias
         if captureMode != .auto { captureMode = .auto }
+        guard let reason else { return }
         Analytics.shared.track("camera_exposure_reset", props: [
             "reason": reason,
             "front": isFront ? "1" : "0",
@@ -2476,8 +2534,21 @@ final class CameraSession: NSObject, ObservableObject {
         resetEpoch &+= 1
         selfieLightTask?.cancel()
         selfieLightTask = nil
-        let target = CameraResetPlan.reset(before)
+        writeResetState(CameraResetPlan.reset(before), before: before, reason: reason)
 
+        Analytics.shared.track("camera_reset", props: [
+            "reason": reason,
+            "front": isFront ? "1" : "0",
+            "was_locked": (before.exposureLocked || before.focusLocked) ? "1" : "0",
+            "had_look": before.activeLookId == nil ? "0" : "1",
+            "had_recipe": before.appliedRecipeId == nil ? "0" : "1",
+            "flash": before.flash.rawValue,
+        ])
+    }
+
+    /// Writes a `CameraResetPlan` state to the device and the published state.
+    /// Shared by "Reset camera" and the recipe baseline.
+    private func writeResetState(_ target: CameraResetState, before: CameraResetState, reason: String?) {
         if let device = input?.device {
             // A recipe's format hint left the session on `.inputPriority`.
             let wantPreset: AVCaptureSession.Preset = mediaMode == .video ? .high : .photo
@@ -2548,16 +2619,21 @@ final class CameraSession: NSObject, ObservableObject {
         }
         lensPosition = target.lensPosition
         flash = target.flash
+        showGrid = target.showGrid
+        flashOverride = nil
+        gridOverride = nil
         torchOn = target.torchOn
         lowLightBoostOn = target.lowLightBoostOn
         videoHDROn = target.videoHDROn
         preferredFrameRate = target.preferredFrameRate
         monitorSubjectArea = target.subjectAreaMonitoring
-        activeCreativeLook = nil
+        if target.activeLookId == nil {
+            activeCreativeLook = nil
+            livePreview.image = nil
+        }
         activeLookOwner = target.activeLookOwner
         colorGrade = target.colorGrade
         colorGradeOwner = nil
-        livePreview.image = nil
         previewLUTId = target.previewLUTId
         pendingBracket = nil
         appliedRecipeId = target.appliedRecipeId
@@ -2568,15 +2644,6 @@ final class CameraSession: NSObject, ObservableObject {
         apertureGuidance = target.apertureGuidance
         simulatedApertureCoach = target.simulatedApertureCoach
         refreshReadouts()
-
-        Analytics.shared.track("camera_reset", props: [
-            "reason": reason,
-            "front": isFront ? "1" : "0",
-            "was_locked": (before.exposureLocked || before.focusLocked) ? "1" : "0",
-            "had_look": before.activeLookId == nil ? "0" : "1",
-            "had_recipe": before.appliedRecipeId == nil ? "0" : "1",
-            "flash": before.flash.rawValue,
-        ])
     }
 
     /// Mean luma (0…1, gamma-encoded) of the latest preview frame, or nil when
