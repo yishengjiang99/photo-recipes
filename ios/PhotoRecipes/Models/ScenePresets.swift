@@ -41,6 +41,8 @@ enum ScenePresets {
         var shutterFloorSeconds: Double? = nil
         /// Highest ISO the recipe wants. The shutter lengthens to keep the photo as bright.
         var isoCap: Float? = nil
+        /// Long exposure on a tripod (`RecipeExposureSolver.Request.isTripod`).
+        var tripod: Bool = false
         /// Flip to the rear camera before writing dials.
         var switchToRear: Bool = true
         /// Meter + focus on a detected face (talking-head / pets).
@@ -57,22 +59,25 @@ enum ScenePresets {
         var lockCurrentExposure: Bool = false
 
         /// Rules `RecipeExposureSolver` has to meet. Nil when auto exposure with the EV
-        /// offset is enough, or the recipe locks its own shutter and ISO.
+        /// offset is enough.
         var exposureRequest: RecipeExposureSolver.Request? {
-            guard targets.iso == nil,
-                  targets.shutter != nil || shutterFloorSeconds != nil || isoCap != nil else { return nil }
+            guard targets.shutter != nil || shutterFloorSeconds != nil || isoCap != nil else { return nil }
             return .init(
                 ev: targets.ev.flatMap { RecipeCameraMapper.parseEV($0) }.map(Double.init) ?? 0,
                 shutterSeconds: targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) },
                 shutterFloorSeconds: shutterFloorSeconds,
-                isoCap: isoCap)
+                isoCap: isoCap ?? targets.iso.flatMap { RecipeCameraMapper.parseISO($0) },
+                isTripod: tripod)
         }
     }
+
+    /// What "low ISO" may rise to in a recipe that asks for a slow shutter.
+    static let lowISO: Float = 200
 
     static let all: [Preset] = book + everyday + night + colorLooks + video
 
     /// Later book pages. Real dials where the phone can set them; long shutters
-    /// clamp to the active format's maximum.
+    /// stop at the active format's maximum and at what the light allows.
     static let book: [Preset] = [
         Preset(
             recipeId: "panorama-fit-all",
@@ -93,7 +98,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, 3s shutter, ISO 100. If this format cannot hold 3s, the shutter clamps to its longest exposure. Daylight usually needs an ND filter; blue hour is easier."
+            tripod: true,
+            applyNote: "Tripod, the longest shutter this phone allows, low ISO. Daylight needs an ND filter; blue hour is easier."
         ),
         Preset(
             recipeId: "motion-blur-water",
@@ -104,7 +110,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, 1/4s shutter, ISO 100. Slow toward 1/2s if the water still looks frozen. ProTune does not record Live Photos."
+            tripod: true,
+            applyNote: "Tripod, 1/4s shutter, low ISO. Slow toward 1/2s if the water still looks frozen. ProTune does not record Live Photos."
         ),
         Preset(
             recipeId: "capture-lightning",
@@ -114,8 +121,9 @@ enum ScenePresets {
                 iso: "100",
                 focusMode: "continuous"
             ),
-            isoCap: 400,
-            applyNote: "Shoot from a safe sheltered location. Tripod, 5s shutter, ISO 100. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+            // No higher cap: metering a black sky would raise ISO and blow out the bolt.
+            tripod: true,
+            applyNote: "Shoot from a safe sheltered location. Tripod, the longest shutter this phone allows, ISO 100. Take many frames."
         ),
         Preset(
             recipeId: "shoot-sunset",
@@ -229,7 +237,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             isoCap: 200,
-            applyNote: "Tripod, ~2s shutter (1–4s range), ISO 100. Distinct from daytime motion blur."
+            tripod: true,
+            applyNote: "Tripod, the longest shutter this phone allows, low ISO. Trails are short, so pick fast traffic close to you."
         ),
     ]
 

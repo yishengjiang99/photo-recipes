@@ -129,6 +129,53 @@ final class RecipeExposureSolverTests: XCTestCase {
         XCTAssertEqual(custom(s).iso, 6400, accuracy: 1)
     }
 
+    // MARK: - Tripod long exposures
+
+    @MainActor
+    func testTripodRecipes_neverWhiteInDaylight() {
+        for id in ["smooth-water-reflections", "motion-blur-water", "capture-lightning", "night-light-trails"] {
+            let request = ScenePresets.preset(recipeId: id)!.exposureRequest!
+            XCTAssertTrue(request.isTripod, id)
+            // Sun: 1/4000s at ISO 50. Shade: 1/200s at ISO 50.
+            for shutter in [1.0 / 4000, 1.0 / 200] {
+                let s = solve(request, shutter: shutter, iso: 50)
+                XCTAssertEqual(error(custom(s), metered: shutter * 50), 0, accuracy: 0.05, id)
+                XCTAssertTrue(s.notice?.contains("ND filter") == true, "\(id): \(s.notice ?? "nil")")
+            }
+        }
+        let water = ScenePresets.preset(recipeId: "smooth-water-reflections")!.exposureRequest!
+        XCTAssertEqual(
+            solve(water, shutter: 1.0 / 200, iso: 50).notice,
+            "Too bright for a 1.0s shutter: using 1/200s. Use an ND filter or wait for darker light.")
+    }
+
+    @MainActor
+    func testTripodRecipes_inDarkUseTheLongestShutterAndKeepISOLow() {
+        // Night: auto is at 1/30s, ISO 6000 (one second needs ISO 200).
+        let trails = solve(ScenePresets.preset(recipeId: "night-light-trails")!.exposureRequest!, shutter: 1.0 / 30, iso: 6000)
+        XCTAssertEqual(custom(trails).shutter, 1, accuracy: 1e-6)
+        XCTAssertEqual(custom(trails).iso, 200, accuracy: 1)
+        XCTAssertNil(trails.notice)
+        let lightning = solve(ScenePresets.preset(recipeId: "capture-lightning")!.exposureRequest!, shutter: 1.0 / 30, iso: 6000)
+        XCTAssertEqual(custom(lightning).shutter, 1, accuracy: 1e-6)
+        XCTAssertEqual(custom(lightning).iso, 100, accuracy: 1, "ISO never chases the black sky")
+        XCTAssertNil(lightning.notice)
+        XCTAssertEqual(lightning.note, "Exposure set to 1.0s, ISO 100, -1.0 EV from auto.")
+        // The 1/4s water blur lengthens on the tripod before the photo goes dark.
+        let blur = solve(ScenePresets.preset(recipeId: "motion-blur-water")!.exposureRequest!, shutter: 1.0 / 30, iso: 3000)
+        XCTAssertEqual(custom(blur).shutter, 0.5, accuracy: 1e-3)
+        XCTAssertEqual(custom(blur).iso, 200, accuracy: 1)
+    }
+
+    func testMapper_autoShutterWithATripodHintStaysAuto() {
+        var capabilities = DeviceCapabilities.unknown
+        capabilities.supportsCustomExposure = true
+        let front = RecipeCameraMapper.map(dials: BundledPresets.sharpFrontToBack.dials, capabilities: capabilities)
+        XCTAssertNil(front.shutterSeconds)
+        let blur = RecipeCameraMapper.map(dials: BundledPresets.blurMovingSubjects.dials, capabilities: capabilities)
+        XCTAssertEqual(blur.shutterSeconds ?? 0, 0.5, accuracy: 1e-9)
+    }
+
     // MARK: - Night recipes
 
     @MainActor
@@ -187,7 +234,7 @@ final class RecipeExposureSolverTests: XCTestCase {
             (1.0 / 8000, 50), (1.0 / 1000, 50), (1.0 / 250, 50), (1.0 / 120, 100),
             (1.0 / 60, 400), (1.0 / 60, 1600), (1.0 / 30, 2500), (1.0 / 30, 6000),
         ]
-        let presets = ScenePresets.all.filter { $0.exposureRequest != nil }
+        let presets = ScenePresets.all.filter { $0.exposureRequest?.isTripod == false }
         XCTAssertEqual(presets.map(\.recipeId), [
             "everyday-pets-kids", "everyday-macro-detail", "night-neon-street", "night-candlelight", "look-street-bw",
             "video-cinematic",

@@ -410,7 +410,7 @@ struct CameraDialsView: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppTheme.space3) {
             dialCell("Mode", dials.mode.label, focus: true)
             if let a = dials.aperture { dialCell("Aperture", a, focus: false) }
-            if let s = dials.shutter { dialCell("Shutter", s, focus: false) }
+            if let s = dials.shutterText() { dialCell("Shutter", s, focus: false) }
             if let i = dials.iso { dialCell("ISO", i, focus: false) }
             if let e = dials.evBracket { dialCell("EV bracket", e, focus: false) }
         }

@@ -610,15 +610,15 @@ enum BundledPresets {
         id: "smooth-water-reflections",
         page: 46,
         title: "Smooth Out Water to Create Amazing Reflections",
-        blurb: "A long exposure turns rippled water into a still mirror so the scene above it can reflect cleanly.",
+        blurb: "A long exposure calms rippled water so the scene above it can reflect more cleanly.",
         whenToUse: "Lakes, harbors, and wet foregrounds with a strong subject above the water, especially when the surface is moving.",
         tags: [.motion],
         gear: [.camera, .tripod, .remote],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "3s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Tripod and a remote release. About 3 seconds. ND filter in bright daylight. Blue hour is easier."
+            notes: "Tripod and a remote release. The book uses about 3 seconds; a phone stops sooner. ND filter in daylight. Blue hour is easier."
         ),
         steps: [
             "Find the composition, then mount the camera on a tripod.",
@@ -626,9 +626,8 @@ enum BundledPresets {
             "Take a frame, check that the water went smooth, and read the histogram for exposure.",
         ],
         tips: [
-            "The example on this page used a 3-second shutter.",
-            "Flat water holds a reflection; ripples break it.",
-            "If this iPhone cannot hold 3 seconds, ProTune uses the longest shutter the current format allows and says so.",
+            "The example on this page used a 3-second shutter. An iPhone usually stops at about 1 second, which softens ripples but will not flatten choppy water.",
+            "Flat water holds a reflection; ripples break it. Pick a calm moment.",
         ],
         equipmentChecklist: [
             "Camera",
@@ -636,7 +635,7 @@ enum BundledPresets {
             "Remote shutter release",
             "Neutral-density filter for daylight",
         ],
-        phoneTip: "Asks for a 3s shutter at ISO 100. If the format maxes out sooner, the shutter clamps and the note reports the limit. Use a tripod."
+        phoneTip: "Sets the longest shutter this iPhone allows at low ISO. Use a tripod. In daylight the shutter gets faster so the photo is not white, and the finder says so."
     )
 
     // MARK: - Page 48
@@ -670,7 +669,7 @@ enum BundledPresets {
             "Tripod",
             "Neutral-density filter when the light is bright",
         ],
-        phoneTip: "Sets a 1/4s shutter and ISO 100. Use a tripod. If daylight is too bright, a clip-on ND filter is the phone’s substitute for a smaller aperture."
+        phoneTip: "Sets a 1/4s shutter at low ISO. Use a tripod. In daylight the shutter gets faster so the photo is not white; a clip-on ND filter keeps 1/4s."
     )
 
     // MARK: - Page 52
@@ -679,33 +678,33 @@ enum BundledPresets {
         id: "capture-lightning",
         page: 52,
         title: "Capture the Power of Lightning",
-        blurb: "A multi-second exposure from shelter can catch a strike. Stay out of the storm.",
+        blurb: "A long exposure from shelter can catch a strike. Stay out of the storm.",
         whenToUse: "A lightning storm you can watch from a safe sheltered location, with a tripod and a clear view of the sky.",
         tags: [.motion],
         gear: [.camera, .tripod],
         dials: DialSettings(
             mode: .manual,
-            shutter: "5s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Shoot from a safe sheltered location. Tripod. About 5 seconds. Adjust ISO after a test frame."
+            notes: "Shoot from a safe sheltered location. Tripod. The book uses about 5 seconds; a phone stops sooner, so take many frames."
         ),
         steps: [
             "Shoot from a safe sheltered location. Do not stand outside in the storm.",
             "Pick a foreground shape, mount the camera on a tripod, and aim where the last strike appeared.",
-            "Use manual exposure near 5 seconds, with an aperture that holds the depth you need. Take a test frame, check the histogram, and change ISO if the frame is too bright or too dark.",
+            "Use manual exposure near 5 seconds on a camera. On this phone, Apply sets the longest shutter it allows. Take a test frame, check the histogram, and change ISO if the frame is too bright or too dark.",
             "Shoot as soon as the shutter closes, then shoot again. Most frames will miss; keep going until a strike lands in the exposure.",
         ],
         tips: [
             "Shoot from a safe sheltered location.",
             "The example frame on this page was a long wait. Expect many empty frames.",
-            "If this iPhone cannot hold 5 seconds, ProTune uses the longest shutter the format allows.",
+            "An iPhone usually stops at about 1 second, so each frame covers less of the storm than the book’s 5 seconds. Shoot more frames.",
         ],
         equipmentChecklist: [
             "Camera",
             "Tripod",
             "A safe sheltered place to stand",
         ],
-        phoneTip: "Asks for a 5s shutter at ISO 100 from a safe sheltered location. The shutter clamps to this iPhone’s longest exposure when 5s is unavailable."
+        phoneTip: "Sets the longest shutter this iPhone allows at ISO 100. Shoot from a safe sheltered location, with a tripod."
     )
 
     // MARK: - Page 54
@@ -1059,27 +1058,28 @@ enum BundledPresets {
         id: "night-light-trails",
         page: 0,
         title: "Night Light Trails",
-        blurb: "Tripod plus a 1–4s slow shutter at low ISO — night traffic trails, distinct from daytime motion blur.",
+        blurb: "Tripod plus the phone’s longest shutter at low ISO, for short streaks of light from night traffic.",
         whenToUse: "Night streets, bridges, and overlooks where car lights can streak across a still frame.",
         tags: [.motion],
         gear: [.phone, .tripod],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "1–4s",
+            shutter: DialSettings.longestShutter,
             iso: "low",
-            notes: "Tripod required. Low ISO. Slow shutter for light trails."
+            notes: "Tripod required. Low ISO. A phone’s longest shutter gives short trails."
         ),
         steps: [
             "Mount the phone on a tripod or a solid ledge. Handheld will smear the whole frame.",
-            "Apply this preset: ~2s shutter, ISO 100, locked WB.",
-            "Start the exposure before the cars enter the frame; review and try 1s or 4s if trails are short or blown.",
+            "Apply this preset: the longest shutter this phone allows, ISO 200 or lower, locked WB.",
+            "Press the shutter just before the cars cross the frame. Fast traffic close to you leaves the longest trails.",
         ],
         tips: [
-            "This is a night long-exposure look, not the daytime 1/2s blur recipe.",
+            "An iPhone usually stops at about 1 second. For longer trails, take several frames and blend them in another app.",
+            "On a brightly lit street the shutter gets faster so the photo is not white. Pick a darker spot or use an ND filter.",
             "Use the volume button or a timer so the press does not shake the phone.",
         ],
         equipmentChecklist: ["Phone (rear camera)", "Tripod"],
-        phoneTip: "Applies 2s shutter, ISO 100 (cap 200), and a 4000K WB lock. Use a tripod."
+        phoneTip: "Applies the longest shutter this iPhone allows, ISO 200 or lower, and a 4000K WB lock. Use a tripod."
     )
 
     // MARK: - Color looks pack (iOS only)

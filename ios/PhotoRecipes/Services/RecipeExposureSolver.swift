@@ -19,6 +19,9 @@ enum RecipeExposureSolver {
         /// Slowest shutter the recipe wants, in seconds.
         var shutterFloorSeconds: Double?
         var isoCap: Float?
+        /// Long exposure on a tripod. In the dark the shutter lengthens as far as the
+        /// phone allows, and ISO stays under the cap so moving lights do not blow out.
+        var isTripod = false
     }
 
     /// What continuous auto exposure settled on at 0 EV.
@@ -86,20 +89,32 @@ enum RecipeExposureSolver {
         // At the ISO cap: lengthen the shutter, up to the recipe's floor or the handheld limit.
         if isDark(p) {
             let needed = target / Double(capped.maxISO)
-            p = plan(max(p.shutterSeconds, min(needed, request.shutterFloorSeconds ?? request.shutterSeconds ?? handheld)), capped)
+            let slowest = request.isTripod
+                ? limits.maxShutterSeconds
+                : request.shutterFloorSeconds ?? request.shutterSeconds ?? handheld
+            p = plan(max(p.shutterSeconds, min(needed, slowest)), capped)
         }
         // Still dark: ISO past the cap, then the shutter past the floor.
-        if isDark(p) { p = plan(p.shutterSeconds, limits) }
-        if isDark(p) { p = plan(max(p.shutterSeconds, min(target / Double(limits.maxISO), handheld)), limits) }
+        if isDark(p), !request.isTripod { p = plan(p.shutterSeconds, limits) }
+        if isDark(p), !request.isTripod {
+            p = plan(max(p.shutterSeconds, min(target / Double(limits.maxISO), handheld)), limits)
+        }
 
+        let fromAuto = request.ev + p.residualEV
         return Solution(
             exposure: .custom(shutterSeconds: p.shutterSeconds, iso: p.iso),
             note: "Exposure set to \(shutterText(p.shutterSeconds)), ISO \(RecipeCameraMapper.formatISO(p.iso)), "
-                + (request.ev == 0 ? "as bright as auto." : String(format: "%+.1f EV from auto.", request.ev)),
+                + (abs(fromAuto) < 0.1 ? "as bright as auto." : String(format: "%+.1f EV from auto.", fromAuto)),
             notice: notice(request, plan: p))
     }
 
     private static func notice(_ request: Request, plan p: ExposurePlanner.Plan) -> String? {
+        if request.isTripod {
+            // A dark sky is normal here; only a shutter cut short needs saying.
+            return p.yieldedFromShutterSeconds.map {
+                "Too bright for a \(shutterText($0)) shutter: using \(shutterText(p.shutterSeconds)). Use an ND filter or wait for darker light."
+            }
+        }
         if p.residualEV < -ExposurePlanner.underexposureYieldToleranceEV {
             return "Too dark for this camera: the photo will be about "
                 + String(format: "%.0f", max(1, -p.residualEV)) + " stops dark. Add light."

@@ -117,6 +117,29 @@ final class BookRecipesTests: XCTestCase {
         XCTAssertFalse(blur.clamped)
     }
 
+    /// Copy and cards never promise a shutter the phone does not have.
+    func testLongShutterRecipes_showThePhonesRealLimit() {
+        for id in ["smooth-water-reflections", "capture-lightning", "night-light-trails"] {
+            let recipe = BundledPresets.recipe(id: id)!
+            XCTAssertEqual(recipe.dials.shutterText(limit: nil), "Longest available", id)
+            XCTAssertEqual(recipe.dials.shutterText(limit: 1), "Up to 1.0s", id)
+            let promised = [recipe.blurb, recipe.phoneTip ?? "", ScenePresets.preset(recipeId: id)?.applyNote ?? ""]
+                .joined(separator: " ")
+            XCTAssertNil(promised.range(of: "[2-9] ?s(econds)?\\b", options: .regularExpression), promised)
+        }
+        XCTAssertEqual(BundledPresets.recipe(id: "motion-blur-water")!.dials.shutterText(limit: 1), "1/4s")
+    }
+
+    func testLongestShutter_isRememberedOnceTheCameraReportsIt() {
+        let defaults = UserDefaults(suiteName: "LongestShutterTests")!
+        defaults.removePersistentDomain(forName: "LongestShutterTests")
+        XCTAssertNil(LongestShutter.known(in: defaults))
+        LongestShutter.record(.nan, in: defaults)
+        XCTAssertNil(LongestShutter.known(in: defaults))
+        LongestShutter.record(1, in: defaults)
+        XCTAssertEqual(LongestShutter.known(in: defaults), 1)
+    }
+
     func testApply_bookRecipes_publishRecipeAndNotes() async {
         let session = CameraSession()
         for id in bookIds {

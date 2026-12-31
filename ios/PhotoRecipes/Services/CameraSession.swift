@@ -611,6 +611,9 @@ final class CameraSession: NSObject, ObservableObject {
             maxEV: device.maxExposureTargetBias,
             deviceTypeName: device.deviceType.rawValue
         ))
+        if custom, mediaMode == .photo, device.position == .back, device.deviceType == .builtInWideAngleCamera {
+            LongestShutter.record(capabilities.maxExposureSeconds)
+        }
         publishZoomState(from: device)
     }
 
@@ -834,10 +837,12 @@ final class CameraSession: NSObject, ObservableObject {
         case .manual: captureMode = .manual
         }
 
-        if let s = mapped.shutterSeconds, let i = mapped.iso, capabilities.supportsCustomExposure {
-            await setCustom(duration: s, iso: i)
-        } else if let s = mapped.shutterSeconds, capabilities.supportsCustomExposure {
-            await setShutter(s)
+        if let s = mapped.shutterSeconds, capabilities.supportsCustomExposure {
+            await applyRecipeExposure(.init(
+                ev: Double(mapped.evCompensation ?? 0),
+                shutterSeconds: s,
+                isoCap: mapped.iso ?? (dials.iso?.lowercased() == "low" ? ScenePresets.lowISO : nil),
+                isTripod: recipe.gear.contains(.tripod)))
         } else if let i = mapped.iso, capabilities.supportsCustomExposure {
             await setISO(i)
         }
@@ -963,6 +968,7 @@ final class CameraSession: NSObject, ObservableObject {
         if exposure != nil {
             // Solved below, once the lens and format are set.
             targets.shutter = nil
+            targets.iso = nil
             targets.ev = nil
             targets.lowLightBoost = nil
         }
