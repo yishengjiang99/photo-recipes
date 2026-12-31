@@ -18,6 +18,7 @@ extension CameraSession {
             if mode == .video {
                 await reclampLockedExposureForVideo()
             }
+            invalidateRecipeExposure() // the new format has other shutter limits
         } catch {
             mediaMode = mode == .video ? .photo : .video
             errorMessage = error.localizedDescription
@@ -36,6 +37,7 @@ extension CameraSession {
         guard !movieOutput.connections.isEmpty else { throw CamError.recordingUnavailable }
 
         await ensureMicrophoneForVideo()
+        await waitForRecipeExposure()
         applyMovieOutputOrientation()
 
         let url = FileManager.default.temporaryDirectory
@@ -232,8 +234,8 @@ extension CameraSession {
             setZoomFactor(zoom)
         }
         if exposureLocked {
-            _ = await setShutter(exposureSeconds)
-            _ = await setISO(iso)
+            _ = await writeShutter(exposureSeconds)
+            _ = await writeISO(iso)
         }
         if torchOn { setTorch(true) }
     }
@@ -244,7 +246,7 @@ extension CameraSession {
         guard mediaMode == .video, exposureLocked else { return }
         let clamped = clampShutterForVideoIfNeeded(exposureSeconds)
         guard abs(clamped - exposureSeconds) > 1e-9 else { return }
-        _ = await setShutter(clamped)
+        _ = await writeShutter(clamped)
     }
 }
 

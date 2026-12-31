@@ -38,12 +38,17 @@ enum RecipeExposureSolver {
         case custom(shutterSeconds: Double, iso: Float)
     }
 
+    enum NoticeKind: Hashable { case brightLight, lowLight, tooDark }
+
     struct Solution: Equatable {
         var exposure: Exposure
+        /// Stops from auto once the solution is written, + is brighter.
+        var expectedOffset: Double = 0
         /// What was written, for the apply notes.
         var note: String?
         /// Set when the light forced a change to the recipe. Shown on the finder.
         var notice: String?
+        var noticeKind: NoticeKind?
     }
 
     /// Slowest shutter for a braced, stabilised phone. The solver never goes slower,
@@ -101,32 +106,37 @@ enum RecipeExposureSolver {
         }
 
         let fromAuto = request.ev + p.residualEV
+        let notice = notice(request, plan: p)
         return Solution(
             exposure: .custom(shutterSeconds: p.shutterSeconds, iso: p.iso),
+            expectedOffset: fromAuto,
             note: "Exposure set to \(shutterText(p.shutterSeconds)), ISO \(RecipeCameraMapper.formatISO(p.iso)), "
                 + (abs(fromAuto) < 0.1 ? "as bright as auto." : String(format: "%+.1f EV from auto.", fromAuto)),
-            notice: notice(request, plan: p))
+            notice: notice?.text,
+            noticeKind: notice?.kind)
     }
 
-    private static func notice(_ request: Request, plan p: ExposurePlanner.Plan) -> String? {
+    private static func notice(
+        _ request: Request, plan p: ExposurePlanner.Plan
+    ) -> (kind: NoticeKind, text: String)? {
         if request.isTripod {
             // A dark sky is normal here; only a shutter cut short needs saying.
             return p.yieldedFromShutterSeconds.map {
-                "Too bright for a \(shutterText($0)) shutter: using \(shutterText(p.shutterSeconds)). Use an ND filter or wait for darker light."
+                (.brightLight, "Too bright for a \(shutterText($0)) shutter: using \(shutterText(p.shutterSeconds)). Use an ND filter or wait for darker light.")
             }
         }
         if p.residualEV < -ExposurePlanner.underexposureYieldToleranceEV {
-            return "Too dark for this camera: the photo will be about "
-                + String(format: "%.0f", max(1, -p.residualEV)) + " stops dark. Add light."
+            return (.tooDark, "Too dark for this camera: the photo will be about "
+                + String(format: "%.0f", max(1, -p.residualEV)) + " stops dark. Add light.")
         }
         if let wanted = request.shutterSeconds, p.yieldedFromShutterSeconds != nil {
-            return "Bright light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)). An ND filter or shade keeps the effect."
+            return (.brightLight, "Bright light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)). An ND filter or shade keeps the effect.")
         }
         if let wanted = request.shutterSeconds ?? request.shutterFloorSeconds, p.shutterSeconds > wanted * slack {
-            return "Low light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)) to keep the photo bright."
+            return (.lowLight, "Low light: shutter \(shutterText(p.shutterSeconds)) instead of \(shutterText(wanted)) to keep the photo bright.")
         }
         if let cap = request.isoCap, Double(p.iso) > Double(cap) * slack {
-            return "Low light: ISO \(RecipeCameraMapper.formatISO(p.iso)) instead of \(RecipeCameraMapper.formatISO(cap)) to keep the photo bright."
+            return (.lowLight, "Low light: ISO \(RecipeCameraMapper.formatISO(p.iso)) instead of \(RecipeCameraMapper.formatISO(cap)) to keep the photo bright.")
         }
         return nil
     }

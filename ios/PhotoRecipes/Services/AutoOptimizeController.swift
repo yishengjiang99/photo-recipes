@@ -818,6 +818,10 @@ final class AutoOptimizeController: ObservableObject {
             return
         }
 
+        // An applied recipe leaves the exposure alone until this run is over.
+        session.beginExposureUse()
+        defer { session.endExposureUse() }
+
         cloudRefineTask?.cancel()
         isCloudRefining = false
         sceneWatchTask?.cancel()
@@ -1123,6 +1127,7 @@ final class AutoOptimizeController: ObservableObject {
         phase = .applying(selfieDecision.choice.map { "Applying \($0.look.displayName)…" }
             ?? "Applying \(decision.recipeTitle)…")
         beforeSnapshot = snap(session)
+        session.releaseRecipeExposure() // this run's exposure replaces the recipe's
         var wroteTargets = false
         if entitlements.canApplyDials {
             agentTargets = selfieTargets.targets

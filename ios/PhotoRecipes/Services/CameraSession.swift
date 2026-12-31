@@ -196,6 +196,14 @@ final class CameraSession: NSObject, ObservableObject {
     /// Flash / grid values a recipe wrote over the user's own.
     private var flashOverride: RecipeOverride<FlashCycle>?
     private var gridOverride: RecipeOverride<Bool>?
+    /// Exposure rules of the applied recipe, solved again when the light changes. Nil once
+    /// the user, Auto Optimize or a reset sets the exposure.
+    private var recipeExposure: RecipeExposureWatch?
+    private var recipeExposureTask: Task<Void, Never>?
+    /// The solve in progress after a light change.
+    private var recipeExposureSolve: Task<Void, Never>?
+    /// Photos, brackets and Auto Optimize runs in progress. The recipe's exposure waits for them.
+    private var exposureUses = 0
     /// Selfie look → capture-light apply started by `setActiveLook`.
     private var selfieLightTask: Task<Void, Never>?
     /// Last live preview render, for the frame-rate cap.
@@ -564,6 +572,7 @@ final class CameraSession: NSObject, ObservableObject {
                     self.publishZoomState(from: device)
                     self.exposureLocked = false
                     self.focusLocked = false
+                    self.releaseRecipeExposure()
                     // The input swap recreated the video connection: re-apply
                     // rotation + mirroring so Vision keeps getting upright frames.
                     self.updateVideoOutputOrientation()
@@ -630,11 +639,30 @@ final class CameraSession: NSObject, ObservableObject {
         )
     }
 
+    // The dials: exposure set by hand ends the recipe's own exposure rules.
+
+    @discardableResult
+    func setShutter(_ seconds: Double) async -> CMTime {
+        releaseRecipeExposure()
+        return await writeShutter(seconds)
+    }
+
+    @discardableResult
+    func setISO(_ value: Float) async -> CMTime {
+        releaseRecipeExposure()
+        return await writeISO(value)
+    }
+
+    func setEV(_ bias: Float) {
+        releaseRecipeExposure()
+        writeEV(bias)
+    }
+
     /// Writes the shutter and returns the completion handler's syncTime
     /// (`.invalid` when the write couldn't be issued). Await the write before
     /// metering — see `issueExposureWrite`.
     @discardableResult
-    func setShutter(_ seconds: Double) async -> CMTime {
+    func writeShutter(_ seconds: Double) async -> CMTime {
         guard let device = input?.device, device.isExposureModeSupported(.custom) else {
             clampMessages.append("Shutter lock unavailable on this lens/format.")
             return .invalid
@@ -661,7 +689,7 @@ final class CameraSession: NSObject, ObservableObject {
     /// Writes the ISO and returns the completion handler's syncTime
     /// (`.invalid` when the write couldn't be issued).
     @discardableResult
-    func setISO(_ value: Float) async -> CMTime {
+    func writeISO(_ value: Float) async -> CMTime {
         guard let device = input?.device, device.isExposureModeSupported(.custom) else {
             clampMessages.append("ISO lock unavailable on this lens/format.")
             return .invalid
@@ -690,7 +718,7 @@ final class CameraSession: NSObject, ObservableObject {
     /// Programs the exposure-target bias WITHOUT touching `exposureMode`.
     /// Previously this switched the device back to continuous auto-exposure,
     /// silently discarding custom shutter/ISO written just before it.
-    func setEV(_ bias: Float) {
+    private func writeEV(_ bias: Float) {
         guard let device = input?.device, bias.isFinite else { return }
         let clamped = min(max(bias, capabilities.minEV), capabilities.maxEV)
         configure(device) {
@@ -701,6 +729,7 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     func unlockExposure() {
+        releaseRecipeExposure()
         guard let device = input?.device else { return }
         configure(device) {
             if device.isExposureModeSupported(.continuousAutoExposure) {
@@ -791,6 +820,7 @@ final class CameraSession: NSObject, ObservableObject {
         appliedRecipeTitle = recipe.title
         // Fence work still running for the previous recipe, then start this one's.
         resetEpoch &+= 1
+        releaseRecipeExposure()
         selfieLightTask?.cancel()
         selfieLightTask = nil
         let epoch = resetEpoch
@@ -984,12 +1014,8 @@ final class CameraSession: NSObject, ObservableObject {
         }
 
         if let exposure {
-            await applyRecipeExposure(exposure)
+            await applyRecipeExposure(exposure, lowLightBoost: preset.targets.lowLightBoost ?? false)
             guard resetEpoch == epoch else { return }
-            // Boost only works in auto exposure.
-            if let boost = preset.targets.lowLightBoost, !exposureLocked {
-                setLowLightBoost(boost)
-            }
         }
 
         if preset.meterOnFace {
@@ -1030,18 +1056,78 @@ final class CameraSession: NSObject, ObservableObject {
         apertureGuidance = nil
     }
 
-    /// Meters the scene in auto exposure, then writes the shutter and ISO the recipe's
-    /// rules need at that brightness (`RecipeExposureSolver`). Stays in auto exposure
-    /// when auto already follows them.
-    private func applyRecipeExposure(_ request: RecipeExposureSolver.Request) async {
+    /// Sets the exposure the recipe's rules need, and keeps it right when the light changes.
+    private func applyRecipeExposure(
+        _ request: RecipeExposureSolver.Request, lowLightBoost: Bool = false
+    ) async {
         guard capabilities.supportsCustomExposure else {
             if request.shutterSeconds != nil {
                 clampMessages.append("Custom exposure unavailable on this lens/format — guidance only.")
             }
-            setEV(Float(request.ev))
+            writeEV(Float(request.ev))
+            if lowLightBoost { setLowLightBoost(true) }
             return
         }
-        guard let settled = await meterSettledAutoExposure() else { return }
+        let epoch = resetEpoch
+        recipeExposure = RecipeExposureWatch(request: request, lowLightBoost: lowLightBoost)
+        await solveRecipeExposure(isRepeat: false)
+        guard resetEpoch == epoch, recipeExposure != nil else { return }
+        recipeExposureTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self else { return }
+                await self.followLight()
+            }
+        }
+    }
+
+    /// The recipe's rules no longer decide the exposure.
+    func releaseRecipeExposure() {
+        recipeExposure = nil
+        recipeExposureTask?.cancel()
+        recipeExposureTask = nil
+    }
+
+    /// The camera format changed: solve for its limits.
+    func invalidateRecipeExposure() { recipeExposure?.invalidate() }
+
+    /// A photo, bracket or Auto Optimize run starts using the exposure. Balance with `endExposureUse`.
+    func beginExposureUse() { exposureUses += 1 }
+    func endExposureUse() { exposureUses -= 1 }
+
+    private var isExposureInUse: Bool { exposureUses > 0 || isRecording || isFinishingRecording }
+
+    /// A recording keeps its exposure to the end, so let a solve in progress finish first.
+    func waitForRecipeExposure() async { await recipeExposureSolve?.value }
+
+    private func followLight() async {
+        guard isRunning, !isExposureInUse, let device = input?.device else {
+            recipeExposure?.interrupt()
+            return
+        }
+        let reading = RecipeExposureWatch.Reading(
+            isCustom: device.exposureMode == .custom,
+            shutterSeconds: CMTimeGetSeconds(device.exposureDuration),
+            iso: device.iso,
+            bias: device.exposureTargetBias,
+            targetOffset: device.exposureTargetOffset)
+        guard recipeExposure?.shouldSolve(reading, at: CACurrentMediaTime()) == true else { return }
+        let solve = Task { await solveRecipeExposure(isRepeat: true) }
+        recipeExposureSolve = solve
+        await solve.value
+        recipeExposureSolve = nil
+    }
+
+    /// Meters the scene in auto exposure, then writes the shutter and ISO the recipe's
+    /// rules need at that brightness (`RecipeExposureSolver`). Stays in auto exposure
+    /// when auto already follows them.
+    private func solveRecipeExposure(isRepeat: Bool) async {
+        guard let request = recipeExposure?.request, let boosts = recipeExposure?.lowLightBoost else { return }
+        let epoch = resetEpoch
+        // Boost brightens the picture by itself, so meter without it.
+        if boosts, lowLightBoostOn { setLowLightBoost(false) }
+        guard let settled = await meterSettledAutoExposure(recentersMeter: !isRepeat),
+              resetEpoch == epoch, recipeExposure != nil, !(isRepeat && isExposureInUse) else { return }
         var limits = currentExposureLimits()
         if mediaMode == .video {
             limits.maxShutterSeconds = min(limits.maxShutterSeconds, activeVideoMaxFrameDurationSeconds())
@@ -1054,15 +1140,22 @@ final class CameraSession: NSObject, ObservableObject {
             limits: limits)
         switch solution.exposure {
         case .auto(let ev):
-            setEV(Float(ev))
+            writeEV(Float(ev))
+            // Boost only works in auto exposure.
+            if boosts, !isRepeat || supportsLowLightBoost { setLowLightBoost(true) }
+            if isRepeat, captureMode == .manual { captureMode = .auto }
         case .custom(let shutterSeconds, let iso):
-            let epoch = resetEpoch
             _ = await setCustom(duration: shutterSeconds, iso: iso)
-            guard resetEpoch == epoch else { return }
+            guard resetEpoch == epoch, recipeExposure != nil else { return }
             if captureMode == .auto { captureMode = .manual }
         }
+        if let old = recipeExposure?.note { applyNotes.removeAll { $0 == old } }
         if let note = solution.note { applyNotes.append(note) }
-        addRecipeNotice(solution.notice)
+        recipeExposure?.note = solution.note
+        if recipeExposure?.shouldShow(solution.noticeKind) == true {
+            if isRepeat { recipeNotice = solution.notice } else { addRecipeNotice(solution.notice) }
+        }
+        recipeExposure?.didSolve(solution, bias: evBias, at: CACurrentMediaTime())
     }
 
     private func addRecipeNotice(_ notice: String?) {
@@ -1093,11 +1186,11 @@ final class CameraSession: NSObject, ObservableObject {
 
     /// Auto exposure's reading once a lens, format or mode change has reached the
     /// meter. Nil when a newer recipe or "Reset camera" took over during the wait.
-    private func meterSettledAutoExposure() async -> AEConvergeResult? {
+    private func meterSettledAutoExposure(recentersMeter: Bool = true) async -> AEConvergeResult? {
         let epoch = resetEpoch
         // The first frames after a change still report the old exposure.
         try? await Task.sleep(nanoseconds: 300_000_000)
-        guard resetEpoch == epoch, let settled = try? await convergeAutoExposure(),
+        guard resetEpoch == epoch, let settled = try? await convergeAutoExposure(recentersMeter: recentersMeter),
               resetEpoch == epoch else { return nil }
         return settled
     }
@@ -1182,17 +1275,18 @@ final class CameraSession: NSObject, ObservableObject {
             ?? targets.shutter.flatMap { RecipeCameraMapper.parseShutter($0) }
         let isoVal: Float? = targets.iso.flatMap { RecipeCameraMapper.parseISO($0) }
 
+        if durationSec != nil || isoVal != nil || targets.ev != nil { releaseRecipeExposure() }
         var wroteCustomExposure = false
         if let d = durationSec, let i = isoVal, capabilities.supportsCustomExposure {
             await setCustom(duration: d, iso: i)
             wrote = true
             wroteCustomExposure = true
         } else if let d = durationSec, capabilities.supportsCustomExposure {
-            await setShutter(d)
+            await writeShutter(d)
             wrote = true
             wroteCustomExposure = true
         } else if let i = isoVal, capabilities.supportsCustomExposure {
-            await setISO(i)
+            await writeISO(i)
             wrote = true
             wroteCustomExposure = true
         } else if durationSec != nil || isoVal != nil {
@@ -1209,7 +1303,7 @@ final class CameraSession: NSObject, ObservableObject {
             evRaw: targets.ev,
             wroteCustomExposure: wroteCustomExposure
         ) {
-            setEV(bias)
+            writeEV(bias)
             wrote = true
         }
 
@@ -1729,6 +1823,7 @@ final class CameraSession: NSObject, ObservableObject {
             publishZoomState(from: device)
             exposureLocked = false
             focusLocked = false
+            recipeExposure?.invalidate()
             updateVideoOutputOrientation()
             return true
         } catch {
@@ -1858,11 +1953,13 @@ final class CameraSession: NSObject, ObservableObject {
         // Finish the burst's bakes and saves even if the user leaves the app mid-burst.
         let backgroundTask = BackgroundTaskAssertion(name: "bracket-burst")
         defer { backgroundTask.end() }
+        beginExposureUse()
+        defer { endExposureUse() }
         var results: [Data] = []
         let previousEV = evBias
-        defer { setEV(previousEV) }
+        defer { writeEV(previousEV) }
         for stop in limited {
-            setEV(Float(stop))
+            writeEV(Float(stop))
             try? await Task.sleep(nanoseconds: 120_000_000)
             let data = try await capturePhoto()
             results.append(data)
@@ -1901,6 +1998,8 @@ final class CameraSession: NSObject, ObservableObject {
     /// `didFinishProcessingPhoto` before `didFinishCaptureFor`; the
     /// per-frame EV offset is read back from EXIF (order-independent).
     func captureExposureBracket(evOffsets: [Float], motionCapShutter: Double? = nil) async throws -> AOBracketFrames {
+        beginExposureUse()
+        defer { endExposureUse() }
         let baseShutter = exposureSeconds
         let baseISO = iso
         let caps = capabilities
@@ -2096,6 +2195,8 @@ final class CameraSession: NSObject, ObservableObject {
 
     func capturePhoto(bakeLook: Bool = true, metadata: ProTuneCaptureMetadata? = nil) async throws -> Data {
         guard mediaMode == .photo else { throw CamError.videoModeStillCapture }
+        beginExposureUse()
+        defer { endExposureUse() }
         bakeLookOnNextCapture = bakeLook
         pendingCaptureMetadata = metadata ?? ProTuneCaptureMetadata.cameraOnly(session: self)
         let mirror = isFront && mirrorFrontPhotos
@@ -2320,8 +2421,10 @@ final class CameraSession: NSObject, ObservableObject {
     /// timeout it proceeds anyway; the caller tracks `ae_converge_timeout`.
     ///
     /// Never blocks the capture queue: the waits yield the actor between polls.
+    /// - Parameter recentersMeter: false keeps the point the user or the recipe meters on.
     func convergeAutoExposure(
-        timeoutNanoseconds: UInt64 = AEConvergencePolicy.timeoutNanoseconds
+        timeoutNanoseconds: UInt64 = AEConvergencePolicy.timeoutNanoseconds,
+        recentersMeter: Bool = true
     ) async throws -> AEConvergeResult {
         guard let device = input?.device else {
             return AEConvergeResult(
@@ -2337,7 +2440,7 @@ final class CameraSession: NSObject, ObservableObject {
             // would bias the convergence and double-count the face EV that
             // is applied after custom exposure. Face stays the *focus* point
             // only.
-            if device.isExposurePointOfInterestSupported {
+            if recentersMeter, device.isExposurePointOfInterestSupported {
                 device.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
             }
             let zeroBias = min(max(Float(0), capabilities.minEV), capabilities.maxEV)
@@ -2627,6 +2730,7 @@ final class CameraSession: NSObject, ObservableObject {
     func resetToDefaults(reason: String = "user_reset") {
         let before = resetState
         resetEpoch &+= 1
+        releaseRecipeExposure()
         selfieLightTask?.cancel()
         selfieLightTask = nil
         writeResetState(CameraResetPlan.reset(before), before: before, reason: reason)
