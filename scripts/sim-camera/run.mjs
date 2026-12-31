@@ -443,7 +443,7 @@ async function main() {
   results = { status: 'building', source: options.source, scene: options.scene ?? 'daylight', profile: options.profile ?? 'pro', out, startedAt: new Date().toISOString(), network: { canary: hits, connections: [] }, runs: apps.map((a) => ({ label: a.label, app: a.source ?? 'this checkout', tests: [] })) }
   saveResults()
   say(`Output: ${out}`)
-  // Stops idle sleep in the middle of a run, not sleep from closing the lid. Ends with the run; the screen may turn off.
+  // Stops idle sleep in the middle of a run. Ends with the run; the screen may turn off.
   spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {}).unref()
   const gallery = options['no-gallery'] ? null : await serve(out)
   if (gallery) say(`Gallery: ${gallery.url}`)
