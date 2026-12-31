@@ -53,8 +53,8 @@ together. The iOS file also has extra packs that Auto Optimize never picks.
 Pro is $7.99/month or $59.99/year with a 7-day trial. The iOS app sells it only through the App Store; the web
 uses Stripe.
 
-The daily limit and the dials switch are changed live in `/admin`. The code defaults are 5 a day and dials on, but
-production can differ. To see the live values:
+The server sets the daily limit and the dials switch, and `/admin` changes them live, so don't hard-code either one in
+the app or in copy. In December 2026 production allows 3 a day with dials off. To see the live values:
 
 ```bash
 curl -s https://photo.grepawk.com/api/subscription-status
