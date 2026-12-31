@@ -57,6 +57,18 @@ final class RecipeExposureSolverTests: XCTestCase {
         XCTAssertEqual(s.notice, "Low light: shutter 1/60s instead of 1/250s to keep the photo bright.")
     }
 
+    @MainActor
+    func testPetsAndKids_indoorsAndOutdoors() {
+        let pets = ScenePresets.preset(recipeId: "everyday-pets-kids")!.exposureRequest!
+        // Lamp-lit room, 1/60s at ISO 800: the floor fits, two stops more ISO.
+        let room = solve(pets, shutter: 1.0 / 60, iso: 800)
+        XCTAssertEqual(custom(room).shutter, 1.0 / 250, accuracy: 1e-6)
+        XCTAssertEqual(custom(room).iso, 3333, accuracy: 3)
+        XCTAssertNil(room.notice)
+        // Daylight: auto is already faster, so it stays on.
+        XCTAssertEqual(solve(pets, shutter: 1.0 / 900, iso: 50).exposure, .auto(ev: 0))
+    }
+
     // MARK: - ISO cap
 
     func testCap_lengthensShutterUpToTheHandheldLimit() {

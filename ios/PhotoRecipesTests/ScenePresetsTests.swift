@@ -124,7 +124,8 @@ final class ScenePresetsTests: XCTestCase {
 
         let pets = ScenePresets.preset(recipeId: "everyday-pets-kids")!
         XCTAssertNil(pets.targets.shutter, "floor, not a locked shutter")
-        XCTAssertEqual(pets.shutterFloorSeconds ?? 0, 1.0 / 500.0, accuracy: 1e-9)
+        XCTAssertEqual(pets.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
+        XCTAssertEqual(BundledPresets.recipe(id: pets.recipeId)?.keySetting, "1/250s+")
         XCTAssertEqual(pets.targets.focusMode, "continuous")
 
         let macro = ScenePresets.preset(recipeId: "everyday-macro-detail")!

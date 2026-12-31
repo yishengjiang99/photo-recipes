@@ -157,9 +157,9 @@ enum ScenePresets {
             targets: PhoneTargets(
                 focusMode: "continuous"
             ),
-            shutterFloorSeconds: 1.0 / 500.0,
+            shutterFloorSeconds: 1.0 / 250.0,
             meterOnFace: true,
-            applyNote: "Shutter floor 1/500s to freeze pets and kids indoors or out."
+            applyNote: "Shutter 1/250s or faster. Outdoors it is usually 1/500s or faster on its own."
         ),
         Preset(
             recipeId: "everyday-macro-detail",

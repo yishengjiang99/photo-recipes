@@ -925,26 +925,27 @@ enum BundledPresets {
         id: "everyday-pets-kids",
         page: 0,
         title: "Pets & Kids (Freeze Action)",
-        blurb: "A fast shutter floor so running kids and pets stay sharp indoors or outdoors.",
+        blurb: "Keeps the shutter at 1/250s or faster so playing kids and pets stay sharp, indoors or out.",
         whenToUse: "Any moving subject you want frozen — pets, kids, playgrounds, living rooms.",
         tags: [.motion],
         gear: [.phone],
         dials: DialSettings(
             mode: .shutterPriority,
-            shutter: "1/500s+",
-            notes: "Fast shutter floor to freeze movement."
+            shutter: "1/250s+",
+            notes: "1/250s or faster indoors. Daylight usually gives 1/500s or faster."
         ),
         steps: [
-            "Apply this preset: shutter floor 1/500s so motion stays sharp.",
+            "Apply this preset: the shutter stays at 1/250s or faster so motion stays sharp.",
             "Get down to the subject's eye level and leave space in the direction they are moving.",
             "Burst a few frames; pick the one with open eyes and sharp fur or hair.",
         ],
         tips: [
-            "Indoors, 1/500s may raise ISO — that is the trade for a sharp subject.",
+            "Indoors, 1/250s raises ISO — that is the trade for a sharp subject. A full sprint needs 1/500s, so shoot it in daylight.",
+            "In a dim room the camera slows the shutter rather than take a dark photo, and tells you.",
             "Continuous focus helps when the subject runs toward you.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies a 1/500s shutter floor and continuous focus, metering on a face when one is in frame."
+        phoneTip: "Holds the shutter at 1/250s or faster with continuous focus, metering on a face when one is in frame."
     )
 
     static let everydayMacroDetail = Recipe(
