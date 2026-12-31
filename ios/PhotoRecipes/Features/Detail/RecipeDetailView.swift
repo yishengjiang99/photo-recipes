@@ -24,13 +24,6 @@ struct RecipeDetailView: View {
                     }
                     whenToUse
                     dialsSection
-
-            Button {
-                router.openCamera(staging: recipe, apply: true)
-            } label: {
-                Label("Apply to Camera", systemImage: "camera.fill")
-            }
-            .buttonStyle(PrimaryButtonStyle(filled: true))
                     if let variants = recipe.subVariants, !variants.isEmpty {
                         variantsSection(variants)
                     }
@@ -48,6 +41,7 @@ struct RecipeDetailView: View {
                 .padding(.bottom, AppTheme.space6)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { applyBar }
         .onAppear { Analytics.shared.track("recipe_open", props: ["recipe_id": recipe.id, "source": "ios"]) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -63,6 +57,19 @@ struct RecipeDetailView: View {
                 .accessibilityLabel("Favorite")
             }
         }
+    }
+
+    /// Pinned above the tab bar, so a long recipe never hides it.
+    private var applyBar: some View {
+        Button {
+            router.openCamera(staging: recipe, apply: true)
+        } label: {
+            Label("Apply to Camera", systemImage: "camera.fill")
+        }
+        .buttonStyle(PrimaryButtonStyle(filled: true))
+        .padding(.horizontal, AppTheme.space4)
+        .padding(.vertical, AppTheme.space3)
+        .background(AppTheme.bg)
     }
 
     private var hero: some View {
