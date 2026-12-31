@@ -27,6 +27,9 @@ struct CameraPreviewView: UIViewRepresentable {
         view.applyPreviewLUT(previewLUTId)
         view.applyCreativeLook(creativeLook)
         onPreviewLayer?(view.videoPreviewLayer)
+        #if DEBUG && targetEnvironment(simulator)
+        SimCamera.shared?.attachFinder(to: view.videoPreviewLayer)
+        #endif
         return view
     }
 

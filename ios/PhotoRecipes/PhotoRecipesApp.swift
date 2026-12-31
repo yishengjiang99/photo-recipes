@@ -7,6 +7,10 @@ struct PhotoRecipesApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(OnboardingStore.completedKey) private var hasCompletedOnboarding = false
 
+    #if DEBUG && targetEnvironment(simulator)
+    init() { SimCamera.startIfRequested() }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -81,6 +85,9 @@ final class AppModel: ObservableObject {
         self.entitlements = ents
         self.storeKit = StoreKitManager(api: APIClient.shared, entitlements: ents)
         push.attach(router: cameraRouter)
+        #if DEBUG && targetEnvironment(simulator)
+        SimCamera.shared?.attach(router: cameraRouter, optimizer: cameraWorkspace.optimizer)
+        #endif
         push.configure()
         // Do NOT request notification permission on cold open / onboarding.
         // The system prompt runs after first Auto Optimize or first capture, and
