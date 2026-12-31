@@ -185,7 +185,8 @@ final class CreativeLookEngine: @unchecked Sendable {
         f.inputImage = image
         f.radius = Float(radius)
         f.intensity = Float(intensity)
-        return f.outputImage ?? image
+        // Bloom spreads past the frame; uncropped, the photo gains a pale border.
+        return f.outputImage?.cropped(to: image.extent) ?? image
     }
 
     private func noise(_ image: CIImage, amount: Double) -> CIImage {

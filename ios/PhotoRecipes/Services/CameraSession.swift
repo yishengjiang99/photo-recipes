@@ -128,12 +128,16 @@ final class CameraSession: NSObject, ObservableObject {
     /// Preview-only LUT id from previewLUT — never baked into JPEG.
     @Published var previewLUTId: String?
     /// Active Creative Look (user-applied). Baked into preview + still when intensity > 0.
-    @Published var activeCreativeLook: CreativeLook?
+    @Published var activeCreativeLook: CreativeLook? {
+        didSet { clearLivePreviewIfIdle() }
+    }
     /// Explicit hue / saturation / luminosity. Auto Optimize writes this; the
     /// user dials it afterwards. Identity leaves preview and still unchanged.
-    @Published var colorGrade: ColorGrade = .identity
-    /// Live graded finder frame. Nil when the grade is identity (raw preview).
-    @Published var gradedPreviewImage: UIImage?
+    @Published var colorGrade: ColorGrade = .identity {
+        didSet { clearLivePreviewIfIdle() }
+    }
+    /// Finder frames with the look and grade applied. Empty when neither is set (raw preview).
+    let livePreview = LivePreviewFeed()
     /// Who last wrote `colorGrade`. Nil when identity / never set.
     @Published private(set) var colorGradeOwner: LookOwner?
     /// Who set `activeCreativeLook` (nil when none). Selfie-aware Auto Optimize
@@ -188,9 +192,9 @@ final class CameraSession: NSObject, ObservableObject {
     private(set) var resetEpoch: UInt64 = 0
     /// Selfie look → capture-light apply started by `setActiveLook`.
     private var selfieLightTask: Task<Void, Never>?
-    /// Last live HSL preview render (throttle ~15 fps).
-    private var lastGradedPreviewAt: CFTimeInterval = 0
-    private var gradedPreviewInFlight = false
+    /// Last live preview render, for the frame-rate cap.
+    private var lastLivePreviewAt: CFTimeInterval = 0
+    private var livePreviewInFlight = false
     /// Reset epoch the running verify loop belongs to (nil when idle).
     private var verifyResetEpoch: UInt64?
     private var interruptionObserver: NSObjectProtocol?
@@ -1839,13 +1843,11 @@ final class CameraSession: NSObject, ObservableObject {
         activeLookOwner = nil
     }
 
-    /// Write the HSL grade. Clamps to the user-dial range. Identity clears the
-    /// live graded preview so the raw finder returns.
+    /// Write the HSL grade. Clamps to the user-dial range.
     func setColorGrade(_ grade: ColorGrade, owner: LookOwner = .user) {
         let next = grade.clamped()
         colorGrade = next
         colorGradeOwner = next.isIdentity ? nil : owner
-        if next.isIdentity { gradedPreviewImage = nil }
     }
 
     /// Slider write for one channel. Keeps the other two.
@@ -1864,31 +1866,37 @@ final class CameraSession: NSObject, ObservableObject {
     func clearColorGrade() {
         colorGrade = .identity
         colorGradeOwner = nil
-        gradedPreviewImage = nil
     }
 
-    /// Render a downsampled graded finder frame when HSL is not identity.
-    /// Video frames are already upright and mirrored, matching the preview layer.
-    private func refreshGradedPreview(_ pixelBuffer: CVPixelBuffer) {
-        let grade = colorGrade
-        guard !grade.isIdentity else {
-            if gradedPreviewImage != nil { gradedPreviewImage = nil }
-            return
-        }
+    private var livePreviewSettings: LivePreviewSettings {
+        LivePreviewSettings(look: activeCreativeLook, grade: colorGrade)
+    }
+
+    /// Back to the raw finder as soon as there is nothing left to render.
+    private func clearLivePreviewIfIdle() {
+        if livePreviewSettings.isIdentity { livePreview.image = nil }
+    }
+
+    /// Render this finder frame with the look and grade the still will get.
+    private func refreshLivePreview(_ pixelBuffer: CVPixelBuffer) {
+        let settings = livePreviewSettings
+        guard !settings.isIdentity else { return }
         let now = CACurrentMediaTime()
-        guard !gradedPreviewInFlight, now - lastGradedPreviewAt >= 1.0 / 15.0 else { return }
-        lastGradedPreviewAt = now
-        gradedPreviewInFlight = true
+        let interval = LivePreviewRenderer.frameInterval(thermalState: ProcessInfo.processInfo.thermalState)
+        guard !livePreviewInFlight, now - lastLivePreviewAt >= interval else { return }
+        lastLivePreviewAt = now
+        livePreviewInFlight = true
         Task.detached(priority: .userInitiated) { [weak self] in
-            let image = ColorGradeEngine.shared.previewImage(from: pixelBuffer, grade: grade)
+            let image = LivePreviewRenderer.image(from: pixelBuffer, settings: settings)
             await MainActor.run {
                 guard let self else { return }
-                self.gradedPreviewInFlight = false
-                if self.colorGrade.isIdentity {
-                    self.gradedPreviewImage = nil
-                } else if let image {
-                    self.gradedPreviewImage = image
+                self.livePreviewInFlight = false
+                // Drop a frame that lost its settings, or its feed, while rendering.
+                guard !self.livePreviewSettings.isIdentity, !self.videoDataOutputRemovedForMovie else {
+                    self.livePreview.image = nil
+                    return
                 }
+                if let image { self.livePreview.image = image }
             }
         }
     }
@@ -2549,7 +2557,7 @@ final class CameraSession: NSObject, ObservableObject {
         activeLookOwner = target.activeLookOwner
         colorGrade = target.colorGrade
         colorGradeOwner = nil
-        gradedPreviewImage = nil
+        livePreview.image = nil
         previewLUTId = target.previewLUTId
         pendingBracket = nil
         appliedRecipeId = target.appliedRecipeId
@@ -2799,7 +2807,7 @@ extension CameraSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         // Hop to the consumer off the capture path — Vision never blocks frames.
         Task { @MainActor [weak self] in
             self?.frameConsumer?(pixelBuffer, timestamp)
-            self?.refreshGradedPreview(pixelBuffer)
+            self?.refreshLivePreview(pixelBuffer)
         }
     }
 }

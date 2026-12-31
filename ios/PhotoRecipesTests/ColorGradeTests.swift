@@ -200,7 +200,7 @@ final class ColorGradeTests: XCTestCase {
         session.clearColorGrade()
         XCTAssertEqual(session.colorGrade, .identity)
         XCTAssertNil(session.colorGradeOwner)
-        XCTAssertNil(session.gradedPreviewImage)
+        XCTAssertNil(session.livePreview.image)
     }
 
     @MainActor
