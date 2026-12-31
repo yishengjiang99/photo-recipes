@@ -135,6 +135,8 @@ extension CameraSession {
             }
         }
         updateVideoOutputOrientation()
+        // No finder frames in this mode: a rendered frame would freeze over the live camera.
+        if videoDataOutputRemovedForMovie { livePreview.image = nil }
         if let device = input?.device {
             updateCapabilities(device)
         }

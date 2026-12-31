@@ -585,8 +585,8 @@ struct CameraView: View {
             session: session.session,
             previewLUTId: comparingOriginal ? nil : session.previewLUTId,
             creativeLook: comparingOriginal ? nil : session.activeCreativeLook,
-            colorGrade: comparingOriginal ? .identity : session.colorGrade,
-            gradedPreviewImage: comparingOriginal ? nil : session.gradedPreviewImage,
+            livePreview: session.livePreview,
+            showsOriginal: comparingOriginal,
             onPreviewLayer: { layer in
                 // UI → device point-of-interest conversion for tap-to-focus
                 // and Auto Optimize's Vision → device path. Also re-applies
