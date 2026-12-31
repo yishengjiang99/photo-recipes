@@ -23,6 +23,7 @@
     "funnel:report": "node scripts/funnel-report.mjs",
     "e2e:push": "node scripts/e2e-push-register.mjs",
     "sim": "bash scripts/ios-sim-run.sh",
+    "sim:camera": "node scripts/sim-camera/run.mjs",
     "predev": "node scripts/prerender-articles.mjs --manifest",
     "articles": "node scripts/prerender-articles.mjs --manifest"
   },
