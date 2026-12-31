@@ -78,10 +78,15 @@ function releaseSimulator(udid) {
   if (sim) writeFileSync(simFile(udid), JSON.stringify({ ...sim, owner: 0 }))
 }
 
-function cleanUp() {
+/** xcodebuild can go on testing for a while after SIGTERM alone. */
+function killChildren() {
   for (const child of children) try { process.kill(-child.pid, 'SIGTERM') } catch { /* already gone */ }
   if (children.size) try { execFileSync('sleep', ['1']) } catch { /* interrupted */ }
   for (const child of children) try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
+}
+
+function cleanUp() {
+  killChildren()
   stopWebcam()
   for (const udid of mine.sims) releaseSimulator(udid)
   mine.sims.clear()
@@ -318,13 +323,13 @@ async function startWebcam(name, minutes) {
   writeFileSync(lease, '')
   // Not in `children`: another run may still need it when this one ends. It stops itself without leases.
   const child = spawn(tool, [dir, name ?? '', String(minutes)], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
-  let output = '', ended = false
+  let output = '', ended = null
   child.stdout.on('data', (d) => { output += d })
-  child.on('close', () => { ended = true })
+  child.on('close', (code, signal) => { ended = output.trim() || `the helper stopped without a message (${signal ?? `exit ${code}`})` })
   child.unref()
   const fresh = () => Date.now() - (statSync(frame, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 3000
   for (let i = 0; i < 700 && !fresh(); i++) {
-    if (ended && !output.includes('already running')) throw new Error(`Webcam: ${output.trim()}`)
+    if (ended && !output.includes('already running')) throw new Error(`Webcam: ${ended}`)
     await sleep(100)
   }
   if (!fresh()) throw new Error(`Webcam gave no picture. ${output.trim()}`)
@@ -372,6 +377,7 @@ async function runTests({ app, build: b, tests }, udid, env, index) {
   mkdirSync(out, { recursive: true })
   await simctl('install', udid, b.app)
   for (const service of ['camera', 'microphone', 'photos', 'photos-add']) await simctl('privacy', udid, 'grant', service, BUNDLE)
+  if (results.aborted) return
   const log = path.join(out, `xcodebuild-${index}.log`)
   const child = start('xcodebuild', ['test-without-building', '-xctestrun', b.xctestrun, '-destination', `id=${udid}`, '-resultBundlePath', path.join(out, `result-${index}.xcresult`),
     ...tests.map((t) => `-only-testing:SimCameraUITests/${t}`),
@@ -382,7 +388,7 @@ async function runTests({ app, build: b, tests }, udid, env, index) {
     appendFileSync(log, `${line}\n`)
     const e = parseLine(line)
     const t = e && record.tests.find((x) => x.id === e.test)
-    if (!t) return
+    if (!t || results.aborted) return
     if (e.type === 'message') t.messages.push(e.text)
     else if (e.type === 'started') t.status = 'running'
     else {
@@ -461,12 +467,12 @@ async function main() {
   if (options.source === 'live') { await checkLiveIsSafe(out); image = await startWebcam(options.webcam, options.minutes) }
   watchSockets(udids)
   const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_SCENE_AFTER: options['scene-after'] ?? 'indoor', SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}/${token}` }
-  const abort = (why) => { say(why); jobs.length = 0; for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } }
-  const limit = setTimeout(() => abort(`Time limit of ${options.minutes} minutes`), options.minutes * 60_000)
+  const abort = (why) => { say(why); results.aborted = why; jobs.length = 0; killChildren() }
+  const limit = setTimeout(() => abort(`The time limit of ${options.minutes} minutes passed.`), options.minutes * 60_000)
   const webcam = options.source === 'live' && setInterval(() => {
     if (Date.now() - (statSync(image, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 10_000) return
     clearInterval(webcam)
-    abort('The webcam stopped: a Zoom meeting started, or its time limit passed. Ending the run.')
+    abort('The webcam stopped, because a Zoom meeting started, the screen was locked or its time limit passed.')
   }, 2000)
   let index = 0
   await Promise.all(udids.map(async (udid) => { for (let job; (job = jobs.shift());) await runTests(job, udid, env, ++index) }))
@@ -474,7 +480,7 @@ async function main() {
   clearInterval(webcam)
   canary.close()
   stopWebcam()
-  finishResults('done')
+  finishResults(results.aborted ? 'stopped' : 'done')
 
   const all = results.runs.flatMap((r) => r.tests)
   writeFileSync(path.join(home, 'durations.json'), JSON.stringify({ ...durations, ...Object.fromEntries(all.filter((t) => t.status === 'passed').map((t) => [t.id, t.seconds])) }))
@@ -488,6 +494,7 @@ async function main() {
   if (results.compare) console.log(`State differs in ${moved.length} of ${results.compare.reduce((n, c) => n + c.snaps.length, 0)} pictures`)
   if (results.network.connections.length) console.log(`WARNING: the app connected to ${results.network.connections.join(', ')}`)
   if (hits.fromApp) console.log(`WARNING: ${hits.fromApp} requests from the app reached the test server`)
+  if (results.aborted) console.log(`Ended early: ${results.aborted}`)
   console.log(`Results: ${out}/results.json`)
   if (gallery && options['keep-gallery']) {
     cleanUp()
@@ -495,7 +502,7 @@ async function main() {
     await new Promise(() => {})
   }
   const last = results.runs.at(-1).tests
-  return last.length && last.every((t) => ['passed', 'skipped'].includes(t.status)) && !results.network.connections.length && !hits.fromApp ? 0 : 1
+  return !results.aborted && last.length && last.every((t) => ['passed', 'skipped'].includes(t.status)) && !results.network.connections.length && !hits.fromApp ? 0 : 1
 }
 
 let code = 1

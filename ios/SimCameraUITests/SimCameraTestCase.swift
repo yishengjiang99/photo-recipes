@@ -77,12 +77,14 @@ class SimCameraTestCase: XCTestCase {
     /// number; `profile` is pro, standard or 16e; `image` is a file path or "chart". Nil uses the command's options.
     /// The app starts like a new install unless `keepData` is true.
     func launch(scene: String? = nil, profile: String? = nil, image: String? = nil, keepData: Bool = false, arguments: [String] = []) throws {
+        let image = image ?? environment["SIM_IMAGE"] ?? "chart"
+        try XCTUnwrap(image == "chart" || FileManager.default.isReadableFile(atPath: image) ? image : nil, "No picture at \(image)")
         app.launchEnvironment = [
             "SIM_CAMERA": "1", "SIM_OFFLINE": "1", "SIM_CAMERA_DIR": folder.path,
             "SIM_CAMERA_SCENE": scene ?? environment["SIM_SCENE"] ?? "daylight",
             "SIM_CAMERA_PROFILE": profile ?? environment["SIM_PROFILE"] ?? "pro",
             "SIM_KEEP_DATA": keepData ? "1" : "0",
-            "SIM_CAMERA_IMAGE": image ?? environment["SIM_IMAGE"] ?? "chart",
+            "SIM_CAMERA_IMAGE": image,
         ]
         app.launchArguments = [
             "-hasCompletedOnboarding", "YES",

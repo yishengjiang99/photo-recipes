@@ -160,18 +160,20 @@ final class SimFrameSource {
     private var path: String?
     private var loaded: (modified: Date, image: CIImage)?
     private lazy var chart = Self.makeChart()
+    private let black = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 900, height: 1200))
 
     init(path: String?) { self.path = path }
     func use(path: String?) { lock.withLock { self.path = path; loaded = nil } }
 
-    /// Upright 3:4 picture. A half-written or missing file keeps the previous one.
+    /// Upright 3:4 picture. An unreadable file keeps the previous one, or is black: never the chart, which would
+    /// pass for a real picture.
     private func picture() -> CIImage {
         lock.withLock {
             guard let path else { return chart }
             let modified = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date ?? .distantPast
             if let loaded, loaded.modified == modified { return loaded.image }
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let raw = CIImage(data: data, options: [.applyOrientationProperty: true]),
-                  let cg = context.createCGImage(Self.crop(raw), from: Self.crop(raw).extent, format: .RGBA8, colorSpace: sRGB) else { return loaded?.image ?? chart }
+                  let cg = context.createCGImage(Self.crop(raw), from: Self.crop(raw).extent, format: .RGBA8, colorSpace: sRGB) else { return loaded?.image ?? black }
             let image = CIImage(cgImage: cg)
             loaded = (modified, image)
             return image
