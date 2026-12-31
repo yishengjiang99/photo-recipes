@@ -2109,7 +2109,13 @@ struct CameraView: View {
     }
 
     private func maybeAutoRunFirstOptimize(isFirstCapture: Bool) async {
-        guard isFirstCapture, FirstWinAutoRun.isEligible else { return }
+        guard isFirstCapture else { return }
+        guard FirstWinAutoRun.shouldRun(
+            isFirstCapture: isFirstCapture,
+            isEligible: FirstWinAutoRun.isEligible,
+            appliedRecipeId: session.appliedRecipeId,
+            isGuidedArm: FirstPhotoExperiment.live().isGuidedArm
+        ) else { return }
         guard !optimizer.phase.isRunning, !isRecommending, canOptimize, session.isRunning else { return }
         FirstWinAutoRun.markAttempted()
         await runOptimize(trigger: "auto_first_capture")

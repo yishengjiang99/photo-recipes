@@ -79,6 +79,15 @@ enum FirstWinAutoRun {
         return true
     }
 
+    /// Whether the first capture may start Auto Optimize by itself. A library recipe is
+    /// the user's own choice, so it is never replaced, and the guided arm gets its
+    /// offer before the capture instead.
+    static func shouldRun(
+        isFirstCapture: Bool, isEligible: Bool, appliedRecipeId: String?, isGuidedArm: Bool
+    ) -> Bool {
+        isFirstCapture && isEligible && appliedRecipeId == nil && !isGuidedArm
+    }
+
     static func markAttempted() {
         UserDefaults.standard.set(true, forKey: attemptedKey)
     }

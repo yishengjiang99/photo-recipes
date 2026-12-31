@@ -86,6 +86,33 @@ final class FirstPhotoExperimentTests: XCTestCase {
         XCTAssertTrue(e.canStartPreoptimize(gates: safeGates, hasPriorActivation: false, userUndid: false))
     }
 
+    // MARK: - Automatic optimize after the first capture
+
+    private func autoRuns(
+        first: Bool = true, eligible: Bool = true, recipe: String? = nil, guided: Bool = false
+    ) -> Bool {
+        FirstWinAutoRun.shouldRun(
+            isFirstCapture: first, isEligible: eligible, appliedRecipeId: recipe, isGuidedArm: guided)
+    }
+
+    func testFirstCaptureAutoRun_onlyWithoutRecipeAndOutsideGuidedArm() {
+        XCTAssertTrue(autoRuns())
+        XCTAssertFalse(autoRuns(recipe: "look-moody-overcast"), "a library recipe is kept")
+        XCTAssertFalse(autoRuns(guided: true), "the guided arm is asked before the capture")
+        XCTAssertFalse(autoRuns(first: false))
+        XCTAssertFalse(autoRuns(eligible: false))
+    }
+
+    func testGuidedArm_isTreatmentWhileTheExperimentRuns() {
+        XCTAssertTrue(experiment(installId: installId(wanting: .treatment, for: .firstPhoto)).isGuidedArm)
+        defaults.set(true, forKey: "featureFlags.firstPhotoExperimentKilled")
+        XCTAssertFalse(experiment(installId: installId(wanting: .treatment, for: .firstPhoto)).isGuidedArm)
+    }
+
+    func testGuidedArm_isNotControl() {
+        XCTAssertFalse(experiment(installId: installId(wanting: .control, for: .firstPhoto)).isGuidedArm)
+    }
+
     func testEachUnsafeGateBlocks() {
         let id = installId(wanting: .treatment, for: .firstPhoto)
         let mutations: [(inout FirstPhotoExperiment.CameraGateInputs) -> Void] = [
