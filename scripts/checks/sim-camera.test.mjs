@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { simCameraStaysInSimulator } from './repo-rules.mjs'
-import { chooseTests, compareRuns, findTests, parseApps, parseArgs, parseLine, split, stateChanges, summary } from '../sim-camera/lib.mjs'
+import { chooseTests, compareRuns, findTests, hasHarness, parseApps, parseArgs, parseLine, split, stateChanges, summary, withoutHarness } from '../sim-camera/lib.mjs'
 import { serve } from '../sim-camera/gallery.mjs'
 
 const yml = 'schemes:\n  PhotoRecipes:\n    test:\n      targets:\n        - PhotoRecipesTests\n  SimCamera:\n    test:\n'
@@ -36,6 +37,26 @@ test('tests are found, chosen and shared out', () => {
   assert.throws(() => chooseTests(all, 'C'))
   assert.deepEqual(split(all, 2, { 'A/testOne': 30, 'A/testTwo': 10, 'B/testThree': 10 }), [['A/testOne'], ['A/testTwo', 'B/testThree']])
   assert.deepEqual(split(['x'], 3), [['x']])
+})
+
+test('the harness can be taken out of an app file and merged into another version of it', () => {
+  const guard = '    #if DEBUG && targetEnvironment(simulator)\n'
+  const plain = 'struct A {\n    let a = 1\n\n    let session = AVCaptureSession()\n    let z = 1\n\n    func f() {}\n}\n'
+  const hooked = `struct A {\n    let a = 1\n\n${guard}    init() { SimCamera.start() }\n    #endif\n\n${guard}    let session = SimCamera.makeSession()\n    #else\n    let session = AVCaptureSession()\n    #endif\n    let z = 1\n\n    func f() {}\n}\n`
+  assert.equal(withoutHarness(hooked), plain)
+  const other = `${guard}    let debug = true\n    #endif\n`
+  assert.equal(withoutHarness(other), other, 'blocks that are not the harness stay')
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'merge-')), file = (n, text) => { writeFileSync(path.join(dir, n), text); return path.join(dir, n) }
+  const target = file('theirs', plain.replace('func f() {}', 'func f() { changed() }'))
+  execFileSync('git', ['merge-file', target, file('base', plain), file('mine', hooked)])
+  assert.equal(readFileSync(target, 'utf8'), hooked.replace('func f() {}', 'func f() { changed() }'))
+
+  for (const f of ['ios/project.yml', 'ios/PhotoRecipes/PhotoRecipesApp.swift', 'ios/PhotoRecipes/Services/CameraSession.swift', 'ios/PhotoRecipes/Features/Camera/CameraPreviewView.swift', 'ios/PhotoRecipes/Features/Library/LibraryView.swift']) {
+    const src = readFileSync(f, 'utf8')
+    assert.ok(hasHarness(src), `${f} should call the harness`)
+    assert.ok(!hasHarness(withoutHarness(src)), `${f} keeps harness lines after withoutHarness`)
+  }
 })
 
 test('xcodebuild output becomes results', () => {

@@ -22,13 +22,19 @@ a failure or Ctrl-C. It exits with 0 only when every test passed.
 ### Compare two versions
 
 ```sh
-npm run sim:camera -- --app before=origin/main --app after=fix/some-branch --tests RecipeSurvey
+npm run sim:camera -- --app before=2cce760 --app after=e3ab24d --tests RecipeSurvey/testEachFromReset
 ```
 
-`--app` takes a git ref or a folder that contains `ios/`. For a ref, the committed harness of this checkout is
-merged in without touching any branch or worktree. Both versions run the tests in this checkout. The gallery puts
-the two side by side and marks changed values; `results.json` lists them under `compare`. The exit code follows
-the last `--app`.
+`--app` takes a git ref or a folder that contains `ios/`. Only the harness is added to it, never other changes of this
+checkout, so refs from before the harness existed work too. No branch or worktree is touched. Both versions run the
+tests in this checkout. The gallery puts the two side by side and marks changed values; `results.json` lists them under
+`compare`. The exit code follows the last `--app`.
+
+`RecipeSurvey` has three tests, for all recipes or the ones in `--recipes`:
+
+- `testEachFromReset`: each recipe on a reset camera.
+- `testEachAfterThePrevious`: each recipe on top of the one before, to find settings that are left behind.
+- `testLightChangesAfterApplying`: applies in `--scene`, then changes the light to `--scene-after`.
 
 ### Webcam
 
@@ -37,9 +43,9 @@ npm run sim:camera -- --source live --webcam "MacBook Pro Camera" --minutes 5
 ```
 
 One webcam process serves every simulator and every run. It is on only while tests run: it stops when no run uses
-it, when a Zoom meeting starts, and at the time limit, and deletes its last frame. The command does not start it
-while a Zoom meeting is open. Other video call apps are not detected, so check for those yourself. The first use
-asks for camera permission for your terminal.
+it, when a Zoom meeting starts, when the screen is locked, and at the time limit, and deletes its last frame. The
+command does not start it while a Zoom meeting is open. Other video call apps are not detected, so check for those
+yourself. The first use asks for camera permission for your terminal.
 
 Screenshots and photos from a live run show whatever the webcam saw. The command refuses an output folder that git
 could pick up. Never commit or upload these pictures.

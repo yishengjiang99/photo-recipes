@@ -1,9 +1,11 @@
 // Writes the newest webcam frame to <folder>/frame.jpg for every simulator on this Mac.
 // Usage: webcam <folder> <camera name or ""> <minutes>
 // Stops, and deletes the frame, when no run holds a lease (a file named after a live process id in
-// <folder>/leases), when a Zoom meeting starts, at the time limit, or on Ctrl-C.
+// <folder>/leases), when a Zoom meeting starts, when the screen is locked, at the time limit, or on Ctrl-C.
 import AVFoundation
+import CoreGraphics
 import CoreImage
+import Darwin
 import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -19,17 +21,19 @@ func stop(_ why: String, _ code: Int32 = 0) -> Never {
     exit(code)
 }
 
-/// Zoom runs CptHost only while a meeting is open.
+/// Zoom runs CptHost only while a meeting is open. Reads the process list itself, so nothing here can hang.
 func inMeeting() -> Bool {
-    let pgrep = Process()
-    pgrep.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-    pgrep.arguments = ["-x", "CptHost"]
-    pgrep.standardOutput = FileHandle.nullDevice
-    guard (try? pgrep.run()) != nil else { return true }
-    pgrep.waitUntilExit()
-    return pgrep.terminationStatus != 1
+    var pids = [pid_t](repeating: 0, count: 8192)
+    let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+    guard count > 0 else { return true }
+    var name = [CChar](repeating: 0, count: 256)
+    return pids.prefix(count).contains { proc_name($0, &name, UInt32(name.count)) > 0 && String(cString: name) == "CptHost" }
 }
 if inMeeting() { stop("a Zoom meeting is open", 5) }
+
+/// macOS opens the camera for a locked Mac but sends no pictures.
+func locked() -> Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
+if locked() { stop("the screen is locked, and macOS sends no webcam pictures then", 7) }
 
 let granted = DispatchSemaphore(value: 0)
 var allowed = false
@@ -44,7 +48,8 @@ guard let camera = args[2].isEmpty ? cameras.first : cameras.first(where: { $0.l
 
 final class Writer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let context = CIContext(), sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-    private var last = 0.0, announced = false
+    private var last = 0.0
+    private(set) var announced = false
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
         guard now - last > 0.09, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
@@ -65,7 +70,6 @@ output.alwaysDiscardsLateVideoFrames = true
 output.setSampleBufferDelegate(writer, queue: DispatchQueue(label: "frames"))
 session.addOutput(output)
 session.commitConfiguration()
-session.startRunning()
 
 var sources: [DispatchSourceSignal] = []
 for s in [SIGINT, SIGTERM, SIGHUP] {
@@ -75,14 +79,24 @@ for s in [SIGINT, SIGTERM, SIGHUP] {
     source.resume()
     sources.append(source)
 }
-let limit = Date().addingTimeInterval(minutes * 60)
+var problem = "none"
+let failed = NotificationCenter.default.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) {
+    problem = ($0.userInfo?[AVCaptureSessionErrorKey] as? Error)?.localizedDescription ?? "unknown"
+}
+let opened = Date(), limit = opened.addingTimeInterval(minutes * 60)
 let watch = DispatchSource.makeTimerSource(queue: .main)
 watch.schedule(deadline: .now() + 2, repeating: 1)
 watch.setEventHandler {
     if Date() > limit { stop("time limit of \(args[3]) minutes") }
     if inMeeting() { stop("a Zoom meeting started", 5) }
+    if locked() { stop("the screen was locked", 7) }
+    if !writer.announced, Date().timeIntervalSince(opened) > 15 {
+        stop("\(camera.localizedName) opened but sent no picture (suspended: \(camera.isSuspended), used by another app: \(camera.isInUseByAnotherApplication), error: \(problem))", 6)
+    }
     let leases = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("leases").path)) ?? []
     if !leases.contains(where: { Int32($0).map { kill($0, 0) == 0 } ?? false }) { stop("no run is using it") }
 }
 watch.resume()
+// Off the main queue: opening a camera can block, and the watch above must still be able to stop it.
+DispatchQueue.global().async { session.startRunning() }
 dispatchMain()

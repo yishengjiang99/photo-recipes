@@ -10,12 +10,12 @@ import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { serve } from './gallery.mjs'
-import { chooseTests, compareRuns, evidence, findTests, parseApps, parseArgs, parseLine, split } from './lib.mjs'
+import { chooseTests, compareRuns, evidence, findTests, hasHarness, parseApps, parseArgs, parseLine, split, withoutHarness } from './lib.mjs'
 
 const HELP = `Usage: npm run sim:camera -- [options]
 
   --app [LABEL=]SOURCE  App version to test: a git ref, or a folder that contains ios/. Repeat to compare two
-                        versions, for example --app before=origin/main --app after=fix/some-branch.
+                        versions, for example --app before=2cce760 --app after=e3ab24d.
                         Default: this checkout, with uncommitted changes.
   --tests LIST          Test classes or tests, comma separated, or "all". Default: SmokeTests
   --recipes LIST        Recipe ids for RecipeSurvey. Default: every recipe
@@ -23,6 +23,7 @@ const HELP = `Usage: npm run sim:camera -- [options]
   --image PATH|chart    Replay picture. Default: a landscape photo from this repo
   --webcam NAME         Webcam for --source live. Default: the first one
   --scene NAME|EV       daylight (default), overcast, indoor, lamp, candle, or an exposure value
+  --scene-after NAME|EV Light for the second half of RecipeSurvey/testLightChangesAfterApplying. Default: indoor
   --profile NAME        pro (default), standard, or 16e (no ultrawide)
   --sims N              Simulators to use at once, 1 to 3. Default: 2. Fewer are used when the Mac already
                         has simulators booted: the total never goes past 3
@@ -134,37 +135,57 @@ async function withLock(file, what, body) {
 
 // ---- app source and build ----
 
+function swiftFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? swiftFiles(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : []))
+}
+
+/**
+ * Gives another app version this checkout's harness and nothing else of this checkout: the simulated camera and tests
+ * are copied, and the few lines that call them are merged into each file as if they had been written there.
+ */
+async function addHarness(ios) {
+  for (const part of ['SimCameraUITests', 'PhotoRecipes/SimCamera']) {
+    mkdirSync(path.join(ios, part), { recursive: true })
+    await run('rsync', ['-a', '--delete', `${repo}/ios/${part}/`, `${ios}/${part}/`])
+  }
+  const mineIOS = path.join(repo, 'ios')
+  const hooked = [path.join(mineIOS, 'project.yml'), ...swiftFiles(path.join(mineIOS, 'PhotoRecipes')).filter((f) => !f.includes('/SimCamera/'))].filter((f) => hasHarness(readFileSync(f, 'utf8')))
+  for (const file of hooked) {
+    const name = path.relative(mineIOS, file), target = path.join(ios, name)
+    const theirs = existsSync(target) ? readFileSync(target, 'utf8') : null
+    if (theirs === null) throw new Error(`The harness needs ios/${name}, which this app version does not have`)
+    // A version that has the harness may have an older one: take its lines out first.
+    writeFileSync(target, withoutHarness(theirs))
+    const base = path.join(ios, '.harness-base')
+    writeFileSync(base, withoutHarness(readFileSync(file, 'utf8')))
+    try { await run('git', ['merge-file', '--quiet', target, base, file]) } catch { throw new Error(`The harness lines do not fit into ios/${name} of this app version`) }
+    rmSync(base)
+  }
+}
+
 /** Puts the app's ios/ folder, with this checkout's harness, into the build folder. */
 async function prepareSource(app, dir) {
   const src = path.join(dir, 'src')
-  const staging = path.join(dir, `staging-${process.pid}`)
+  const staging = path.join(dir, `staging-${process.pid}`), ios = path.join(staging, 'ios')
   mine.files.add(staging)
   rmSync(staging, { recursive: true, force: true })
   mkdirSync(staging, { recursive: true })
   let from = 'this checkout'
-  if (app.source && existsSync(path.join(app.source, 'ios'))) {
-    from = path.resolve(app.source)
-    if (!existsSync(path.join(from, 'ios/PhotoRecipes/SimCamera'))) throw new Error(`${from} does not contain the harness. Merge it there, or pass a git ref and it is merged for you.`)
-    await run('rsync', ['-a', '--exclude', '*.xcodeproj', `${from}/ios/`, `${staging}/ios/`])
-  } else if (app.source) {
+  const folder = app.source && existsSync(path.join(app.source, 'ios')) ? path.resolve(app.source) : null
+  if (app.source && !folder) {
     const commit = await git('rev-parse', '--verify', '--quiet', `${app.source}^{commit}`).catch(() => { throw new Error(`${app.source} is neither a git ref nor a folder with ios/`) })
-    from = `${app.source} (${commit.slice(0, 8)})`
-    // Merges in git's object store only: no branch, worktree or checkout changes.
-    const merged = await git('merge-tree', '--write-tree', '--name-only', '--no-messages', commit, 'HEAD').catch((e) => {
-      if (e.code === 1) throw new Error(`The harness does not merge into ${app.source} cleanly:\n${e.stdout.split('\n').slice(1).join('\n')}`)
-      throw e
-    })
+    from = commit.startsWith(app.source) ? commit.slice(0, 8) : `${app.source} (${commit.slice(0, 8)})`
     const tar = path.join(staging, 'ios.tar')
-    await run('git', ['-C', repo, 'archive', '--output', tar, merged.split('\n')[0], 'ios'])
+    await run('git', ['-C', repo, 'archive', '--output', tar, commit, 'ios'])
     await run('tar', ['-xf', tar, '-C', staging])
-    // Tests and simulated camera always come from this checkout, so both versions meet the same tests.
-    for (const part of ['SimCameraUITests', 'PhotoRecipes/SimCamera']) await run('rsync', ['-a', '--delete', `${repo}/ios/${part}/`, `${staging}/ios/${part}/`])
   } else {
-    await run('rsync', ['-a', '--exclude', '*.xcodeproj', `${repo}/ios/`, `${staging}/ios/`])
+    if (folder) from = folder
+    await run('rsync', ['-a', '--exclude', '*.xcodeproj', `${folder ?? repo}/ios/`, `${ios}/`])
   }
+  if (app.source) await addHarness(ios)
   mkdirSync(src, { recursive: true })
   // Compare contents, so unchanged files keep their dates and the build stays incremental.
-  await run('rsync', ['-rlc', '--delete', '--exclude', '*.xcodeproj', `${staging}/ios/`, `${src}/`])
+  await run('rsync', ['-rlc', '--delete', '--exclude', '*.xcodeproj', `${ios}/`, `${src}/`])
   rmSync(staging, { recursive: true, force: true })
   mine.files.delete(staging)
   return from
@@ -439,7 +460,7 @@ async function main() {
   await calm()
   if (options.source === 'live') { await checkLiveIsSafe(out); image = await startWebcam(options.webcam, options.minutes) }
   watchSockets(udids)
-  const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}/${token}` }
+  const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_SCENE_AFTER: options['scene-after'] ?? 'indoor', SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}/${token}` }
   const abort = (why) => { say(why); jobs.length = 0; for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } }
   const limit = setTimeout(() => abort(`Time limit of ${options.minutes} minutes`), options.minutes * 60_000)
   const webcam = options.source === 'live' && setInterval(() => {

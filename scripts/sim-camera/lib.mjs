@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const FLAGS = {
-  out: 'one', app: 'many', tests: 'one', recipes: 'one', sims: 'one', source: 'one', image: 'one', webcam: 'one', scene: 'one',
+  out: 'one', app: 'many', tests: 'one', recipes: 'one', sims: 'one', source: 'one', image: 'one', webcam: 'one', scene: 'one', 'scene-after': 'one',
   profile: 'one', device: 'one', name: 'one', build: 'one', minutes: 'one',
   'reuse-build': 'flag', 'keep-gallery': 'flag', 'no-gallery': 'flag', 'delete-sims': 'flag', help: 'flag',
 }
@@ -85,6 +85,20 @@ export function parseLine(line) {
   m = line.match(/^(?:.*\/)?([^/]+\.swift):(\d+): error: -\[\w+\.(\w+) (\w+)\] : (.*)$/)
   return m ? { type: 'message', test: `${m[3]}/${m[4]}`, text: `${m[1]}:${m[2]} ${m[5]}` } : null
 }
+
+const HOOK = /^[ \t]*#if DEBUG && targetEnvironment\(simulator\)\n([\s\S]*?)^[ \t]*#endif\n(\n?)/gm
+
+/** An app file or project.yml as it would be if this harness did not exist. */
+export function withoutHarness(src) {
+  if (/^targets:/m.test(src)) return src.replace(/^ {2}# Simulator camera tests[\s\S]*?(?=^schemes:)/m, '').replace(/^ {2}SimCamera:\n(?: {4}.*\n?)+/m, '')
+  return src.replace(HOOK, (all, body, blank, at) => {
+    if (!body.includes('SimCamera')) return all
+    const other = body.split(/^[ \t]*#else\n/m)[1] ?? ''
+    // A block between two blank lines takes one of them with it.
+    return other + (!other && src.slice(0, at).endsWith('\n\n') ? '' : blank)
+  }).replace(/^.*\.accessibilityIdentifier\("library\..*\n/gm, '')
+}
+export const hasHarness = (src) => /SimCamera|\.accessibilityIdentifier\("library\./.test(src)
 
 const readJSON = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')) } catch { return null } }
 
