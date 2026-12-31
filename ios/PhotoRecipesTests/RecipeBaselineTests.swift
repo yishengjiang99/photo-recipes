@@ -71,11 +71,11 @@ final class RecipeBaselineTests: XCTestCase {
     }
 
     func testKeepsLook_rules() {
-        func keeps(_ active: String?, _ owner: LookOwner?, _ look: String?, intensity: Double = 0.55,
+        func keeps(_ active: String?, _ owner: LookOwner?, _ look: String?,
                    scene: Bool = true, same: Bool = false) -> Bool {
             CameraResetPlan.recipeKeepsLook(
                 activeLookId: active, owner: owner, recipeLookId: look,
-                recipeLookIntensity: intensity, isScenePack: scene, isSameRecipe: same)
+                isScenePack: scene, isSameRecipe: same)
         }
         XCTAssertFalse(keeps(nil, nil, "warmGlow"))
         XCTAssertFalse(keeps("monoInk", .user, "warmGlow"), "another look")
@@ -83,8 +83,6 @@ final class RecipeBaselineTests: XCTestCase {
         XCTAssertTrue(keeps("warmGlow", .recipe, "warmGlow", same: true))
         XCTAssertTrue(keeps("warmGlow", .user, "warmGlow"))
         XCTAssertFalse(keeps("warmGlow", .recipe, "warmGlow"))
-        XCTAssertFalse(keeps("monoInk", .user, "monoInk", intensity: 1), "the recipe needs the full look")
-        XCTAssertTrue(keeps("monoInk", .recipe, "monoInk", intensity: 1, same: true))
         // Scene pack without a look: no look, whoever set it.
         for owner: LookOwner in [.auto, .user, .recipe, .forced] {
             XCTAssertFalse(keeps("monoInk", owner, nil), "\(owner)")

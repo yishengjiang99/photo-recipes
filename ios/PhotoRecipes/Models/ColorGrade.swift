@@ -8,7 +8,7 @@ import Foundation
 struct ColorGrade: Equatable, Hashable, Codable, Sendable {
     /// Hue rotation in degrees. 0 = identity. User dial: −30…+30.
     var hueDegrees: Double
-    /// Saturation multiplier. 1 = identity. User dial: 0.50…1.50.
+    /// Saturation multiplier. 1 = identity. User dial: 0…1.50, 0 = no color.
     var saturation: Double
     /// Luminosity as CI brightness. 0 = identity. User dial: −0.25…+0.25.
     var luminosity: Double
@@ -17,7 +17,7 @@ struct ColorGrade: Equatable, Hashable, Codable, Sendable {
 
     /// User-dial ranges (wider than Auto Optimize's conservative picks).
     static let hueRange: ClosedRange<Double> = -30...30
-    static let saturationRange: ClosedRange<Double> = 0.50...1.50
+    static let saturationRange: ClosedRange<Double> = 0...1.50
     static let luminosityRange: ClosedRange<Double> = -0.25...0.25
 
     /// Auto Optimize stays inside these so a look plus grade does not stack hard.
@@ -42,7 +42,7 @@ struct ColorGrade: Equatable, Hashable, Codable, Sendable {
     /// Hue radians for `CIHueAdjust`.
     var hueRadians: Double { hueDegrees * .pi / 180 }
 
-    /// User-facing saturation offset from identity, −50…+50.
+    /// User-facing saturation offset from identity, −100…+50.
     var saturationPoints: Int { Int(((saturation - 1) * 100).rounded()) }
 
     /// User-facing luminosity offset from identity, −25…+25.

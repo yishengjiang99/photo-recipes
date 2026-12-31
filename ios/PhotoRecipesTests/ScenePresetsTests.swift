@@ -175,8 +175,7 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertNil(bw.targets.shutter, "locked shutter would skip EV via ExposureApplyPolicy")
         XCTAssertEqual(bw.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
         XCTAssertEqual(bw.targets.ev, "-0.3")
-        XCTAssertLessThan(bw.colorGrade.saturation, 1)
-        XCTAssertEqual(bw.lookIntensity, 1)
+        XCTAssertEqual(bw.colorGrade.saturation, 0, "the grade removes the color, at any look intensity")
 
         let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
         XCTAssertEqual(moody.targets.ev, "-0.5")
@@ -235,24 +234,53 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertTrue(copy.contains("5000K"))
     }
 
-    /// Below 100% the look is blended with the color photo.
     func testStreetBW_leavesNoColor() async throws {
+        let colors: [UIColor] = [.red, .green, .blue, .yellow, .orange, UIColor(red: 0.9, green: 0.2, blue: 0.1, alpha: 1)]
+        for px in try await streetBW(colors) {
+            XCTAssertLessThanOrEqual(px.max()! - px.min()!, 4, "\(px)")
+        }
+    }
+
+    /// Deep blacks and more contrast than plain gray, but not a frame of solid black.
+    func testStreetBW_keepsDetailInShadowsAndMidtones() async throws {
+        // −0.3 EV happens in the camera, before the look.
+        let ramp = (0..<256).map { value -> UIColor in
+            let s = Double(value) / 255
+            let linear = (s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)) * pow(2, -0.3)
+            return UIColor(white: linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055, alpha: 1)
+        }
+        let out = try await streetBW(ramp).map { $0[1] }
+        let midtones = out[64...192]
+        XCTAssertLessThan(midtones.filter { $0 <= 8 }.count, midtones.count / 10, "midtones turned black")
+        XCTAssertLessThanOrEqual(out[40], 8, "deep blacks stay")
+        XCTAssertGreaterThan(out[192] - out[90], 192 - 90, "more contrast than the scene")
+        XCTAssertGreaterThan(out[224], 190, "highlights stay bright")
+    }
+
+    /// RGB of each color after the recipe's look and grade, through the still photo path.
+    private func streetBW(_ colors: [UIColor]) async throws -> [[Int]] {
         let bw = ScenePresets.preset(recipeId: "look-street-bw")!
-        let red = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
-            UIColor(red: 0.9, green: 0.2, blue: 0.1, alpha: 1).setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let size = 8 // one JPEG block per color
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bounds = CGSize(width: colors.count * size, height: size)
+        let image = UIGraphicsImageRenderer(size: bounds, format: format).image { ctx in
+            for (i, color) in colors.enumerated() {
+                color.setFill()
+                ctx.fill(CGRect(x: i * size, y: 0, width: size, height: size))
+            }
         }
         let baked = await CameraSession.bakeOffMain(
-            red.jpegData(compressionQuality: 1)!,
+            image.jpegData(compressionQuality: 1)!,
             look: CreativeLook(id: bw.lookId!, intensity: bw.lookIntensity),
             grade: bw.colorGrade)
         let cg = try XCTUnwrap(UIImage(data: baked)?.cgImage)
-        var px = [UInt8](repeating: 0, count: 4)
+        var px = [UInt8](repeating: 0, count: colors.count * 4)
         let ctx = try XCTUnwrap(CGContext(
-            data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        XCTAssertLessThanOrEqual(Int(px.prefix(3).max()!) - Int(px.prefix(3).min()!), 4, "\(px)")
+            data: &px, width: colors.count, height: 1, bitsPerComponent: 8, bytesPerRow: colors.count * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: colors.count, height: 1))
+        return (0..<colors.count).map { i in (0..<3).map { Int(px[i * 4 + $0]) } }
     }
 
     func testVideoPack_mapsModeShutterAndWB() {
@@ -320,8 +348,8 @@ final class ScenePresetsTests: XCTestCase {
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-street-bw")!)
         XCTAssertEqual(session.activeCreativeLook?.id, "monoInk")
-        XCTAssertEqual(session.activeCreativeLook?.intensity, 1)
-        XCTAssertEqual(session.colorGrade.saturation, 0.50, accuracy: 0.001)
+        XCTAssertEqual(session.activeCreativeLook?.intensity, 0.3)
+        XCTAssertEqual(session.colorGrade.saturation, 0, accuracy: 0.001)
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-warm-film")!)
         XCTAssertEqual(session.activeCreativeLook?.id, "filmGrain")

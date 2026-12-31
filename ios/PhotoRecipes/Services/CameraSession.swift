@@ -839,7 +839,6 @@ final class CameraSession: NSObject, ObservableObject {
             activeLookId: activeCreativeLook?.id,
             owner: activeLookOwner,
             recipeLookId: scene?.lookId ?? selfie?.lookId,
-            recipeLookIntensity: scene?.lookIntensity ?? CreativeLookCatalog.defaultIntensity,
             isScenePack: scene != nil,
             isSameRecipe: previousId == recipe.id))
 
