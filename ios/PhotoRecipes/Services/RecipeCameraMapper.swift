@@ -156,9 +156,13 @@ struct RecipeCameraMapper {
         return nil
     }
 
+    /// "+0.7" is 0.7 and "−0.7 to −1.3 EV" is −0.7. A bracket such as "−2 / 0 / +2 EV" or
+    /// "±2 EV" is several photos around 0 EV, not a setting, so it is 0.
     static func parseEV(_ raw: String) -> Float? {
-        // e.g. "±2 EV", "-1", "+0.7", "0 / ±1 / ±2"
         let s = raw.replacingOccurrences(of: "ev", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "\u{2212}", with: "-") // minus sign
+            .replacingOccurrences(of: "\u{2013}", with: "-") // en dash
+        if firstMatch(in: s, pattern: #"±\s*\d|\d\s*/\s*[+-]\s*\d|\d\s*/[^/]*\d\s*/"#) != nil { return 0 }
         if let m = firstMatch(in: s, pattern: #"([+-]?\d+(?:\.\d+)?)"#) {
             return Float(m[1])
         }

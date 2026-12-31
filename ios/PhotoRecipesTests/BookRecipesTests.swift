@@ -142,6 +142,37 @@ final class BookRecipesTests: XCTestCase {
         XCTAssertEqual(LongestShutter.known(in: defaults), 1)
     }
 
+    func testParseEV_readsAnyMinusAndLeavesBracketsAtZero() {
+        let cases: [(String, Float?)] = [
+            ("−2 / 0 / +2 EV", 0), ("-2/0/+2", 0), ("±2 EV", 0), ("0 / ±1 / ±2", 0), ("-1 / +1 EV", 0),
+            ("−1 EV if highlights clip", -1), ("−0.7 to −1.3 EV", -0.7), ("–0.5 EV", -0.5),
+            ("+0.3 EV", 0.3), ("-1.0", -1), ("0", 0), ("as needed", nil),
+        ]
+        for (raw, ev) in cases {
+            XCTAssertEqual(RecipeCameraMapper.parseEV(raw), ev, raw)
+        }
+    }
+
+    /// Every EV on a card, in the recipe and in its variants, means what the card shows.
+    func testEVDials_parseToTheValueOnTheCard() {
+        var values: [String: Float] = [:]
+        for recipe in BundledPresets.all {
+            for dials in [recipe.dials] + (recipe.subVariants ?? []).map(\.dials) {
+                guard let raw = dials.evBracket else { continue }
+                values[raw] = RecipeCameraMapper.parseEV(raw)
+            }
+        }
+        XCTAssertEqual(values, [
+            "−2 / 0 / +2 EV": 0, "−1 EV if highlights clip": -1, "−0.7 to −1.3 EV": -0.7,
+            "+0.3 EV": 0.3, "−0.3 EV": -0.3, "−0.7 to −1.0 EV": -0.7, "−0.5 EV": -0.5, "−1.0 EV": -1,
+        ])
+        var phone = DeviceCapabilities.unknown
+        phone.supportsExposureTargetBias = true
+        (phone.minEV, phone.maxEV) = (-8, 8)
+        let hdr = RecipeCameraMapper.map(dials: BundledPresets.hdrBrightsDarks.dials, capabilities: phone)
+        XCTAssertEqual(hdr.evCompensation, 0)
+    }
+
     func testApply_bookRecipes_publishRecipeAndNotes() async {
         let session = CameraSession()
         for id in bookIds {
