@@ -580,6 +580,14 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
+    private static func lens(for t: AVCaptureDevice.DeviceType) -> LensChoice {
+        switch t {
+        case .builtInUltraWideCamera: return .ultraWide
+        case .builtInTelephotoCamera: return .tele
+        default: return .wide
+        }
+    }
+
     private static func label(for t: AVCaptureDevice.DeviceType) -> String {
         switch t {
         case .builtInUltraWideCamera: return "0.5×"
@@ -945,8 +953,12 @@ final class CameraSession: NSObject, ObservableObject {
             setActiveLook(look, owner: .recipe, applySelfieLight: false)
         }
 
+        if let lens = preset.targets.cameraDevice, !isFront, switchCameraDevice(lens) {
+            resetActiveDevice(reason: nil, clearsFrameRate: false)
+        }
         var targets = preset.targets
         targets.creativeLook = nil
+        targets.cameraDevice = nil // switched above
         let exposure = preset.exposureRequest
         if exposure != nil {
             // Solved below, once the lens and format are set.
@@ -956,6 +968,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
         _ = await applyPhoneTargets(targets, autoApplyLook: true)
         guard resetEpoch == epoch else { return }
+        if preset.closeFocus { selectCloseFocusLens() }
 
         setColorGrade(preset.colorGrade, owner: .recipe)
 
@@ -1043,7 +1056,33 @@ final class CameraSession: NSObject, ObservableObject {
             if captureMode == .auto { captureMode = .manual }
         }
         if let note = solution.note { applyNotes.append(note) }
-        recipeNotice = solution.notice
+        addRecipeNotice(solution.notice)
+    }
+
+    private func addRecipeNotice(_ notice: String?) {
+        guard let notice else { return }
+        recipeNotice = [recipeNotice, notice].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// Close-ups: switch to the rear lens that focuses closest and crop to fill the frame.
+    private func selectCloseFocusLens() {
+        guard !isFront, input != nil else { return }
+        func lens(_ type: AVCaptureDevice.DeviceType) -> CloseFocusPolicy.Lens? {
+            AVCaptureDevice.default(type, for: .video, position: .back).map {
+                CloseFocusPolicy.Lens(
+                    autofocus: $0.isFocusModeSupported(.continuousAutoFocus),
+                    minimumFocusMM: $0.minimumFocusDistance > 0 ? $0.minimumFocusDistance : nil)
+            }
+        }
+        let choice = CloseFocusPolicy.choose(
+            ultraWide: lens(.builtInUltraWideCamera), wide: lens(.builtInWideAngleCamera))
+        if choice.lens != selectedLens {
+            selectLens(choice.lens)
+            resetActiveDevice(reason: nil, clearsFrameRate: false)
+        }
+        setZoomFactor(choice.zoom)
+        applyNotes.append(choice.note)
+        addRecipeNotice(choice.notice)
     }
 
     /// Auto exposure's reading once a lens, format or mode change has reached the
@@ -1656,6 +1695,10 @@ final class CameraSession: NSObject, ObservableObject {
         guard let device = disc.devices.first(where: { $0.deviceType == wantType }) else {
             clampMessages.append("cameraDevice \(name) not available — try zoom instead.")
             return false
+        }
+        defer {
+            // The lens buttons follow recipes and Auto Optimize too, not only taps.
+            if let active = input?.device.deviceType { selectedLens = Self.lens(for: active) }
         }
         if input?.device.uniqueID == device.uniqueID {
             lensLabel = Self.label(for: device.deviceType)
@@ -2609,44 +2652,7 @@ final class CameraSession: NSObject, ObservableObject {
         if !isFront, let device = input?.device, device.deviceType != .builtInWideAngleCamera {
             _ = switchCameraDevice("wide")
         }
-        // #165 restart reset: continuous AE/AF, zero bias, nothing locked,
-        // exposure point centered, capture mode Auto.
-        resetToContinuousAuto(reason: reason)
-        if let device = input?.device {
-            configure(device) {
-                if device.isFocusPointOfInterestSupported {
-                    device.focusPointOfInterest = CameraDefaults.pointOfInterest
-                }
-                if device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusMode = .continuousAutoFocus
-                }
-                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                    device.whiteBalanceMode = .continuousAutoWhiteBalance
-                }
-                let z = CGFloat(CameraZoomPolicy.clamp(
-                    CameraDefaults.zoomFactor,
-                    min: Double(device.minAvailableVideoZoomFactor),
-                    max: Double(device.maxAvailableVideoZoomFactor)
-                ))
-                device.videoZoomFactor = z
-                if device.hasTorch, device.torchMode != .off, device.isTorchModeSupported(.off) {
-                    device.torchMode = .off
-                }
-                if device.isLowLightBoostSupported {
-                    device.automaticallyEnablesLowLightBoostWhenAvailable = CameraDefaults.lowLightBoost
-                }
-                if device.activeFormat.isVideoHDRSupported, !device.automaticallyAdjustsVideoHDREnabled {
-                    device.automaticallyAdjustsVideoHDREnabled = true
-                }
-                if before.preferredFrameRate != nil {
-                    // .invalid restores the active format's default frame durations.
-                    device.activeVideoMinFrameDuration = .invalid
-                    device.activeVideoMaxFrameDuration = .invalid
-                }
-            }
-            lensLabel = Self.label(for: device.deviceType)
-            publishZoomState(from: device)
-        }
+        resetActiveDevice(reason: reason, clearsFrameRate: before.preferredFrameRate != nil)
         setSubjectAreaMonitoring(false)
 
         // Published session state = the plan (also when no device, e.g. tests).
@@ -2691,6 +2697,49 @@ final class CameraSession: NSObject, ObservableObject {
         apertureGuidance = target.apertureGuidance
         simulatedApertureCoach = target.simulatedApertureCoach
         refreshReadouts()
+    }
+
+    /// The active lens back to auto exposure, focus and white balance, 1× zoom, light off.
+    /// Each lens keeps its own dials, so a recipe also calls this after switching lens.
+    private func resetActiveDevice(reason: String?, clearsFrameRate: Bool) {
+        // #165 restart reset: continuous AE/AF, zero bias, nothing locked,
+        // exposure point centered, capture mode Auto.
+        resetToContinuousAuto(reason: reason)
+        if let device = input?.device {
+            configure(device) {
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = CameraDefaults.pointOfInterest
+                }
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+                let z = CGFloat(CameraZoomPolicy.clamp(
+                    CameraDefaults.zoomFactor,
+                    min: Double(device.minAvailableVideoZoomFactor),
+                    max: Double(device.maxAvailableVideoZoomFactor)
+                ))
+                device.videoZoomFactor = z
+                if device.hasTorch, device.torchMode != .off, device.isTorchModeSupported(.off) {
+                    device.torchMode = .off
+                }
+                if device.isLowLightBoostSupported {
+                    device.automaticallyEnablesLowLightBoostWhenAvailable = CameraDefaults.lowLightBoost
+                }
+                if device.activeFormat.isVideoHDRSupported, !device.automaticallyAdjustsVideoHDREnabled {
+                    device.automaticallyAdjustsVideoHDREnabled = true
+                }
+                if clearsFrameRate {
+                    // .invalid restores the active format's default frame durations.
+                    device.activeVideoMinFrameDuration = .invalid
+                    device.activeVideoMaxFrameDuration = .invalid
+                }
+            }
+            lensLabel = Self.label(for: device.deviceType)
+            publishZoomState(from: device)
+        }
     }
 
     /// Mean luma (0…1, gamma-encoded) of the latest preview frame, or nil when

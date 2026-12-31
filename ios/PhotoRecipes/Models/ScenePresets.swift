@@ -47,6 +47,8 @@ enum ScenePresets {
         var meterOnFace: Bool = false
         /// Hold the current white balance once AE settles (video looks, indoor light).
         var lockWhiteBalanceAfterAE: Bool = false
+        /// Use the rear lens that focuses closest (`CloseFocusPolicy`).
+        var closeFocus: Bool = false
         /// Turn the rule-of-thirds grid on (architecture).
         var showGrid: Bool = false
         /// Coach note appended after apply (tripod, freeze, etc.).
@@ -169,7 +171,8 @@ enum ScenePresets {
                 focusMode: "continuous"
             ),
             shutterFloorSeconds: 1.0 / 125.0,
-            applyNote: "Continuous AF for close-ups plus a 1/125s shutter floor to counter hand shake at close range."
+            closeFocus: true,
+            applyNote: "Continuous focus, and a shutter of 1/125s or faster to counter hand shake at close range."
         ),
         Preset(
             recipeId: "everyday-architecture",
@@ -328,6 +331,40 @@ enum ScenePresets {
     static func pack(for recipeId: String) -> Pack? {
         preset(recipeId: recipeId)?.pack
     }
+}
+
+/// Which rear lens a close-up recipe should use, from what each lens can focus on.
+/// Both choices crop to 2×: on the ultrawide that frames like the 1× lens, and on
+/// the wide it fills the frame from further away, where the lens can still focus.
+enum CloseFocusPolicy {
+    struct Lens: Equatable {
+        var autofocus: Bool
+        /// `AVCaptureDevice.minimumFocusDistance` in millimetres, nil when unknown.
+        var minimumFocusMM: Int?
+    }
+
+    struct Choice: Equatable {
+        var lens: CameraSession.LensChoice
+        var zoom: Double
+        var note: String
+        /// Shown on the finder when the user has to do something.
+        var notice: String?
+    }
+
+    static func choose(ultraWide: Lens?, wide: Lens?) -> Choice {
+        if let ultraWide, ultraWide.autofocus,
+           (ultraWide.minimumFocusMM ?? 0) < (wide?.minimumFocusMM ?? .max) {
+            let from = ultraWide.minimumFocusMM.map { ", focuses from about \(centimetres($0)) cm" } ?? ""
+            return Choice(lens: .ultraWide, zoom: 2, note: "Ultrawide lens at 2×\(from). Frames like the 1× lens.")
+        }
+        let distance = wide?.minimumFocusMM.map { "\(centimetres($0)) cm" } ?? "a hand’s length"
+        return Choice(
+            lens: .wide, zoom: 2,
+            note: "1× lens at 2×, because this phone’s ultrawide cannot focus closer.",
+            notice: "Stay at least \(distance) away. 2× zoom fills the frame from there.")
+    }
+
+    private static func centimetres(_ mm: Int) -> Int { max(1, Int((Double(mm) / 10).rounded(.up))) }
 }
 
 /// Pure 180° shutter rule for the video presets.

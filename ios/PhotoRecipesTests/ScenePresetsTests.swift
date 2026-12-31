@@ -132,6 +132,7 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(macro.shutterFloorSeconds ?? 0, 1.0 / 125.0, accuracy: 1e-9)
         XCTAssertNil(macro.targets.lensPosition, "locking lensPosition skips continuous AF")
         XCTAssertEqual(macro.targets.focusMode, "continuous")
+        XCTAssertTrue(macro.closeFocus)
 
         let arch = ScenePresets.preset(recipeId: "everyday-architecture")!
         XCTAssertEqual(arch.targets.ev, "-0.3")
@@ -195,6 +196,27 @@ final class ScenePresetsTests: XCTestCase {
             XCTAssertFalse(preset.colorGrade.isIdentity, preset.recipeId)
             XCTAssertEqual(preset.colorGrade, preset.colorGrade.clamped(), preset.recipeId)
         }
+    }
+
+    func testCloseFocus_usesUltrawideOnlyWhenItFocusesCloser() {
+        let wide = CloseFocusPolicy.Lens(autofocus: true, minimumFocusMM: 200)
+        // Macro-capable ultrawide.
+        let macro = CloseFocusPolicy.choose(ultraWide: .init(autofocus: true, minimumFocusMM: 20), wide: wide)
+        XCTAssertEqual(macro.lens, .ultraWide)
+        XCTAssertEqual(macro.zoom, 2)
+        XCTAssertNil(macro.notice)
+        // Fixed-focus ultrawide, or none: the 1× lens from further back.
+        for ultraWide in [CloseFocusPolicy.Lens(autofocus: false, minimumFocusMM: nil), nil] {
+            let choice = CloseFocusPolicy.choose(ultraWide: ultraWide, wide: wide)
+            XCTAssertEqual(choice.lens, .wide)
+            XCTAssertEqual(choice.zoom, 2)
+            XCTAssertEqual(choice.notice, "Stay at least 20 cm away. 2× zoom fills the frame from there.")
+        }
+        // An ultrawide that focuses no closer gives nothing up close.
+        XCTAssertEqual(
+            CloseFocusPolicy.choose(ultraWide: .init(autofocus: true, minimumFocusMM: 250), wide: wide).lens, .wide)
+        // Distance unknown: still tells the user to stay back.
+        XCTAssertNotNil(CloseFocusPolicy.choose(ultraWide: nil, wide: .init(autofocus: true, minimumFocusMM: nil)).notice)
     }
 
     /// A lower Kelvin lock renders the same light cooler, so a "cool" recipe has to

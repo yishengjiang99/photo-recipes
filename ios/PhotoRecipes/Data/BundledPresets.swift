@@ -952,26 +952,27 @@ enum BundledPresets {
         id: "everyday-macro-detail",
         page: 0,
         title: "Macro & Close-Up",
-        blurb: "Close-focus guidance with a faster shutter floor to counter hand shake at close range.",
+        blurb: "Picks the lens that focuses closest and keeps the shutter fast enough to counter hand shake.",
         whenToUse: "Flowers, food texture, products, and any subject you fill the frame with from a few inches away.",
         tags: [.depthOfField],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             shutter: "1/125s+",
-            notes: "Close focus. Faster shutter floor vs handheld shake at close range."
+            notes: "Closest-focusing lens at 2×. 1/125s or faster against hand shake."
         ),
         steps: [
-            "Move in until the subject fills the frame; if the lens hunts, back off a centimeter and try again.",
-            "Apply this preset: continuous AF for close-ups and a 1/125s shutter floor.",
+            "Apply this preset: the closest-focusing lens at 2×, continuous focus, and a shutter of 1/125s or faster.",
+            "Move in until the subject fills the frame; if the lens hunts, back off a little and try again.",
             "Brace your elbows. At close range, small shake is magnified.",
         ],
         tips: [
             "Tap the nearest important detail — a stamen, a crumb, a logo — to set the focus plane.",
             "Side light shows texture better than on-camera flash.",
+            "On phones whose ultrawide cannot focus up close, the recipe stays on the 1× lens and tells you how far to stay back.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies continuous AF and a 1/125s shutter floor."
+        phoneTip: "Uses the ultrawide at 2× when it can focus up close, or the 1× lens at 2× from further back. Shutter 1/125s or faster, continuous focus."
     )
 
     static let everydayArchitecture = Recipe(
