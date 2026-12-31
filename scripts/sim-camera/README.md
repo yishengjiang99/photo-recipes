@@ -36,9 +36,13 @@ the last `--app`.
 npm run sim:camera -- --source live --webcam "MacBook Pro Camera" --minutes 5
 ```
 
-One webcam process serves every simulator and every run. It stops by itself when no run uses it or at the time
-limit, and deletes its last frame. The first use asks for camera permission for your terminal. Screenshots and
-photos from a live run show whatever the webcam saw: keep the output folder private and never commit it.
+One webcam process serves every simulator and every run. It is on only while tests run: it stops when no run uses
+it, when a Zoom meeting starts, and at the time limit, and deletes its last frame. The command does not start it
+while a Zoom meeting is open. Other video call apps are not detected, so check for those yourself. The first use
+asks for camera permission for your terminal.
+
+Screenshots and photos from a live run show whatever the webcam saw. The command refuses an output folder that git
+could pick up. Never commit or upload these pictures.
 
 ### Load
 

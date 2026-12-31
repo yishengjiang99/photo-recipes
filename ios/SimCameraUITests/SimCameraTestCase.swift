@@ -272,6 +272,14 @@ class SimCameraTestCase: XCTestCase {
         try averageColour(of: XCTUnwrap(UIImage(contentsOfFile: url.path), "Unreadable image \(url.lastPathComponent)"))
     }
 
+    /// The part of the source picture the camera sees: its upright 3:4 middle.
+    func averageColourOfScene(_ path: String) throws -> [Double] {
+        let cg = try XCTUnwrap(UIImage(contentsOfFile: path)?.cgImage, "No picture at \(path)")
+        let width = min(cg.width, cg.height * 3 / 4), height = width * 4 / 3
+        let middle = CGRect(x: (cg.width - width) / 2, y: (cg.height - height) / 2, width: width, height: height)
+        return try averageColour(of: UIImage(cgImage: XCTUnwrap(cg.cropping(to: middle))))
+    }
+
     func averageColour(of image: UIImage) throws -> [Double] {
         let cg = try XCTUnwrap(image.cgImage)
         let width = min(cg.width, 400), height = max(1, cg.height * width / cg.width)

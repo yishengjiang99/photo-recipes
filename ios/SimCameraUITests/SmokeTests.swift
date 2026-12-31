@@ -65,6 +65,22 @@ final class SmokeTests: SimCameraTestCase {
         }
     }
 
+    /// With no recipe, the finder and the photo show the source picture. With `--source live` that is the webcam.
+    func testFinderAndPhotoShowTheSource() throws {
+        let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SIM_IMAGE"], "Run this through scripts/sim-camera")
+        try XCTSkipIf(source == "chart", "The chart is drawn by the app")
+        try launch(scene: "daylight")
+        let expected = try averageColourOfScene(source)
+        let finder = try settled().finder.raw
+        let photo = try averageColour(try takePhoto())
+        snap("source")
+        // A person moving in front of a webcam changes the average a little between the three.
+        for i in 0..<3 {
+            XCTAssertEqual(finder[i], expected[i], accuracy: 0.06, "Finder \(finder), source \(expected)")
+            XCTAssertEqual(photo[i], expected[i], accuracy: 0.06, "Photo \(photo), source \(expected)")
+        }
+    }
+
     /// The webcam writes over one file, so the finder must follow a file that changes.
     func testFinderFollowsAChangingPicture() throws {
         let picture = folder.appendingPathComponent("live.jpg")

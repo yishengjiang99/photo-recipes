@@ -81,6 +81,7 @@ function cleanUp() {
   for (const child of children) try { process.kill(-child.pid, 'SIGTERM') } catch { /* already gone */ }
   if (children.size) try { execFileSync('sleep', ['1']) } catch { /* interrupted */ }
   for (const child of children) try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
+  stopWebcam()
   for (const udid of mine.sims) releaseSimulator(udid)
   mine.sims.clear()
   for (const file of mine.files) rmSync(file, { force: true, recursive: true })
@@ -259,8 +260,34 @@ async function bootSimulators(count, prefix, device) {
 
 // ---- webcam, shared by every run on this Mac ----
 
+const webcamDir = path.join(home, 'webcam')
+const webcamPids = () => { try { return execFileSync('pgrep', ['-f', `^${webcamDir}/webcam-`], { encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return [] } }
+
+/** Live pictures show whoever sits at this Mac. */
+async function checkLiveIsSafe(out) {
+  const zoom = await run('pgrep', ['-x', 'CptHost']).then(() => true, (e) => e.code !== 1)
+  if (zoom) throw new Error('A Zoom meeting is open, so the webcam stays off. Try again after the meeting.')
+  const tracked = await run('git', ['-C', out, 'check-ignore', '-q', out]).then(() => false, (e) => e.code === 1)
+  if (tracked) throw new Error(`${out} is in a git repository and not ignored. Choose an --out folder outside it for webcam pictures.`)
+}
+
+/** Gives up this run's claim and makes sure the webcam is off unless another run needs it. */
+function stopWebcam() {
+  const lease = path.join(webcamDir, 'leases', String(process.pid))
+  if (!existsSync(lease)) return
+  rmSync(lease, { force: true })
+  if (readdirSync(path.dirname(lease)).some((pid) => alive(Number(pid)))) { say('Webcam: still used by another run'); return }
+  // The helper notices within a second; stop it directly if it does not.
+  for (let i = 0; i < 16 && webcamPids().length; i++) {
+    if (i === 10) for (const pid of webcamPids()) try { process.kill(Number(pid), 'SIGKILL') } catch { /* gone */ }
+    try { execFileSync('sleep', ['0.3']) } catch { /* interrupted */ }
+  }
+  rmSync(path.join(webcamDir, 'frame.jpg'), { force: true })
+  say(webcamPids().length ? 'WARNING: the webcam process is still running' : 'Webcam: off, last frame deleted')
+}
+
 async function startWebcam(name, minutes) {
-  const dir = path.join(home, 'webcam'), frame = path.join(dir, 'frame.jpg'), leases = path.join(dir, 'leases')
+  const dir = webcamDir, frame = path.join(dir, 'frame.jpg'), leases = path.join(dir, 'leases')
   mkdirSync(leases, { recursive: true })
   chmodSync(dir, 0o700)
   const source = path.join(repo, 'scripts/sim-camera/webcam.swift')
@@ -268,7 +295,6 @@ async function startWebcam(name, minutes) {
   if (!existsSync(tool)) { await run('swiftc', ['-O', source, '-o', `${tool}.${process.pid}`]); renameSync(`${tool}.${process.pid}`, tool) }
   const lease = path.join(leases, String(process.pid))
   writeFileSync(lease, '')
-  mine.files.add(lease)
   // Not in `children`: another run may still need it when this one ends. It stops itself without leases.
   const child = spawn(tool, [dir, name ?? '', String(minutes)], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
   let output = '', ended = false
@@ -367,6 +393,7 @@ async function main() {
   const out = path.resolve(options.out ?? path.join(home, 'runs', new Date().toISOString().replace(/[:.]/g, '-')))
   if (existsSync(path.join(out, 'results.json'))) throw new Error(`${out} already holds a run. Choose another --out.`)
   mkdirSync(out, { recursive: true })
+  if (options.source === 'live') await checkLiveIsSafe(out)
   let image = options.image ?? path.join(repo, 'docs/asc/screenshots/en-US/source/viewfinder-scene.jpg')
   if (image !== 'chart') image = path.resolve(image)
   if (image !== 'chart' && !existsSync(image)) throw new Error(`No picture at ${image}`)
@@ -391,7 +418,6 @@ async function main() {
     built.push(await withLock(path.join(home, 'build.lock'), 'building', () => build(app, path.resolve(options.build ?? path.join(builds, key)))))
   }
   const udids = await bootSimulators(options.sims, options.name ?? 'simcam', options.device ?? 'iPhone 17 Pro')
-  if (options.source === 'live') image = await startWebcam(options.webcam, options.minutes)
 
   const durations = json(path.join(home, 'durations.json')) ?? {}
   const jobs = apps.flatMap((app, i) => {
@@ -404,13 +430,22 @@ async function main() {
   saveResults()
   say(`Running ${jobs.reduce((n, j) => n + j.tests.length, 0)} tests on ${Math.min(udids.length, jobs.length)} simulators`)
   await calm()
+  if (options.source === 'live') { await checkLiveIsSafe(out); image = await startWebcam(options.webcam, options.minutes) }
   watchSockets(udids)
   const env = { SIM_IMAGE: image, SIM_SCENE: results.scene, SIM_PROFILE: results.profile, SIM_RECIPES: options.recipes ?? '', SIM_CANARY: `http://127.0.0.1:${canary.address().port}` }
-  const limit = setTimeout(() => { say(`Time limit of ${options.minutes} minutes`); for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } jobs.length = 0 }, options.minutes * 60_000)
+  const abort = (why) => { say(why); jobs.length = 0; for (const c of children) try { process.kill(-c.pid, 'SIGTERM') } catch { /* gone */ } }
+  const limit = setTimeout(() => abort(`Time limit of ${options.minutes} minutes`), options.minutes * 60_000)
+  const webcam = options.source === 'live' && setInterval(() => {
+    if (Date.now() - (statSync(image, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 10_000) return
+    clearInterval(webcam)
+    abort('The webcam stopped: a Zoom meeting started, or its time limit passed. Ending the run.')
+  }, 2000)
   let index = 0
   await Promise.all(udids.map(async (udid) => { for (let job; (job = jobs.shift());) await runTests(job, udid, env, ++index) }))
   clearTimeout(limit)
+  clearInterval(webcam)
   canary.close()
+  stopWebcam()
   finishResults('done')
 
   const all = results.runs.flatMap((r) => r.tests)
@@ -418,7 +453,7 @@ async function main() {
   console.log('')
   for (const r of results.runs) {
     const count = (s) => r.tests.filter((t) => t.status === s).length
-    console.log(`${r.label} (${r.app}): ${count('passed')} passed, ${count('failed')} failed${count('not run') ? `, ${count('not run')} not run` : ''}`)
+    console.log(`${r.label} (${r.app}): ${count('passed')} passed, ${count('failed')} failed${['skipped', 'not run'].filter(count).map((s) => `, ${count(s)} ${s}`).join('')}`)
     for (const t of r.tests.filter((t) => t.status === 'not run')) console.log(`  not run: ${t.id}`)
   }
   const moved = results.compare?.flatMap((c) => c.snaps.filter((s) => Object.keys(s.changes).length).map((s) => `${c.test} ${s.name}`)) ?? []
@@ -432,7 +467,7 @@ async function main() {
     await new Promise(() => {})
   }
   const last = results.runs.at(-1).tests
-  return last.length && last.every((t) => t.status === 'passed') && !results.network.connections.length && !hits.fromApp ? 0 : 1
+  return last.length && last.every((t) => ['passed', 'skipped'].includes(t.status)) && !results.network.connections.length && !hits.fromApp ? 0 : 1
 }
 
 let code = 1

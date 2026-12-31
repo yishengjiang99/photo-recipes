@@ -1,7 +1,7 @@
 // Writes the newest webcam frame to <folder>/frame.jpg for every simulator on this Mac.
 // Usage: webcam <folder> <camera name or ""> <minutes>
 // Stops, and deletes the frame, when no run holds a lease (a file named after a live process id in
-// <folder>/leases), at the time limit, or on Ctrl-C.
+// <folder>/leases), when a Zoom meeting starts, at the time limit, or on Ctrl-C.
 import AVFoundation
 import CoreImage
 import Foundation
@@ -18,6 +18,18 @@ func stop(_ why: String, _ code: Int32 = 0) -> Never {
     print("stopped: \(why)")
     exit(code)
 }
+
+/// Zoom runs CptHost only while a meeting is open.
+func inMeeting() -> Bool {
+    let pgrep = Process()
+    pgrep.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    pgrep.arguments = ["-x", "CptHost"]
+    pgrep.standardOutput = FileHandle.nullDevice
+    guard (try? pgrep.run()) != nil else { return true }
+    pgrep.waitUntilExit()
+    return pgrep.terminationStatus != 1
+}
+if inMeeting() { stop("a Zoom meeting is open", 5) }
 
 let granted = DispatchSemaphore(value: 0)
 var allowed = false
@@ -68,6 +80,7 @@ let watch = DispatchSource.makeTimerSource(queue: .main)
 watch.schedule(deadline: .now() + 2, repeating: 1)
 watch.setEventHandler {
     if Date() > limit { stop("time limit of \(args[3]) minutes") }
+    if inMeeting() { stop("a Zoom meeting started", 5) }
     let leases = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("leases").path)) ?? []
     if !leases.contains(where: { Int32($0).map { kill($0, 0) == 0 } ?? false }) { stop("no run is using it") }
 }
