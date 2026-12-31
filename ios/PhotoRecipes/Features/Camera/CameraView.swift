@@ -140,8 +140,14 @@ struct CameraView: View {
             }
         }
         .onChange(of: router.stagedRecipeId) { _, _ in applyStagingIfNeeded() }
-        .onChange(of: session.recipeNotice) { _, notice in
-            if let notice { presentChromeToast(notice, seconds: 5) }
+        .onChange(of: session.recipeNotice) { old, notice in
+            if let notice {
+                presentChromeToast(notice, seconds: 5)
+            } else if let old, chromeToast == old {
+                // The recipe is gone. Any other toast stays.
+                chromeToastTask?.cancel()
+                withAnimation(.easeIn(duration: 0.2)) { chromeToast = nil }
+            }
         }
         .onChange(of: optimizer.phase) { _, phase in
             if case .ready = phase, FeatureFlags().captureReadyUIEnabled,

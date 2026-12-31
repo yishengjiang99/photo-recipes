@@ -115,7 +115,8 @@ final class CameraSession: NSObject, ObservableObject {
     @Published var apertureGuidance: String?
     @Published var clampMessages: [String] = []
     @Published var applyNotes: [String] = []
-    /// What the last recipe could not do as written, and why. Shown on the finder.
+    /// What the applied recipe could not do as written, and why. Shown on the finder, and
+    /// nil again as soon as the recipe's exposure is replaced.
     @Published var recipeNotice: String?
     @Published var lensLabel = "1×"
     /// Live `videoZoomFactor` of the active camera. Pinch, recipe zoom, the
@@ -1081,8 +1082,9 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
-    /// The recipe's rules no longer decide the exposure.
+    /// The recipe's rules no longer decide the exposure, and what it said about it is over.
     func releaseRecipeExposure() {
+        recipeNotice = nil
         recipeExposure = nil
         recipeExposureTask?.cancel()
         recipeExposureTask = nil

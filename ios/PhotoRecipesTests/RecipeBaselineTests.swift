@@ -152,6 +152,23 @@ final class RecipeBaselineTests: XCTestCase {
         XCTAssertEqual(session.activeLookOwner, .user)
     }
 
+    /// The finder message is about the recipe that is applied, so it goes when that recipe does.
+    func testRecipeNotice_endsWithTheRecipe() async {
+        let session = CameraSession()
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        _ = await session.apply(recipe: recipe("look-moody-overcast"))
+        XCTAssertNil(session.recipeNotice, "another recipe")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        session.resetToDefaults()
+        XCTAssertNil(session.recipeNotice, "Reset camera")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        session.clearRecipe()
+        XCTAssertNil(session.recipeNotice, "Undo")
+        session.recipeNotice = "Too bright for a 1.0s shutter"
+        await session.setShutter(1.0 / 60)
+        XCTAssertNil(session.recipeNotice, "shutter set by hand")
+    }
+
     func testReapply_keepsTheIntensityTheUserChose() async {
         let session = CameraSession()
         _ = await session.apply(recipe: recipe("everyday-food-cafe"))
