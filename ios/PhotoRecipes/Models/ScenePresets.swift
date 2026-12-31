@@ -278,7 +278,7 @@ enum ScenePresets {
             ),
             lookId: "filmGrain",
             colorGrade: ColorGrade(hueDegrees: 8, saturation: 1.08, luminosity: 0.02),
-            applyNote: "Warm tint, rolled highlights via Film Grain, golden-green HSL shift."
+            applyNote: "Warm 6000K white balance, Film Grain, and a small hue shift across the whole photo."
         ),
     ]
 

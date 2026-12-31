@@ -891,7 +891,7 @@ enum BundledPresets {
             "A little underexposure keeps color in the clouds; lift shadows later if needed.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −1.0 EV, 6000K WB lock, Golden Hour look, and a warm HSL lift."
+        phoneTip: "Applies −1.0 EV, 6000K WB lock, Golden Hour look, and a little more color."
     )
 
     static let everydayFoodCafe = Recipe(
@@ -1141,25 +1141,25 @@ enum BundledPresets {
         id: "look-warm-film",
         page: 0,
         title: "Warm Film Daylight",
-        blurb: "Warm tint, rolled-off highlights, and a golden-green HSL shift for daylight film color.",
+        blurb: "Warm white balance, light grain, and a small hue shift for daylight film color.",
         whenToUse: "Daylight walks, parks, and portraits in open shade when you want a film-like warmth.",
         tags: [.composition],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
-            notes: "Warm tint. Rolled-off highlights. Golden-green HSL shift."
+            notes: "Warm WB (6000K). Film Grain. Small hue shift across the whole photo."
         ),
         steps: [
-            "Apply this preset: 6000K warm WB, Film Grain look, golden-green HSL.",
+            "Apply this preset: 6000K warm WB, Film Grain look, and a small hue shift.",
             "Shoot with the sun behind or beside you so the warm grade has real light to work with.",
-            "Leave a little highlight in skies and shirts — the look rolls them off rather than clipping.",
+            "Keep skies and white shirts below clipping; the look cannot bring back blown highlights.",
         ],
         tips: [
             "Film Grain adds texture; lower the look intensity if the grain feels heavy.",
-            "Golden-green HSL is a small hue shift, not a heavy filter.",
+            "The hue shift moves every color a little: reds lean orange and yellows lean green.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies warm 6000K WB, Film Grain, and a golden-green HSL shift."
+        phoneTip: "Applies warm 6000K WB, Film Grain, and a small hue shift across the whole photo."
     )
 
     // MARK: - Video pack (iOS only)

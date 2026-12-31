@@ -354,6 +354,21 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(session.mediaMode, .photo)
     }
 
+    /// The grade is one hue / saturation / brightness change for the whole photo, so
+    /// copy must not promise a change to single colors.
+    func testCopy_doesNotClaimPerColorGrading() {
+        let claims = ["HSL", "golden-green", "blues and magentas", "greens/yellows", "greens and yellows",
+                      "deeper blues", "orange/red"]
+        for recipe in BundledPresets.book + packRecipes {
+            let copy = ([recipe.blurb, recipe.whenToUse, recipe.phoneTip ?? "", recipe.dials.notes ?? "",
+                         ScenePresets.preset(recipeId: recipe.id)?.applyNote ?? ""]
+                + recipe.steps + recipe.tips).joined(separator: " ")
+            for claim in claims {
+                XCTAssertFalse(copy.localizedCaseInsensitiveContains(claim), "\(recipe.id): \(claim)")
+            }
+        }
+    }
+
     // MARK: - helpers
 
     /// A fixed daylight Kelvin turns lamp-lit rooms orange: meter it, then hold it.
