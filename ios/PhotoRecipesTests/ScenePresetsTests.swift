@@ -179,7 +179,7 @@ final class ScenePresetsTests: XCTestCase {
 
         let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
         XCTAssertEqual(moody.targets.ev, "-0.5")
-        XCTAssertEqual(kelvin(moody.targets.whiteBalance), 7000)
+        XCTAssertEqual(kelvin(moody.targets.whiteBalance), 5000)
         XCTAssertEqual(moody.lookId, "moodyFilm")
         XCTAssertLessThan(moody.colorGrade.saturation, 1)
         XCTAssertLessThan(moody.colorGrade.hueDegrees, 0)
@@ -195,6 +195,22 @@ final class ScenePresetsTests: XCTestCase {
             XCTAssertFalse(preset.colorGrade.isIdentity, preset.recipeId)
             XCTAssertEqual(preset.colorGrade, preset.colorGrade.clamped(), preset.recipeId)
         }
+    }
+
+    /// A lower Kelvin lock renders the same light cooler, so a "cool" recipe has to
+    /// lock below overcast daylight (~6500K) by more than Moody Film warms it back.
+    func testMoodyOvercast_isCoolAfterItsLook() {
+        let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
+        func mired(_ kelvin: Double) -> Double { 1_000_000 / kelvin }
+        let whiteBalance = mired(kelvin(moody.targets.whiteBalance)!) - mired(6500)
+        let look = (mired(5600) - mired(6500)) * moody.lookIntensity // Moody Film's own filter
+        XCTAssertGreaterThan(whiteBalance - look, 25, "clearly cool, not neutral")
+
+        let recipe = BundledPresets.recipe(id: moody.recipeId)!
+        let copy = ([recipe.blurb, recipe.phoneTip ?? "", recipe.dials.notes ?? "", moody.applyNote ?? ""]
+            + recipe.steps + recipe.tips).joined(separator: " ")
+        XCTAssertFalse(copy.contains("7000K"))
+        XCTAssertTrue(copy.contains("5000K"))
     }
 
     /// Below 100% the look is blended with the color photo.

@@ -1114,26 +1114,26 @@ enum BundledPresets {
         id: "look-moody-overcast",
         page: 0,
         title: "Moody Overcast & Rain",
-        blurb: "Slight underexposure, cool white balance, muted greens and yellows, deeper blues.",
+        blurb: "Slight underexposure, cool white balance, and muted color for gray days.",
         whenToUse: "Overcast days, rain, wet streets, and fog where a cheerful grade would fight the weather.",
         tags: [.hdr],
         gear: [.phone],
         dials: DialSettings(
             mode: .auto,
             evBracket: "−0.5 EV",
-            notes: "Slightly cool WB. Muted greens/yellows, deeper blues via HSL."
+            notes: "Cool WB (5000K). Muted color across the whole photo."
         ),
         steps: [
-            "Apply this preset: −0.5 EV, 7000K cool WB, Moody Film, muted HSL.",
+            "Apply this preset: −0.5 EV, white balance locked at 5000K so gray light turns cool, Moody Film, and muted color.",
             "Include sky or wet ground so the cool grade has something to sit on.",
             "Keep the horizon level; overcast scenes show tilt immediately.",
         ],
         tips: [
-            "Muting greens and yellows keeps foliage from looking sunny on a gray day.",
+            "Muted color keeps foliage from looking sunny on a gray day.",
             "A half-stop under holds cloud texture.",
         ],
         equipmentChecklist: ["Phone (rear camera)"],
-        phoneTip: "Applies −0.5 EV, cool 7000K WB, Moody Film, and muted HSL."
+        phoneTip: "Applies −0.5 EV, cool 5000K WB, Moody Film, and muted color."
     )
 
     static let lookWarmFilm = Recipe(

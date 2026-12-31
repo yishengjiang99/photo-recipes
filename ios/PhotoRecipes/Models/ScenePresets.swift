@@ -247,12 +247,13 @@ enum ScenePresets {
             pack: .colorLooks,
             targets: PhoneTargets(
                 ev: "-0.5",
-                whiteBalance: .temperatureTint(temperature: 7000, tint: -4),
+                // Below the ~6500K of gray daylight = a cool photo. Moody Film warms it back a little.
+                whiteBalance: .temperatureTint(temperature: 5000, tint: -4),
                 focusMode: "continuous"
             ),
             lookId: "moodyFilm",
             colorGrade: ColorGrade(hueDegrees: -6, saturation: 0.88, luminosity: -0.04),
-            applyNote: "−0.5 EV, cool WB, muted greens/yellows and deeper blues."
+            applyNote: "−0.5 EV, cool 5000K white balance, muted color, slightly darker."
         ),
         Preset(
             recipeId: "look-warm-film",
