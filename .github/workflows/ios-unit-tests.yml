@@ -1,4 +1,6 @@
-# iOS unit tests — gate for ios/** PRs (PhotoRecipesTests).
+# iOS unit tests (PhotoRecipesTests).
+# Pull requests run the test classes the change can affect; pushes to main and manual runs
+# run the full suite. Docs, images and the generated project file do not trigger a run.
 name: iOS Unit Tests
 
 on:
@@ -6,18 +8,24 @@ on:
   pull_request:
     paths:
       - 'ios/**'
+      - '!ios/**/*.md'
+      - '!ios/**/*.png'
+      - '!ios/**/*.jpg'
+      - '!ios/PhotoRecipes.xcodeproj/project.pbxproj'
       - '.github/workflows/ios-unit-tests.yml'
-      - '.github/workflows/ios-testflight.yml'
-      - '.github/workflows/ios-screenshots.yml'
       - 'scripts/select-xcode-27.sh'
+      - 'scripts/ci/ios-affected-tests.mjs'
   push:
     branches: [main]
     paths:
       - 'ios/**'
+      - '!ios/**/*.md'
+      - '!ios/**/*.png'
+      - '!ios/**/*.jpg'
+      - '!ios/PhotoRecipes.xcodeproj/project.pbxproj'
       - '.github/workflows/ios-unit-tests.yml'
-      - '.github/workflows/ios-testflight.yml'
-      - '.github/workflows/ios-screenshots.yml'
       - 'scripts/select-xcode-27.sh'
+      - 'scripts/ci/ios-affected-tests.mjs'
 
 concurrency:
   group: ios-unit-tests-${{ github.workflow }}-${{ github.ref }}
@@ -28,10 +36,24 @@ jobs:
     name: PhotoRecipesTests
     # Xcode 27 / iOS 27 SDK live only on the xcode-27 image (not macos-15/26).
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # On a pull request HEAD is the merge commit, so HEAD^1 is the base to diff against.
+          fetch-depth: 2
+
+      - name: Pick affected tests
+        id: pick
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            node scripts/ci/ios-affected-tests.mjs HEAD^1 >> "$GITHUB_OUTPUT"
+          else
+            echo "Full suite"
+            echo "args=" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Select Xcode 27
         run: bash scripts/select-xcode-27.sh
@@ -77,7 +99,13 @@ jobs:
           # xcode-27 runners are Apple Silicon; pin arm64 so SwiftPM packages and the app agree.
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"destination=platform=iOS Simulator,id={udid},arch=arm64\n")
+              f.write(f"udid={udid}\n")
           PY
+
+      # A cold simulator takes minutes to start, so let it boot while the builds run.
+      - name: Start booting the simulator
+        if: steps.pick.outputs.args != 'none'
+        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}"
 
       - name: Generate Xcode project (same as TestFlight)
         working-directory: ios
@@ -116,15 +144,39 @@ jobs:
               ;;
           esac
 
-      - name: Run PhotoRecipesTests
+      - name: Build tests
         working-directory: ios
         run: |
           set -euo pipefail
-          set -o pipefail
           xcodebuild \
             -project PhotoRecipes.xcodeproj \
             -scheme PhotoRecipes \
             -destination "${{ steps.sim.outputs.destination }}" \
-            -only-testing:PhotoRecipesTests \
+            -derivedDataPath "$RUNNER_TEMP/ios-sim-dd" \
             CODE_SIGNING_ALLOWED=NO \
-            test
+            build-for-testing
+
+      - name: Wait for the simulator
+        if: steps.pick.outputs.args != 'none'
+        timeout-minutes: 15
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+
+      - name: Run PhotoRecipesTests
+        if: steps.pick.outputs.args != 'none'
+        timeout-minutes: 15
+        working-directory: ios
+        env:
+          TEST_ARGS: ${{ steps.pick.outputs.args }}
+        run: |
+          set -euo pipefail
+          # TEST_ARGS is a list of -only-testing flags, or empty for the full suite.
+          # shellcheck disable=SC2086
+          xcodebuild \
+            -project PhotoRecipes.xcodeproj \
+            -scheme PhotoRecipes \
+            -destination "${{ steps.sim.outputs.destination }}" \
+            -derivedDataPath "$RUNNER_TEMP/ios-sim-dd" \
+            -parallel-testing-enabled NO \
+            ${TEST_ARGS:--only-testing:PhotoRecipesTests} \
+            CODE_SIGNING_ALLOWED=NO \
+            test-without-building
