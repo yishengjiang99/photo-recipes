@@ -122,14 +122,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ragnus.mvp.simcamera
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  PhotoRecipes:
-    build:
-      targets:
-        PhotoRecipes: all
-        PhotoRecipesTests: [test]
-    test:
-      targets:
-        - PhotoRecipesTests
   SimCamera:
     build:
       targets:
@@ -138,3 +130,12 @@ schemes:
     test:
       targets:
         - SimCameraUITests
+  PhotoRecipes:
+    build:
+      targets:
+        PhotoRecipes: all
+        PhotoRecipesTests: [test]
+    test:
+      targets:
+        - PhotoRecipesTests
+
