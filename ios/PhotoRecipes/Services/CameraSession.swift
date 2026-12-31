@@ -48,7 +48,11 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    let session = SimCamera.makeSession()
+    #else
     let session = AVCaptureSession()
+    #endif
     let queue = DispatchQueue(label: "photo-recipes.camera")
     /// Dedicated serial queue for live video-frame delivery — never the capture queue.
     let videoQueue = DispatchQueue(label: "photo-recipes.video-frames", qos: .userInitiated)
@@ -2956,6 +2960,9 @@ extension CameraSession: AVCapturePhotoCaptureDelegate {
                 preservingSource: data
             )
             lastThumb = UIImage(data: stamped)
+            #if DEBUG && targetEnvironment(simulator)
+            SimCamera.shared?.didFinishStill(stamped)
+            #endif
             cont?.resume(returning: stamped)
         }
     }

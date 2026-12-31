@@ -97,6 +97,29 @@ export function iosWorkflowsUseXcode27(files = IOS_XCODE_WORKFLOWS, readFile = r
   return out
 }
 
+const SIM_ONLY = '#if DEBUG && targetEnvironment(simulator)'
+
+/** The simulated camera must not reach a phone: every mention sits inside `SIM_ONLY`, and CI's scheme leaves its tests out. */
+export function simCameraStaysInSimulator(sources, projectYml = read('ios/project.yml')) {
+  const out = []
+  for (const [file, src] of sources) {
+    const stack = []
+    src.split('\n').forEach((line, i) => {
+      const t = line.trim()
+      if (t.startsWith('#if')) stack.push(t === SIM_ONLY)
+      else if (t.startsWith('#else')) stack[stack.length - 1] = false
+      else if (t.startsWith('#endif')) stack.pop()
+      else if (!stack.includes(true) && (file.includes('/SimCamera/') ? t !== '' : /\bSim(?:Camera|Capture|Network|Sensor|State|Photo|Device)\w*\b|SIM_/.test(t))) {
+        out.push(`${file}:${i + 1} uses the simulated camera outside ${SIM_ONLY}`)
+      }
+    })
+  }
+  const scheme = projectYml.match(/^schemes:\n[\s\S]*?^ {2}PhotoRecipes:\n((?: {4}.*\n)+)/m)?.[1]
+  if (!scheme) out.push('ios/project.yml has no PhotoRecipes scheme')
+  else if (scheme.includes('SimCamera')) out.push('ios/project.yml: the PhotoRecipes scheme must not include SimCameraUITests')
+  return out
+}
+
 function walk(dir, exts, acc = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name.startsWith('.')) continue
@@ -112,7 +135,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = walk(path.join(root, 'server'), ['.ts']).filter((f) => !f.endsWith('.test.ts')).map((f) => [path.relative(root, f), readFileSync(f, 'utf8')])
   // AGENT_TEXT_EVAL=1 skips the doc-text rules so ablation conditions with different docs run identical checks.
   const docRules = process.env.AGENT_TEXT_EVAL === '1' ? [] : [...docPathsExist(docs), ...pricesMatch(docs), ...budgets(docs)]
-  const errors = [...serverTestsRegistered(), ...noSecretLogging(code), ...iosWorkflowsUseXcode27(), ...docRules]
+  const swift = walk(path.join(root, 'ios/PhotoRecipes'), ['.swift']).map((f) => [path.relative(root, f), readFileSync(f, 'utf8')])
+  const errors = [...serverTestsRegistered(), ...noSecretLogging(code), ...iosWorkflowsUseXcode27(), ...simCameraStaysInSimulator(swift), ...docRules]
   for (const e of errors) console.error(`ERROR rules: ${e}`)
   if (errors.length) process.exit(1)
   console.log(`repo rules: ok (${docs.length} agent text files)`)

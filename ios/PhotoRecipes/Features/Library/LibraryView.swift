@@ -97,6 +97,7 @@ struct LibraryView: View {
                                                 RecipeCard(recipe: recipe)
                                             }
                                             .buttonStyle(.plain)
+                                            .accessibilityIdentifier("library.recipe.\(recipe.id)")
                                         }
                                     }
                                 }
@@ -206,6 +207,7 @@ struct LibraryView: View {
                             showFavoritesOnly = false
                         }
                     }
+                    .accessibilityIdentifier("library.pack.\(section.id)")
                 }
             }
         }

@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url'
 const APP = 'ios/PhotoRecipes/'
 const TESTS = 'ios/PhotoRecipesTests/'
 const MAX_HOPS = 2
-const IGNORED = /\.(md|png|jpe?g)$|\.xcodeproj\/project\.pbxproj$/
+// The simulator camera tests have their own scheme, which CI does not build.
+const IGNORED = /\.(md|png|jpe?g)$|\.xcodeproj\/project\.pbxproj$|^ios\/SimCameraUITests\//
 
 const withoutComments = (s) => s.replace(/\/\/[^\n]*/g, '')
 const matches = (s, re) => [...s.matchAll(re)].map((m) => m[1])

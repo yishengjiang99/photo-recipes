@@ -108,7 +108,28 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ProTune AI Camera.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ProTune AI Camera"
         BUNDLE_LOADER: "$(TEST_HOST)"
+  # Simulator camera tests (scripts/sim-camera). They have their own scheme, so the PhotoRecipes
+  # scheme and CI never build them.
+  SimCameraUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SimCameraUITests
+    dependencies:
+      - target: PhotoRecipes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ragnus.mvp.simcamera
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
+  SimCamera:
+    build:
+      targets:
+        PhotoRecipes: [test]
+        SimCameraUITests: [test]
+    test:
+      targets:
+        - SimCameraUITests
   PhotoRecipes:
     build:
       targets:

@@ -114,6 +114,7 @@ test('iOS PRs run only the tests a change can reach', () => {
   assert.deepEqual(pick('ios/PhotoRecipesTests/Support.swift'), ['PushTests'])
   assert.deepEqual(pick('ios/PhotoRecipesTests/PushTests.swift'), ['PushTests'])
   assert.deepEqual(pick('ios/README.md'), [])
+  assert.deepEqual(pick('ios/SimCameraUITests/SmokeTests.swift'), [])
   assert.equal(pick('ios/project.yml'), 'all')
   assert.equal(pick('ios/PhotoRecipes/Deleted.swift'), 'all')
   assert.equal(xcodebuildArgs('all'), '')
