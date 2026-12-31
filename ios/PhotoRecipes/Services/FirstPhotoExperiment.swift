@@ -5,10 +5,12 @@ import Foundation
 ///
 /// Arms:
 /// - control (`post_capture_v1`): the existing post-capture behavior
-///   (`CameraView.maybeAutoRunFirstOptimize` after capture + save) is untouched.
+///   (`CameraView.maybeAutoRunFirstOptimize` after capture + save), unless a
+///   library recipe is applied.
 /// - treatment (`pre_capture_guided_v1`): a dismissible guidance card offers a
 ///   pre-capture optimize run (trigger `pre_capture_guided`) once the camera is
-///   ready and all safety gates pass. The shutter is never blocked; skipping or
+///   ready and all safety gates pass. It never gets the post-capture run, also
+///   after a skip. The shutter is never blocked; skipping or
 ///   failing never consumes quota (quota is only consumed by
 ///   `AutoOptimizeController` on success, as before).
 ///
@@ -88,6 +90,9 @@ final class FirstPhotoExperiment {
     // MARK: - Assignment
 
     var arm: ExperimentArm { assigner.assignment(for: .firstPhoto) }
+
+    /// The running experiment put this install in the guided (treatment) arm.
+    var isGuidedArm: Bool { flags.firstPhotoExperimentActive && arm == .treatment }
 
     // MARK: - First app open (stored exactly once)
 

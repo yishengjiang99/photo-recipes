@@ -99,6 +99,8 @@ final class AutoOptimizeController: ObservableObject {
     @Published var autoAppliedLookId: String?
     /// HSL grade Auto Optimize wrote this run. Reset-to-agent restores it.
     @Published var agentColorGrade: ColorGrade = .identity
+    /// Dials Auto Optimize wrote this run. Reset-to-agent writes them again.
+    private var agentTargets: PhoneTargets?
     /// Set when selfie-aware AO applied a selfie look this run (front camera + face) —
     /// CameraView plays the transient selfie feedback once per run id.
     @Published var selfieAutoApplied: SelfieAutoApplied?
@@ -337,7 +339,16 @@ final class AutoOptimizeController: ObservableObject {
     func resetToAgent(session: CameraSession) {
         guard agentBaseline != nil else { return }
         if let id = chosenRecipeId, let recipe = BundledPresets.recipe(id: id) {
-            Task { _ = await session.apply(recipe: recipe) }
+            // apply(recipe:) clears dials, look and grade first: put this run's own back after it.
+            let grade = agentColorGrade
+            let targets = agentTargets
+            let look = session.activeLookOwner == .auto ? session.activeCreativeLook : nil
+            Task {
+                guard await session.apply(recipe: recipe) else { return }
+                if let targets { _ = await session.applyPhoneTargets(targets) }
+                if let look { session.setActiveLook(look, owner: .auto, applySelfieLight: false) }
+                session.setColorGrade(grade, owner: .auto)
+            }
         }
         session.setColorGrade(agentColorGrade, owner: .auto)
         afterSnapshot = agentBaseline
@@ -640,6 +651,7 @@ final class AutoOptimizeController: ObservableObject {
         suggestedLook = nil
         autoAppliedLookId = nil
         agentColorGrade = .identity
+        agentTargets = nil
         selfieAutoApplied = nil
         alsoTryRecipeId = nil; alsoTryRecipeTitle = nil; alsoTryProbability = nil
         sceneChangedSuggestion = nil
@@ -1113,6 +1125,7 @@ final class AutoOptimizeController: ObservableObject {
         beforeSnapshot = snap(session)
         var wroteTargets = false
         if entitlements.canApplyDials {
+            agentTargets = selfieTargets.targets
             wroteTargets = await session.applyPhoneTargets(selfieTargets.targets)
             // "Reset camera" / flip / pause during the apply: nothing more may land.
             if wasCancelled(stage: "apply_targets") { return }
@@ -1316,6 +1329,7 @@ final class AutoOptimizeController: ObservableObject {
             let verdict = ExposureSafetyGuard.evaluate(measurement)
             if case .revert(let stops, let nearBlack) = verdict {
                 exposureReverted = true
+                agentTargets = ExposureSafetyGuard.strippingCustomExposure(selfieTargets.targets)
                 session.resetToContinuousAuto(reason: "ao_darkening_guard", preservingFocus: true)
                 session.refreshReadouts()
                 verifyNotes = [ExposureSafetyGuard.revertMessage(verdict) ?? "Kept auto exposure"]

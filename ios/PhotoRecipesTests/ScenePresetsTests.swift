@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import PhotoRecipes
 
@@ -116,24 +117,26 @@ final class ScenePresetsTests: XCTestCase {
 
         let food = ScenePresets.preset(recipeId: "everyday-food-cafe")!
         XCTAssertEqual(food.targets.ev, "+0.3")
-        XCTAssertEqual(kelvin(food.targets.whiteBalance), 5200)
+        assertWhiteBalanceFollowsTheRoom(food)
         XCTAssertEqual(food.lookId, "warmGlow")
         XCTAssertGreaterThan(food.colorGrade.saturation, 1)
         XCTAssertGreaterThan(food.colorGrade.luminosity, 0)
 
         let pets = ScenePresets.preset(recipeId: "everyday-pets-kids")!
         XCTAssertNil(pets.targets.shutter, "floor, not a locked shutter")
-        XCTAssertEqual(pets.shutterFloorSeconds ?? 0, 1.0 / 500.0, accuracy: 1e-9)
+        XCTAssertEqual(pets.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
+        XCTAssertEqual(BundledPresets.recipe(id: pets.recipeId)?.keySetting, "1/250s+")
         XCTAssertEqual(pets.targets.focusMode, "continuous")
 
         let macro = ScenePresets.preset(recipeId: "everyday-macro-detail")!
         XCTAssertEqual(macro.shutterFloorSeconds ?? 0, 1.0 / 125.0, accuracy: 1e-9)
         XCTAssertNil(macro.targets.lensPosition, "locking lensPosition skips continuous AF")
         XCTAssertEqual(macro.targets.focusMode, "continuous")
+        XCTAssertTrue(macro.closeFocus)
 
         let arch = ScenePresets.preset(recipeId: "everyday-architecture")!
         XCTAssertEqual(arch.targets.ev, "-0.3")
-        XCTAssertEqual(kelvin(arch.targets.whiteBalance), 5600)
+        assertWhiteBalanceFollowsTheRoom(arch)
         XCTAssertEqual(arch.targets.cameraDevice, "wide")
         XCTAssertTrue(arch.showGrid)
         XCTAssertEqual(arch.lookId, "crispCool")
@@ -152,7 +155,7 @@ final class ScenePresetsTests: XCTestCase {
         let candle = ScenePresets.preset(recipeId: "night-candlelight")!
         XCTAssertEqual(kelvin(candle.targets.whiteBalance), 3200)
         XCTAssertEqual(candle.shutterFloorSeconds ?? 0, 1.0 / 30.0, accuracy: 1e-9)
-        XCTAssertEqual(candle.isoCap, 1600)
+        XCTAssertEqual(candle.isoCap, 3200)
         XCTAssertEqual(candle.lookId, "warmGlow")
         XCTAssertNil(candle.targets.shutter, "floor, not a locked shutter")
 
@@ -173,10 +176,11 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(bw.shutterFloorSeconds ?? 0, 1.0 / 250.0, accuracy: 1e-9)
         XCTAssertEqual(bw.targets.ev, "-0.3")
         XCTAssertLessThan(bw.colorGrade.saturation, 1)
+        XCTAssertEqual(bw.lookIntensity, 1)
 
         let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
         XCTAssertEqual(moody.targets.ev, "-0.5")
-        XCTAssertEqual(kelvin(moody.targets.whiteBalance), 7000)
+        XCTAssertEqual(kelvin(moody.targets.whiteBalance), 5000)
         XCTAssertEqual(moody.lookId, "moodyFilm")
         XCTAssertLessThan(moody.colorGrade.saturation, 1)
         XCTAssertLessThan(moody.colorGrade.hueDegrees, 0)
@@ -192,6 +196,63 @@ final class ScenePresetsTests: XCTestCase {
             XCTAssertFalse(preset.colorGrade.isIdentity, preset.recipeId)
             XCTAssertEqual(preset.colorGrade, preset.colorGrade.clamped(), preset.recipeId)
         }
+    }
+
+    func testCloseFocus_usesUltrawideOnlyWhenItFocusesCloser() {
+        let wide = CloseFocusPolicy.Lens(autofocus: true, minimumFocusMM: 200)
+        // Macro-capable ultrawide.
+        let macro = CloseFocusPolicy.choose(ultraWide: .init(autofocus: true, minimumFocusMM: 20), wide: wide)
+        XCTAssertEqual(macro.lens, .ultraWide)
+        XCTAssertEqual(macro.zoom, 2)
+        XCTAssertNil(macro.notice)
+        // Fixed-focus ultrawide, or none: the 1× lens from further back.
+        for ultraWide in [CloseFocusPolicy.Lens(autofocus: false, minimumFocusMM: nil), nil] {
+            let choice = CloseFocusPolicy.choose(ultraWide: ultraWide, wide: wide)
+            XCTAssertEqual(choice.lens, .wide)
+            XCTAssertEqual(choice.zoom, 2)
+            XCTAssertEqual(choice.notice, "Stay at least 20 cm away. 2× zoom fills the frame from there.")
+        }
+        // An ultrawide that focuses no closer gives nothing up close.
+        XCTAssertEqual(
+            CloseFocusPolicy.choose(ultraWide: .init(autofocus: true, minimumFocusMM: 250), wide: wide).lens, .wide)
+        // Distance unknown: still tells the user to stay back.
+        XCTAssertNotNil(CloseFocusPolicy.choose(ultraWide: nil, wide: .init(autofocus: true, minimumFocusMM: nil)).notice)
+    }
+
+    /// A lower Kelvin lock renders the same light cooler, so a "cool" recipe has to
+    /// lock below overcast daylight (~6500K) by more than Moody Film warms it back.
+    func testMoodyOvercast_isCoolAfterItsLook() {
+        let moody = ScenePresets.preset(recipeId: "look-moody-overcast")!
+        func mired(_ kelvin: Double) -> Double { 1_000_000 / kelvin }
+        let whiteBalance = mired(kelvin(moody.targets.whiteBalance)!) - mired(6500)
+        let look = (mired(5600) - mired(6500)) * moody.lookIntensity // Moody Film's own filter
+        XCTAssertGreaterThan(whiteBalance - look, 25, "clearly cool, not neutral")
+
+        let recipe = BundledPresets.recipe(id: moody.recipeId)!
+        let copy = ([recipe.blurb, recipe.phoneTip ?? "", recipe.dials.notes ?? "", moody.applyNote ?? ""]
+            + recipe.steps + recipe.tips).joined(separator: " ")
+        XCTAssertFalse(copy.contains("7000K"))
+        XCTAssertTrue(copy.contains("5000K"))
+    }
+
+    /// Below 100% the look is blended with the color photo.
+    func testStreetBW_leavesNoColor() async throws {
+        let bw = ScenePresets.preset(recipeId: "look-street-bw")!
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor(red: 0.9, green: 0.2, blue: 0.1, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let baked = await CameraSession.bakeOffMain(
+            red.jpegData(compressionQuality: 1)!,
+            look: CreativeLook(id: bw.lookId!, intensity: bw.lookIntensity),
+            grade: bw.colorGrade)
+        let cg = try XCTUnwrap(UIImage(data: baked)?.cgImage)
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = try XCTUnwrap(CGContext(
+            data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertLessThanOrEqual(Int(px.prefix(3).max()!) - Int(px.prefix(3).min()!), 4, "\(px)")
     }
 
     func testVideoPack_mapsModeShutterAndWB() {
@@ -231,16 +292,9 @@ final class ScenePresetsTests: XCTestCase {
         }
     }
 
-    func testExposurePolicy_floorCapAndCinematicShutter() {
+    func testExposurePolicy_cinematicShutter() {
         XCTAssertEqual(ScenePresetExposurePolicy.cinematicShutterSeconds(fps: 24), 1.0 / 48.0, accuracy: 1e-12)
         XCTAssertEqual(ScenePresetExposurePolicy.cinematicShutterSeconds(fps: 30), 1.0 / 60.0, accuracy: 1e-12)
-        XCTAssertEqual(
-            ScenePresetExposurePolicy.shutterAfterFloor(current: 1.0 / 30.0, floorSeconds: 1.0 / 500.0) ?? 0,
-            1.0 / 500.0,
-            accuracy: 1e-12)
-        XCTAssertNil(ScenePresetExposurePolicy.shutterAfterFloor(current: 1.0 / 1000.0, floorSeconds: 1.0 / 500.0))
-        XCTAssertEqual(ScenePresetExposurePolicy.isoAfterCap(current: 3200, cap: 1600), 1600)
-        XCTAssertNil(ScenePresetExposurePolicy.isoAfterCap(current: 400, cap: 1600))
     }
 
     // MARK: - Apply published state (no capture device on CI)
@@ -266,6 +320,7 @@ final class ScenePresetsTests: XCTestCase {
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-street-bw")!)
         XCTAssertEqual(session.activeCreativeLook?.id, "monoInk")
+        XCTAssertEqual(session.activeCreativeLook?.intensity, 1)
         XCTAssertEqual(session.colorGrade.saturation, 0.50, accuracy: 0.001)
 
         _ = await session.apply(recipe: BundledPresets.recipe(id: "look-warm-film")!)
@@ -299,7 +354,36 @@ final class ScenePresetsTests: XCTestCase {
         XCTAssertEqual(session.mediaMode, .photo)
     }
 
+    /// The grade is one hue / saturation / brightness change for the whole photo, so
+    /// copy must not promise a change to single colors.
+    func testCopy_doesNotClaimPerColorGrading() {
+        let claims = ["HSL", "golden-green", "blues and magentas", "greens/yellows", "greens and yellows",
+                      "deeper blues", "orange/red"]
+        for recipe in BundledPresets.book + packRecipes {
+            let copy = ([recipe.blurb, recipe.whenToUse, recipe.phoneTip ?? "", recipe.dials.notes ?? "",
+                         ScenePresets.preset(recipeId: recipe.id)?.applyNote ?? ""]
+                + recipe.steps + recipe.tips).joined(separator: " ")
+            for claim in claims {
+                XCTAssertFalse(copy.localizedCaseInsensitiveContains(claim), "\(recipe.id): \(claim)")
+            }
+        }
+    }
+
     // MARK: - helpers
+
+    /// A fixed daylight Kelvin turns lamp-lit rooms orange: meter it, then hold it.
+    private func assertWhiteBalanceFollowsTheRoom(
+        _ preset: ScenePresets.Preset, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        guard case .mode("auto") = preset.targets.whiteBalance else {
+            return XCTFail("\(preset.recipeId) locks a fixed white balance", file: file, line: line)
+        }
+        XCTAssertTrue(preset.lockWhiteBalanceAfterAE, preset.recipeId, file: file, line: line)
+        let recipe = BundledPresets.recipe(id: preset.recipeId)!
+        let copy = ([recipe.blurb, recipe.phoneTip ?? "", recipe.dials.notes ?? "", preset.applyNote ?? ""]
+            + recipe.steps + recipe.tips).joined(separator: " ")
+        XCTAssertNil(copy.range(of: "[0-9]{4}K", options: .regularExpression), copy, file: file, line: line)
+    }
 
     private func kelvin(_ wb: WhiteBalanceTarget?) -> Double? {
         if case .temperatureTint(let temperature, _) = wb { return temperature }

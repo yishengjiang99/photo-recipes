@@ -140,6 +140,9 @@ struct CameraView: View {
             }
         }
         .onChange(of: router.stagedRecipeId) { _, _ in applyStagingIfNeeded() }
+        .onChange(of: session.recipeNotice) { _, notice in
+            if let notice { presentChromeToast(notice, seconds: 5) }
+        }
         .onChange(of: optimizer.phase) { _, phase in
             if case .ready = phase, FeatureFlags().captureReadyUIEnabled,
                let runId = optimizer.lastRunId, captureReadyEmittedForRun != runId {
@@ -1102,6 +1105,7 @@ struct CameraView: View {
                 Text(chromeToast)
                     .font(AppTheme.caption())
                     .foregroundStyle(AppTheme.ink)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule().fill(AppTheme.agentStatusBg))
@@ -2105,7 +2109,13 @@ struct CameraView: View {
     }
 
     private func maybeAutoRunFirstOptimize(isFirstCapture: Bool) async {
-        guard isFirstCapture, FirstWinAutoRun.isEligible else { return }
+        guard isFirstCapture else { return }
+        guard FirstWinAutoRun.shouldRun(
+            isFirstCapture: isFirstCapture,
+            isEligible: FirstWinAutoRun.isEligible,
+            appliedRecipeId: session.appliedRecipeId,
+            isGuidedArm: FirstPhotoExperiment.live().isGuidedArm
+        ) else { return }
         guard !optimizer.phase.isRunning, !isRecommending, canOptimize, session.isRunning else { return }
         FirstWinAutoRun.markAttempted()
         await runOptimize(trigger: "auto_first_capture")
@@ -2345,35 +2355,35 @@ struct CameraView: View {
         let canApplyDials = entitlements.canApplyDials
         // Forced look (APPLY-FILTERS / named look) wins over selfie-aware AO later this session.
         let forced = ApplyFiltersIntent.forcedLook(for: message ?? "") != nil
-        // Applies are async now (awaitable exposure writes); the dial-write
-        // branch runs on the main actor right after.
+        // The recipe apply is async and starts from a clean baseline, so the
+        // response's dials and look go on after it.
         Task { @MainActor in
-            _ = await session.apply(recipe: recipe)
-            if canApplyDials, let targets {
-                _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
-                if forced { session.markActiveLookOwner(.forced) }
+            if await session.apply(recipe: recipe) {
+                if canApplyDials, let targets {
+                    _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
+                    if forced { session.markActiveLookOwner(.forced) }
+                } else if let look = targets?.creativeLook ?? response?.creativeLook {
+                    // Free Peek may lock dials — still bake the look onto preview/still so the finder changes.
+                    session.setActiveLook(look, owner: forced ? .forced : .auto)
+                    if let lut = targets?.previewLUT, !lut.isEmpty {
+                        session.previewLUTId = lut
+                    }
+                }
             }
-        }
-        if !(canApplyDials && targets != nil), let look = targets?.creativeLook ?? response?.creativeLook {
-            // Free Peek may lock dials — still bake the look onto preview/still so the finder changes.
-            session.setActiveLook(look, owner: forced ? .forced : .auto)
-            if let lut = targets?.previewLUT, !lut.isEmpty {
-                session.previewLUTId = lut
+            session.suppressDeadEndClampMessages()
+            // Promote look onto AO chip state as active (not merely suggested).
+            if session.activeCreativeLook != nil {
+                optimizer.suggestedLook = nil
             }
+            // e.g. "Look · Mono Ink" after B&W → monoInk @ 0.55 auto-apply (no second Apply tap).
+            presentLookToastIfNeeded()
+            Analytics.shared.track("recommend_applied", props: [
+                "recipe_id": recipe.id,
+                "has_look": session.activeCreativeLook != nil ? "true" : "false",
+                "has_lut": session.previewLUTId != nil ? "true" : "false",
+                "look_id": session.activeCreativeLook?.id ?? "",
+            ])
         }
-        session.suppressDeadEndClampMessages()
-        // Promote look onto AO chip state as active (not merely suggested).
-        if session.activeCreativeLook != nil {
-            optimizer.suggestedLook = nil
-        }
-        // e.g. "Look · Mono Ink" after B&W → monoInk @ 0.55 auto-apply (no second Apply tap).
-        presentLookToastIfNeeded()
-        Analytics.shared.track("recommend_applied", props: [
-            "recipe_id": recipe.id,
-            "has_look": session.activeCreativeLook != nil ? "true" : "false",
-            "has_lut": session.previewLUTId != nil ? "true" : "false",
-            "look_id": session.activeCreativeLook?.id ?? "",
-        ])
     }
 
     private func applyRecommendStreamEvent(_ event: RecommendStreamEvent) {
@@ -2792,8 +2802,7 @@ struct CameraView: View {
             router.stagedPhoneTargets = nil
             router.pendingApply = false
             Task { @MainActor in
-                _ = await session.apply(recipe: recipe)
-                if let targets = stagedTargets {
+                if await session.apply(recipe: recipe), let targets = stagedTargets {
                     // Ask / Recommend Apply → bake look immediately (same as runRecommend).
                     _ = await session.applyPhoneTargets(targets, autoApplyLook: true)
                 }
@@ -3006,11 +3015,11 @@ struct CameraView: View {
         }
     }
 
-    private func presentChromeToast(_ message: String) {
+    private func presentChromeToast(_ message: String, seconds: Double = 1.4) {
         chromeToastTask?.cancel()
         withAnimation(.easeOut(duration: 0.15)) { chromeToast = message }
         chromeToastTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.2)) { chromeToast = nil }
         }
